@@ -1294,11 +1294,11 @@ class AppSecurityAndSettingsTest {
     @Test
     fun nativeSplashExitDelaySyncsToRemainingAvdTimeAndCapsSafely() {
         val start = 10_000L
-        val avdDuration = 980L
+        val avdDuration = 1_200L
 
         // Mid-animation: waits for the exact remaining AVD duration.
         assertEquals(
-            480L,
+            700L,
             dev.vis.ark.ui.computeSplashExitDelayMs(
                 iconStartMillis = start,
                 iconDurationMillis = avdDuration,
@@ -1306,12 +1306,12 @@ class AppSecurityAndSettingsTest {
             ),
         )
 
-        // Ultra-fast launch: caps wait to maxWaitMs so the splash never stalls.
+        // Ultra-long reported duration: caps wait to maxWaitMs so the splash never stalls.
         assertEquals(
             dev.vis.ark.ui.SPLASH_EXIT_MAX_WAIT_MS,
             dev.vis.ark.ui.computeSplashExitDelayMs(
                 iconStartMillis = start,
-                iconDurationMillis = avdDuration,
+                iconDurationMillis = 1_500L,
                 nowMillis = start,
             ),
         )
@@ -1322,7 +1322,7 @@ class AppSecurityAndSettingsTest {
             dev.vis.ark.ui.computeSplashExitDelayMs(
                 iconStartMillis = start,
                 iconDurationMillis = avdDuration,
-                nowMillis = start + 1_100L,
+                nowMillis = start + 1_300L,
             ),
         )
 

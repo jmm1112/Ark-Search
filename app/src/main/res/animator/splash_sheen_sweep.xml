@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="300"
-    android:interpolator="@interpolator/splash_emphasized"
+    android:duration="400"
+    android:interpolator="@android:interpolator/fast_out_slow_in"
     android:propertyName="translateX"
-    android:startOffset="680"
+    android:startOffset="720"
     android:valueFrom="-56"
     android:valueTo="56"
     android:valueType="floatType" />

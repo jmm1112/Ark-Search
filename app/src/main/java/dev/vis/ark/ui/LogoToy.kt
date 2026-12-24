@@ -660,8 +660,8 @@ internal fun ThemedArkLogo(
             blankHomeLogoPalette(cs, dark)
         }
     }
-    // Exact matching colours: right leg of "A" and the sweeping U-curve share ONE identical solid
-    // primary colour; the recessed left leg behind them sits slightly deeper for woven depth.
+    // Exact shared gradient: blends the bright right-leg accent and deep left-leg shade seamlessly
+    // across the entire logo (all three strokes), while weave shadows preserve crisp over/under depth.
     val (heroColor, backLegColor, weaveShadow) = remember(palette, presetColor, dark, useSplashPreset) {
         if (useSplashPreset) {
             presetWovenColors(presetColor, dark)
@@ -669,7 +669,7 @@ internal fun ThemedArkLogo(
             Triple(
                 palette.backCardStart,
                 lerp(palette.backCardStart, Color.Black, if (dark) 0.24f else 0.22f),
-                if (dark) Color(0x60000000) else palette.cardShadow.copy(alpha = 0.23f),
+                if (dark) Color(0x66000000) else palette.cardShadow.copy(alpha = 0.26f),
             )
         }
     }
@@ -707,18 +707,19 @@ internal fun ThemedArkLogo(
             )
         }
 
-        // Exact centerline & shifted shadow paths (108×108 viewport).
-        val l0 = Offset(35.02f * s, 71.06f * s)
-        val l1 = Offset(49.61f * s, 36.86f * s)
-        val r0 = Offset(49.61f * s, 36.86f * s)
-        val r1 = Offset(64.87f * s, 71.06f * s)
+        // Exact symmetric centered coordinates (108×108 viewport, bbox center = (54.00, 53.96)).
+        val l0 = Offset(39.27f * s, 71.06f * s)
+        val l1 = Offset(53.86f * s, 36.86f * s)
+        val r0 = Offset(53.86f * s, 36.86f * s)
+        val r1 = Offset(69.12f * s, 71.06f * s)
         // Right-leg shadow shifted strictly leftward along left-normal (-0.9132, +0.4075) * 2.55.
-        val rs0 = Offset(47.28f * s, 37.90f * s)
-        val rs1 = Offset(62.54f * s, 72.10f * s)
-        val p0 = Offset(30.50f * s, 51.80f * s)
-        val p1 = Offset(40.20f * s, 72.50f * s)
-        val p2 = Offset(67.80f * s, 72.50f * s)
-        val p3 = Offset(76.60f * s, 43.50f * s)
+        val rs0 = Offset(51.53f * s, 37.90f * s)
+        val rs1 = Offset(66.79f * s, 72.10f * s)
+        // Mirror-symmetric U-curve matching the left side overhang & height (12.74 dp vs 12.72 dp).
+        val p0 = Offset(34.75f * s, 51.80f * s)
+        val p1 = Offset(42.25f * s, 72.50f * s)
+        val p2 = Offset(65.75f * s, 72.50f * s)
+        val p3 = Offset(73.25f * s, 51.80f * s)
         val uShift = 2.40f * s
 
         leftLegPath.rewind()
@@ -744,18 +745,23 @@ internal fun ThemedArkLogo(
         buildLineCapsule(leftLegClip, l0, l1, halfW)
         buildCubicCapsule(uCurveClip, p0, p1, p2, p3, halfW)
 
+        val sharedGradient = Brush.linearGradient(
+            colors = listOf(heroColor, backLegColor),
+            start = Offset(34f * s, 34f * s),
+            end = Offset(74f * s, 74f * s),
+        )
         val strokeStyle = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-        // 1. Left pill leg of "A" (recessed slightly deeper behind both the U-curve and right leg).
-        drawPath(path = leftLegPath, color = backLegColor, style = strokeStyle)
+        // 1. Left pill leg of "A" (shared gradient, behind both the U-curve and right leg).
+        drawPath(path = leftLegPath, brush = sharedGradient, style = strokeStyle)
 
         // 2. Soft contact shadow cast by the U-curve strictly onto the left leg beneath it.
         clipPath(leftLegClip) {
             drawPath(path = uShadowPath, color = weaveShadow, style = strokeStyle)
         }
 
-        // 3. Sweeping U-curve pill (exact same solid primary color as the right leg of "A").
-        drawPath(path = uCurvePath, color = heroColor, style = strokeStyle)
+        // 3. Symmetric sweeping U-curve pill (exact same shared gradient).
+        drawPath(path = uCurvePath, brush = sharedGradient, style = strokeStyle)
 
         // 4. Right-leg contact shadow strictly on the LEFT side (clipped to left leg & U-curve so
         //    zero shadow appears on the right outer edge or on the empty background).
@@ -766,33 +772,33 @@ internal fun ThemedArkLogo(
             drawPath(path = rightShadowPath, color = weaveShadow, style = strokeStyle)
         }
 
-        // 5. Solid opaque front right pill leg of "A" (exact same color as the U-curve).
-        drawPath(path = rightLegPath, color = heroColor, style = strokeStyle)
+        // 5. Solid opaque front right pill leg of "A" (exact same shared gradient).
+        drawPath(path = rightLegPath, brush = sharedGradient, style = strokeStyle)
     }
 }
 
 private fun presetWovenColors(color: AppIcons.IconColor, dark: Boolean): Triple<Color, Color, Color> =
     if (!dark) {
         when (color) {
-            AppIcons.IconColor.RED -> Triple(Color(0xFFE53935), Color(0xFFAD1E1B), Color(0x3A4D0B0A))
-            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFEF6C00), Color(0xFFB54B00), Color(0x3A4D1F00))
-            AppIcons.IconColor.BLUE -> Triple(Color(0xFF3F6FD8), Color(0xFF254BA3), Color(0x3A0E2257))
-            AppIcons.IconColor.TEAL -> Triple(Color(0xFF00897B), Color(0xFF005E54), Color(0x3A00332E))
-            AppIcons.IconColor.GREEN -> Triple(Color(0xFF43A047), Color(0xFF28732C), Color(0x3A0F3813))
-            AppIcons.IconColor.AMBER -> Triple(Color(0xFFF5A623), Color(0xFFBA7306), Color(0x3A4A2B00))
-            AppIcons.IconColor.PURPLE -> Triple(Color(0xFF9C27B0), Color(0xFF6B127A), Color(0x3A330542))
-            AppIcons.IconColor.ROSE -> Triple(Color(0xFFC93B7A), Color(0xFF8F2253), Color(0x3A3A0020))
+            AppIcons.IconColor.RED -> Triple(Color(0xFFE53935), Color(0xFFAD1E1B), Color(0x404D0B0A))
+            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFEF6C00), Color(0xFFB54B00), Color(0x404D1F00))
+            AppIcons.IconColor.BLUE -> Triple(Color(0xFF3F6FD8), Color(0xFF254BA3), Color(0x400E2257))
+            AppIcons.IconColor.TEAL -> Triple(Color(0xFF00897B), Color(0xFF005E54), Color(0x4000332E))
+            AppIcons.IconColor.GREEN -> Triple(Color(0xFF43A047), Color(0xFF28732C), Color(0x400F3813))
+            AppIcons.IconColor.AMBER -> Triple(Color(0xFFF5A623), Color(0xFFBA7306), Color(0x404A2B00))
+            AppIcons.IconColor.PURPLE -> Triple(Color(0xFF9C27B0), Color(0xFF6B127A), Color(0x40330542))
+            AppIcons.IconColor.ROSE -> Triple(Color(0xFFC93B7A), Color(0xFF8F2253), Color(0x403A0020))
         }
     } else {
         when (color) {
-            AppIcons.IconColor.RED -> Triple(Color(0xFFFF5954), Color(0xFFC62828), Color(0x60000000))
-            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFFF9240), Color(0xFFC95400), Color(0x60000000))
-            AppIcons.IconColor.BLUE -> Triple(Color(0xFF6A98FF), Color(0xFF335CC2), Color(0x60000000))
-            AppIcons.IconColor.TEAL -> Triple(Color(0xFF34C9B9), Color(0xFF008073), Color(0x60000000))
-            AppIcons.IconColor.GREEN -> Triple(Color(0xFF6DD172), Color(0xFF2E8532), Color(0x60000000))
-            AppIcons.IconColor.AMBER -> Triple(Color(0xFFFFC145), Color(0xFFC4800C), Color(0x60000000))
-            AppIcons.IconColor.PURPLE -> Triple(Color(0xFFC462DE), Color(0xFF822599), Color(0x60000000))
-            AppIcons.IconColor.ROSE -> Triple(Color(0xFFE66AA1), Color(0xFFA33768), Color(0x60000000))
+            AppIcons.IconColor.RED -> Triple(Color(0xFFFF5954), Color(0xFFC62828), Color(0x66000000))
+            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFFF9240), Color(0xFFC95400), Color(0x66000000))
+            AppIcons.IconColor.BLUE -> Triple(Color(0xFF6A98FF), Color(0xFF335CC2), Color(0x66000000))
+            AppIcons.IconColor.TEAL -> Triple(Color(0xFF34C9B9), Color(0xFF008073), Color(0x66000000))
+            AppIcons.IconColor.GREEN -> Triple(Color(0xFF6DD172), Color(0xFF2E8532), Color(0x66000000))
+            AppIcons.IconColor.AMBER -> Triple(Color(0xFFFFC145), Color(0xFFC4800C), Color(0x66000000))
+            AppIcons.IconColor.PURPLE -> Triple(Color(0xFFC462DE), Color(0xFF822599), Color(0x66000000))
+            AppIcons.IconColor.ROSE -> Triple(Color(0xFFE66AA1), Color(0xFFA33768), Color(0x66000000))
         }
     }
 

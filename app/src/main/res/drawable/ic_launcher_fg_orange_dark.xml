@@ -1,45 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Left leg of A (recessed slightly darker behind both right leg and U-curve) -->
+    <!-- Left leg of A (shared logo gradient) -->
     <path
-        android:pathData="M35.02,71.06 L49.61,36.86"
-        android:strokeColor="#C95400"
+        android:pathData="M39.27,71.06 L53.86,36.86"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="12.38" />
+        android:strokeWidth="12.38">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="34" android:startY="34" android:endX="74" android:endY="74"
+                android:startColor="#FF9240" android:endColor="#C95400" />
+        </aapt:attr>
+    </path>
     <!-- Soft contact shadow cast by the U-curve onto the left leg beneath it -->
     <group>
-        <clip-path android:pathData="M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z" />
+        <clip-path android:pathData="M44.96,73.49 L59.55,39.29 A6.19,6.19 0 0 0 48.17,34.43 L33.58,68.63 A6.19,6.19 0 0 0 44.96,73.49 Z" />
         <path
-            android:pathData="M30.50,54.20 C40.20,74.90 67.80,74.90 76.60,45.90"
-            android:strokeColor="#60000000"
+            android:pathData="M34.75,54.20 C42.25,74.90 65.75,74.90 73.25,54.20"
+            android:strokeColor="#66000000"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
             android:strokeWidth="12.38" />
     </group>
-    <!-- Sweeping U-curve (same solid color as the A) -->
+    <!-- Mirror-symmetric sweeping U-curve (same shared logo gradient) -->
     <path
-        android:pathData="M30.50,51.80 C40.20,72.50 67.80,72.50 76.60,43.50"
-        android:strokeColor="#FF9240"
+        android:pathData="M34.75,51.80 C42.25,72.50 65.75,72.50 73.25,51.80"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="12.38" />
+        android:strokeWidth="12.38">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="34" android:startY="34" android:endX="74" android:endY="74"
+                android:startColor="#FF9240" android:endColor="#C95400" />
+        </aapt:attr>
+    </path>
     <!-- Contact shadow cast by the right leg strictly on the LEFT side (toward the left leg) -->
     <group>
-        <clip-path android:pathData="M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z M24.89,54.43 L26.46,57.41 L28.26,60.17 L30.27,62.67 L32.47,64.93 L34.84,66.91 L37.37,68.62 L40.03,70.04 L42.81,71.15 L45.68,71.96 L48.62,72.45 L51.59,72.61 L54.58,72.44 L57.56,71.93 L60.49,71.09 L63.36,69.92 L66.13,68.42 L68.78,66.59 L71.30,64.44 L73.65,61.99 L75.83,59.23 L77.82,56.18 L79.61,52.84 L81.18,49.21 L82.52,45.30 A6.19,6.19 0 0 0 70.68,41.70 L69.63,44.74 L68.45,47.46 L67.16,49.88 L65.78,52.01 L64.32,53.86 L62.80,55.44 L61.24,56.77 L59.66,57.86 L58.05,58.74 L56.44,59.40 L54.82,59.86 L53.19,60.14 L51.58,60.23 L49.97,60.14 L48.38,59.88 L46.80,59.43 L45.26,58.81 L43.75,58.01 L42.28,57.02 L40.88,55.85 L39.54,54.48 L38.29,52.91 L37.14,51.15 L36.11,49.17 A6.19,6.19 0 0 0 24.89,54.43 Z" />
+        <clip-path android:pathData="M44.96,73.49 L59.55,39.29 A6.19,6.19 0 0 0 48.17,34.43 L33.58,68.63 A6.19,6.19 0 0 0 44.96,73.49 Z M28.93,53.91 L30.15,56.88 L31.58,59.64 L33.20,62.17 L35.00,64.48 L36.98,66.54 L39.11,68.36 L41.37,69.91 L43.75,71.20 L46.23,72.21 L48.78,72.93 L51.38,73.37 L54.00,73.52 L56.62,73.37 L59.22,72.93 L61.77,72.21 L64.25,71.20 L66.63,69.91 L68.89,68.36 L71.02,66.54 L73.00,64.48 L74.80,62.17 L76.42,59.64 L77.85,56.88 L79.07,53.91 A6.19,6.19 0 0 0 67.43,49.69 L66.61,51.68 L65.70,53.45 L64.70,55.01 L63.63,56.37 L62.52,57.54 L61.36,58.53 L60.17,59.35 L58.96,60.00 L57.73,60.50 L56.49,60.86 L55.25,61.07 L54.00,61.14 L52.75,61.07 L51.51,60.86 L50.27,60.50 L49.04,60.00 L47.83,59.35 L46.64,58.53 L45.48,57.54 L44.37,56.37 L43.30,55.01 L42.30,53.45 L41.39,51.68 L40.57,49.69 A6.19,6.19 0 0 0 28.93,53.91 Z" />
         <path
-            android:pathData="M47.28,37.90 L62.54,72.10"
-            android:strokeColor="#60000000"
+            android:pathData="M51.53,37.90 L66.79,72.10"
+            android:strokeColor="#66000000"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
             android:strokeWidth="12.38" />
     </group>
-    <!-- Solid opaque front right leg of A (exact same color as U-curve) -->
+    <!-- Solid opaque front right leg of A (same shared logo gradient) -->
     <path
-        android:pathData="M49.61,36.86 L64.87,71.06"
-        android:strokeColor="#FF9240"
+        android:pathData="M53.86,36.86 L69.12,71.06"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="12.38" />
+        android:strokeWidth="12.38">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="34" android:startY="34" android:endX="74" android:endY="74"
+                android:startColor="#FF9240" android:endColor="#C95400" />
+        </aapt:attr>
+    </path>
 </vector>

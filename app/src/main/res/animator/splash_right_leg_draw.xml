@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="together">
-    <!-- Beat 2 (180..520ms): Right overlapping pill leg sweeps down from the apex -->
+    <!-- Beat 2 (210..640ms): Right overlapping pill leg sweeps down from the apex -->
     <objectAnimator
-        android:duration="45"
+        android:duration="120"
         android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="strokeAlpha"
-        android:startOffset="180"
+        android:startOffset="210"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />
     <objectAnimator
-        android:duration="340"
+        android:duration="430"
         android:interpolator="@interpolator/splash_emphasized"
         android:propertyName="trimPathEnd"
-        android:startOffset="180"
+        android:startOffset="210"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />

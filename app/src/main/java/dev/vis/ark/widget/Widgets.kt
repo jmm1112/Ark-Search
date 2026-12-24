@@ -112,48 +112,17 @@ internal object WidgetTheme {
         bmp
     }.getOrNull()
 
-    /** Renders Ark Search's exact 5-layer woven "A" + U-curve logo into a square bitmap. */
+    /** Renders Ark Search's exact 5-layer woven "A" + U-curve logo into a transparent square bitmap. */
     fun renderWovenLogoMark(
         heroColor: Int,
         backLegColor: Int,
         shadowColor: Int,
         sizePx: Int = 96,
+        scaleFraction: Float = 0.90f,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, sizePx.toFloat(), 0.90f)
-        return bmp
-    }
-
-    /**
-     * Renders a strict 1:1 rounded-square Ark Logo widget tile obeying light, dark, and OLED dark
-     * palettes with the active dynamic woven "A" + U-curve centered inside.
-     */
-    fun renderWovenLogoTile(
-        bgColor: Int,
-        strokeColor: Int,
-        heroColor: Int,
-        backLegColor: Int,
-        shadowColor: Int,
-        sizePx: Int = 320,
-    ): Bitmap {
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val s = sizePx.toFloat()
-        val inset = s * 0.02f
-        val radius = s * 0.25f
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = bgColor
-        }
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = (s * 0.012f).coerceAtLeast(1.5f)
-            color = strokeColor
-        }
-        canvas.drawRoundRect(inset, inset, s - inset, s - inset, radius, radius, bgPaint)
-        canvas.drawRoundRect(inset, inset, s - inset, s - inset, radius, radius, strokePaint)
-        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, s, 0.66f)
+        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, sizePx.toFloat(), scaleFraction)
         return bmp
     }
 
@@ -167,11 +136,11 @@ internal object WidgetTheme {
         boxSize: Float,
         scaleFraction: Float,
     ) {
-        val unit = (boxSize * scaleFraction) / 64f
-        val centerOffX = originX + (boxSize - 64f * unit) / 2f
-        val centerOffY = originY + (boxSize - 64f * unit) / 2f
-        val tx = -21.55f
-        val ty = -21.96f
+        val unit = (boxSize * scaleFraction) / 60f
+        val centerOffX = originX + (boxSize - 60f * unit) / 2f
+        val centerOffY = originY + (boxSize - 60f * unit) / 2f
+        val tx = -24.00f
+        val ty = -24.00f
         val sw = 12.38f
 
         canvas.save()
@@ -179,71 +148,82 @@ internal object WidgetTheme {
         canvas.scale(unit, unit)
         canvas.translate(tx, ty)
 
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val sharedShader = android.graphics.LinearGradient(
+            34f,
+            34f,
+            74f,
+            74f,
+            heroColor,
+            backLegColor,
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = sw
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
+            shader = sharedShader
+        }
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = sw
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = shadowColor
         }
 
         val leftLeg = Path().apply {
-            moveTo(35.02f, 71.06f)
-            lineTo(49.61f, 36.86f)
+            moveTo(39.27f, 71.06f)
+            lineTo(53.86f, 36.86f)
         }
         val rightLeg = Path().apply {
-            moveTo(49.61f, 36.86f)
-            lineTo(64.87f, 71.06f)
+            moveTo(53.86f, 36.86f)
+            lineTo(69.12f, 71.06f)
         }
         val rightShadow = Path().apply {
-            moveTo(47.28f, 37.90f)
-            lineTo(62.54f, 72.10f)
+            moveTo(51.53f, 37.90f)
+            lineTo(66.79f, 72.10f)
         }
         val uCurve = Path().apply {
-            moveTo(30.50f, 51.80f)
-            cubicTo(40.20f, 72.50f, 67.80f, 72.50f, 76.60f, 43.50f)
+            moveTo(34.75f, 51.80f)
+            cubicTo(42.25f, 72.50f, 65.75f, 72.50f, 73.25f, 51.80f)
         }
         val uShadow = Path().apply {
-            moveTo(30.50f, 54.20f)
-            cubicTo(40.20f, 74.90f, 67.80f, 74.90f, 76.60f, 45.90f)
+            moveTo(34.75f, 54.20f)
+            cubicTo(42.25f, 74.90f, 65.75f, 74.90f, 73.25f, 54.20f)
         }
         val leftClip = Path().apply {
-            strokePaint.getFillPath(leftLeg, this)
+            shadowPaint.getFillPath(leftLeg, this)
         }
         val uClip = Path().apply {
-            strokePaint.getFillPath(uCurve, this)
+            shadowPaint.getFillPath(uCurve, this)
         }
 
-        // 1. Recessed left leg
-        strokePaint.color = backLegColor
-        canvas.drawPath(leftLeg, strokePaint)
+        // 1. Left leg of A (shared gradient)
+        canvas.drawPath(leftLeg, gradientPaint)
 
         // 2. U-curve contact shadow clipped to left leg
         canvas.save()
         canvas.clipPath(leftClip)
-        strokePaint.color = shadowColor
-        canvas.drawPath(uShadow, strokePaint)
+        canvas.drawPath(uShadow, shadowPaint)
         canvas.restore()
 
-        // 3. Sweeping U-curve (same solid primary color as right leg)
-        strokePaint.color = heroColor
-        canvas.drawPath(uCurve, strokePaint)
+        // 3. Symmetric sweeping U-curve (same shared gradient)
+        canvas.drawPath(uCurve, gradientPaint)
 
         // 4. Right-leg shadow strictly on the LEFT side (toward the left leg)
         canvas.save()
         canvas.clipPath(leftClip)
-        strokePaint.color = shadowColor
-        canvas.drawPath(rightShadow, strokePaint)
+        canvas.drawPath(rightShadow, shadowPaint)
         canvas.restore()
 
         canvas.save()
         canvas.clipPath(uClip)
-        strokePaint.color = shadowColor
-        canvas.drawPath(rightShadow, strokePaint)
+        canvas.drawPath(rightShadow, shadowPaint)
         canvas.restore()
 
-        // 5. Solid opaque front right leg
-        strokePaint.color = heroColor
-        canvas.drawPath(rightLeg, strokePaint)
+        // 5. Solid opaque front right leg (same shared gradient)
+        canvas.drawPath(rightLeg, gradientPaint)
 
         canvas.restore()
     }
@@ -256,7 +236,7 @@ internal object WidgetTheme {
         } else {
             blendColor(hero, 0xFF000000.toInt(), 0.24f)
         }
-        val shadow = if (dark) 0x62000000 else 0x3A4D0B0A
+        val shadow = if (dark) 0x66000000 else 0x404D0B0A
         return Triple(hero, back, shadow)
     }
 
@@ -316,21 +296,20 @@ class LogoWidget : AppWidgetProvider() {
             val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
             val minSide = minOf(minW, minH).coerceAtLeast(40)
             val targetPx = (minSide * density).toInt().coerceIn(192, 512)
-            val tileBmp = runCatching {
-                WidgetTheme.renderWovenLogoTile(
-                    bgColor = palette.pillBg,
-                    strokeColor = palette.stroke,
+            val markBmp = runCatching {
+                WidgetTheme.renderWovenLogoMark(
                     heroColor = hero,
                     backLegColor = back,
                     shadowColor = shadow,
                     sizePx = targetPx,
+                    scaleFraction = 0.94f,
                 )
             }.getOrNull()
             val padPx = ((minSide * 0.03f).coerceIn(2f, 10f) * density).toInt()
             val v = RemoteViews(ctx.packageName, R.layout.widget_logo)
             v.setViewPadding(R.id.widget_logo_root, padPx, padPx, padPx, padPx)
-            if (tileBmp != null) {
-                v.setImageViewBitmap(R.id.widget_logo_image, tileBmp)
+            if (markBmp != null) {
+                v.setImageViewBitmap(R.id.widget_logo_image, markBmp)
             } else {
                 v.setImageViewResource(R.id.widget_logo_image, R.drawable.widget_logo_mark)
             }

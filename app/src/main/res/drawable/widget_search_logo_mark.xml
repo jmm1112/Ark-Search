@@ -2,24 +2,24 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="64"
-    android:viewportHeight="64">
-    <group android:translateX="-21.55" android:translateY="-21.96">
+    android:viewportWidth="60"
+    android:viewportHeight="60">
+    <group android:translateX="-24" android:translateY="-24">
         <path
-            android:pathData="M35.02,71.06 L49.61,36.86"
+            android:pathData="M39.27,71.06 L53.86,36.86"
             android:strokeAlpha="0.76"
             android:strokeColor="@color/widget_accent"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
             android:strokeWidth="12.38" />
         <path
-            android:pathData="M30.50,51.80 C40.20,72.50 67.80,72.50 76.60,43.50"
+            android:pathData="M34.75,51.80 C42.25,72.50 65.75,72.50 73.25,51.80"
             android:strokeColor="@color/widget_accent"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
             android:strokeWidth="12.38" />
         <path
-            android:pathData="M49.61,36.86 L64.87,71.06"
+            android:pathData="M53.86,36.86 L69.12,71.06"
             android:strokeColor="@color/widget_accent"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"

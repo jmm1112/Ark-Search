@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal const val SPLASH_EXIT_MAX_WAIT_MS = 940L
+internal const val SPLASH_EXIT_MAX_WAIT_MS = 1200L
 
 /**
  * Computes how long [animateNativeSplashExit] should let the native Android 12+ animated vector
@@ -82,37 +82,37 @@ fun animateNativeSplashExit(
         maxWaitMs = SPLASH_EXIT_MAX_WAIT_MS,
     )
 
-    val emphasizedDecel = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
-    val smoothOut = PathInterpolator(0.2f, 0f, 0f, 1f)
-    val liftPx = 10f * splashView.resources.displayMetrics.density
+    val smoothExit = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    val smoothFade = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    val liftPx = 8f * splashView.resources.displayMetrics.density
     val animators = mutableListOf<Animator>()
 
     splashView.iconView?.let { icon ->
-        animators += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.15f).apply {
+        animators += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.12f).apply {
             startDelay = holdDelay
-            duration = 280L
-            interpolator = emphasizedDecel
+            duration = 360L
+            interpolator = smoothExit
         }
-        animators += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.15f).apply {
+        animators += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.12f).apply {
             startDelay = holdDelay
-            duration = 280L
-            interpolator = emphasizedDecel
+            duration = 360L
+            interpolator = smoothExit
         }
         animators += ObjectAnimator.ofFloat(icon, View.TRANSLATION_Y, 0f, -liftPx).apply {
             startDelay = holdDelay
-            duration = 280L
-            interpolator = emphasizedDecel
+            duration = 360L
+            interpolator = smoothExit
         }
         animators += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply {
-            startDelay = holdDelay + 35L
-            duration = 210L
-            interpolator = smoothOut
+            startDelay = holdDelay + 60L
+            duration = 280L
+            interpolator = smoothFade
         }
     }
     animators += ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f).apply {
-        startDelay = holdDelay + 55L
-        duration = 230L
-        interpolator = smoothOut
+        startDelay = holdDelay + 80L
+        duration = 320L
+        interpolator = smoothFade
     }
 
     runCatching {

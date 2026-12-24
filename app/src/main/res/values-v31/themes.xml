@@ -9,7 +9,7 @@
              halo and specular sheen directly inside the system starting window. -->
         <item name="android:windowSplashScreenBackground">@color/ark_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_red_light</item>
-        <item name="android:windowSplashScreenAnimationDuration">980</item>
+        <item name="android:windowSplashScreenAnimationDuration">1200</item>
     </style>
 
     <!-- Orange -->

@@ -2,17 +2,17 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="together">
     <objectAnimator
-        android:duration="480"
+        android:duration="700"
         android:interpolator="@interpolator/splash_emphasized"
         android:propertyName="scaleX"
-        android:valueFrom="0.95"
+        android:valueFrom="0.92"
         android:valueTo="1.0"
         android:valueType="floatType" />
     <objectAnimator
-        android:duration="480"
+        android:duration="700"
         android:interpolator="@interpolator/splash_emphasized"
         android:propertyName="scaleY"
-        android:valueFrom="0.95"
+        android:valueFrom="0.92"
         android:valueTo="1.0"
         android:valueType="floatType" />
 </set>

@@ -3,18 +3,18 @@
     android:ordering="together">
     <!-- Left-side-only contact shadow cast by the front right leg onto the U-curve and apex -->
     <objectAnimator
-        android:duration="90"
+        android:duration="160"
         android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="strokeAlpha"
-        android:startOffset="340"
+        android:startOffset="410"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />
     <objectAnimator
-        android:duration="300"
+        android:duration="380"
         android:interpolator="@interpolator/splash_emphasized"
         android:propertyName="trimPathEnd"
-        android:startOffset="340"
+        android:startOffset="410"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />
