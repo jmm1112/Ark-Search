@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -254,7 +253,7 @@ fun BoxScope.DriftLogo() {
         triggerRipple()
     }
 
-    fun launchSpinAndAlign() {
+    fun launchSpinAndAlign(alignImmediately: Boolean = false) {
         spinJob[0]?.cancel()
         val needsAlign = !body.loose && abs(body.angle - round(body.angle / 360f) * 360f) > 0.4f
         if (abs(body.velocity) < SPINNER_STOP_THRESHOLD_DEG_PER_SEC && !needsAlign) {
@@ -266,9 +265,11 @@ fun BoxScope.DriftLogo() {
             // Phase 1: Silky ultra-low-friction ceramic-bearing coast down.
             // When pinned at center, hand off to gentle upright alignment; when loose, coast all the way to rest
             // and keep whatever tilted angle it naturally lands on (like Ark Fling).
-            var lastNanos = withFrameNanos { it }
-            var lastTickAngle = body.angle
-            while (true) {
+            // When returning home via double-tap pin, skip coasting and align immediately like Ark Fling.
+            if (!alignImmediately) {
+                var lastNanos = withFrameNanos { it }
+                var lastTickAngle = body.angle
+                while (true) {
                 val handoffSpeed = if (body.loose) SPINNER_STOP_THRESHOLD_DEG_PER_SEC else SPINNER_ALIGN_HANDOFF_DEG_PER_SEC
                 if (abs(body.velocity) < handoffSpeed) break
                 val now = withFrameNanos { it }
@@ -289,7 +290,8 @@ fun BoxScope.DriftLogo() {
                     haptics.spinTick(strength)
                     lastTickAngle = body.angle
                 }
-                if (step.isResting) break
+                    if (step.isResting) break
+                }
             }
 
             if (body.loose) {
@@ -297,30 +299,34 @@ fun BoxScope.DriftLogo() {
                 return@launch
             }
 
-            // Phase 2: Brief calm pause after coasting down, then slowly ease upright (only when pinned home).
+            // Phase 2: Immediately hand off with matched velocity into a calm critically damped spring
+            // back to upright (only when pinned home) so slow spins never pause or stutter.
             val targetAngle = targetUprightAngleDeg(body.angle, body.velocity)
             val alignDelta = targetAngle - body.angle
-            body.velocity = 0f
-            if (abs(alignDelta) > 0.25f) {
-                delay(SPINNER_ALIGN_SETTLE_DELAY_MS)
-                if (body.loose) return@launch
+            if (abs(alignDelta) > 0.25f || abs(body.velocity) > 0.5f) {
                 animate(
                     initialValue = body.angle,
                     targetValue = targetAngle,
-                    animationSpec = tween(
-                        durationMillis = computeUprightAlignDurationMs(alignDelta),
-                        easing = SpinnerSlowAlignEasing,
+                    initialVelocity = body.velocity,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = SPINNER_ALIGN_SPRING_STIFFNESS,
+                        visibilityThreshold = 0.05f,
                     ),
-                ) { v, _ ->
+                ) { v, vel ->
+                    if (body.loose) return@animate
                     body.angle = v
+                    body.velocity = vel
                 }
             }
-            if (!body.loose) body.angle = 0f
-            body.velocity = 0f
+            if (!body.loose) {
+                body.angle = 0f
+                body.velocity = 0f
+            }
         }
     }
 
-    /** Smoothly glides the logo back to center while keeping any active spin alive. */
+    /** Smoothly glides the logo back to center while simultaneously easing upright (matching Ark Fling). */
     fun launchReturnHome() {
         flightJob[0]?.cancel()
         body.loose = false
@@ -329,9 +335,11 @@ fun BoxScope.DriftLogo() {
             body.y = 0f
             body.vx = 0f
             body.vy = 0f
-            if (spinJob[0]?.isActive != true) launchSpinAndAlign()
+            launchSpinAndAlign(alignImmediately = true)
             return
         }
+        // Start upright rotation immediately alongside the x/y glide instead of waiting to reach center.
+        launchSpinAndAlign(alignImmediately = true)
         flightJob[0] = scope.launch {
             coroutineScope {
                 val spec = spring<Float>(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow)
@@ -343,7 +351,6 @@ fun BoxScope.DriftLogo() {
             body.vx = 0f
             body.vy = 0f
             haptics.release(0.14f)
-            if (spinJob[0]?.isActive != true) launchSpinAndAlign()
         }
     }
 

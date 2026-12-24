@@ -21,9 +21,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -67,8 +77,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -240,14 +252,50 @@ private fun HomeSearchBar(onSearch: () -> Unit, onVoice: () -> Unit, onAgent: ((
     }
 }
 
+private fun pinItemKey(pin: dev.vis.ark.data.Pin): String = "${pin.space}|${pin.url}"
+
+internal fun findPinDropTargetIndex(
+    keys: List<String>,
+    bounds: Map<String, Rect>,
+    pointerX: Float,
+    pointerY: Float,
+    currentIndex: Int,
+): Int {
+    if (keys.isEmpty() || currentIndex !in keys.indices) return currentIndex
+    // Prefer a direct hit inside another tile's bounding box so swaps feel crisp and deliberate.
+    keys.forEachIndexed { idx, key ->
+        val rect = bounds[key] ?: return@forEachIndexed
+        if (rect.contains(Offset(pointerX, pointerY))) return idx
+    }
+    return currentIndex
+}
+
 @Composable
 private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteractive: Boolean = true) {
     val cs = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val pins = Prefs.visiblePins()
+    val latestPins by rememberUpdatedState(pins)
     var editingPins by remember { mutableStateOf(false) }
-    if (pins.isEmpty() && editingPins) editingPins = false
-    if (isInteractive && editingPins) BackHandler { editingPins = false }
+    var selectedPinKey by remember { mutableStateOf<String?>(null) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    val pinBounds = remember { mutableStateMapOf<String, Rect>() }
+
+    if (pins.isEmpty() && editingPins) {
+        editingPins = false
+        selectedPinKey = null
+        draggingKey = null
+    }
+    val activeKeys = remember(pins) { pins.map(::pinItemKey) }
+    if (editingPins && (selectedPinKey == null || selectedPinKey !in activeKeys)) {
+        selectedPinKey = activeKeys.firstOrNull()
+    }
+    val selectedIdx = if (editingPins) activeKeys.indexOf(selectedPinKey) else -1
+    if (isInteractive && editingPins) BackHandler {
+        editingPins = false
+        draggingKey = null
+    }
 
     if (!compact || editingPins) {
         Row(
@@ -255,21 +303,68 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (!compact) SectionLabel("Pinned".t) else Spacer(Modifier.width(1.dp))
+            if (!compact) {
+                Column(Modifier.weight(1f)) {
+                    SectionLabel("Pinned".t)
+                    AnimatedVisibility(visible = editingPins, enter = fadeIn(), exit = fadeOut()) {
+                        Text(
+                            "Drag to reorder or use arrows".t,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
             AnimatedVisibility(visible = editingPins, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                Surface(
-                    onClick = { editingPins = false },
-                    shape = CircleShape,
-                    color = cs.primaryContainer,
-                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
-                    modifier = Modifier.testTag("home_pins_done_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        "Done".t,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    )
+                    if (pins.size > 1 && selectedIdx >= 0) {
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                if (Prefs.moveVisiblePin(selectedIdx, selectedIdx - 1)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            enabled = selectedIdx > 0,
+                            modifier = Modifier.testTag("home_pin_move_left"),
+                        ) {
+                            MIcon(Sym.ArrowBack, "Move pin left".t, Modifier.size(20.dp))
+                        }
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                if (Prefs.moveVisiblePin(selectedIdx, selectedIdx + 1)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            enabled = selectedIdx < pins.lastIndex,
+                            modifier = Modifier.testTag("home_pin_move_right"),
+                        ) {
+                            MIcon(Sym.ArrowForward, "Move pin right".t, Modifier.size(20.dp))
+                        }
+                    }
+                    Surface(
+                        onClick = { editingPins = false; draggingKey = null },
+                        shape = CircleShape,
+                        color = cs.primaryContainer,
+                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("home_pins_done_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                "Done".t,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -280,25 +375,110 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
         maxItemsInEachRow = 4,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { startOffset ->
+                        val hit = latestPins.firstOrNull { p ->
+                            pinBounds[pinItemKey(p)]?.contains(startOffset) == true
+                        } ?: return@detectDragGesturesAfterLongPress
+                        val key = pinItemKey(hit)
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        editingPins = true
+                        selectedPinKey = key
+                        draggingKey = key
+                        dragPointer = startOffset
+                    },
+                    onDrag = { change, dragAmount ->
+                        val key = draggingKey ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        dragPointer += dragAmount
+                        val keys = latestPins.map(::pinItemKey)
+                        val from = keys.indexOf(key)
+                        if (from >= 0) {
+                            val target = findPinDropTargetIndex(keys, pinBounds, dragPointer.x, dragPointer.y, from)
+                            if (target != from && Prefs.moveVisiblePin(from, target)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    },
+                    onDragEnd = { draggingKey = null },
+                    onDragCancel = { draggingKey = null },
+                )
+            },
     ) {
         pins.forEachIndexed { i, pin ->
+            val key = pinItemKey(pin)
+            val isDragging = draggingKey == key
+            val isSelected = editingPins && selectedPinKey == key
+            val tileBounds = pinBounds[key]
+            val dragTx = if (isDragging && tileBounds != null) dragPointer.x - tileBounds.center.x else 0f
+            val dragTy = if (isDragging && tileBounds != null) dragPointer.y - tileBounds.center.y else 0f
             val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: ""
+            val a11yActions = buildList {
+                if (i > 0) {
+                    add(
+                        CustomAccessibilityAction("Move left".t) {
+                            Prefs.moveVisiblePin(i, i - 1)
+                        },
+                    )
+                }
+                if (i < pins.lastIndex) {
+                    add(
+                        CustomAccessibilityAction("Move right".t) {
+                            Prefs.moveVisiblePin(i, i + 1)
+                        },
+                    )
+                }
+                add(
+                    CustomAccessibilityAction("Unpin".t) {
+                        Prefs.removePin(pin)
+                        Browser.host?.snack("Unpinned %s".t(pin.title))
+                        true
+                    },
+                )
+            }
             Column(
                 Modifier
                     .weight(1f)
+                    .zIndex(if (isDragging) 10f else 0f)
+                    .onGloballyPositioned { coords ->
+                        pinBounds[key] = Rect(
+                            offset = coords.positionInParent(),
+                            size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                        )
+                    }
+                    .graphicsLayer {
+                        translationX = dragTx
+                        translationY = dragTy
+                        val s = if (isDragging) 1.08f else 1f
+                        scaleX = s
+                        scaleY = s
+                        shadowElevation = if (isDragging) 14f else 0f
+                    }
                     .clip(RoundedCornerShape(20.dp))
                     .then(
-                        if (editingPins) Modifier.background(cs.primary.copy(alpha = 0.08f), RoundedCornerShape(20.dp)) else Modifier,
-                    )
-                    .combinedClickable(
-                        onClick = { if (editingPins) editingPins = false else Browser.newTab(pin.url) },
-                        onLongClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            editingPins = true
+                        when {
+                            isDragging || isSelected -> Modifier.background(cs.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                            editingPins -> Modifier.background(cs.primary.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                            else -> Modifier
                         },
                     )
-                    .padding(top = 8.dp, bottom = 6.dp),
+                    .clickable(
+                        onClick = {
+                            if (editingPins) {
+                                selectedPinKey = key
+                            } else {
+                                Browser.newTab(pin.url)
+                            }
+                        },
+                    )
+                    .semantics {
+                        customActions = a11yActions
+                    }
+                    .padding(top = 8.dp, bottom = 6.dp)
+                    .testTag("home_pin_${i}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.Center) {

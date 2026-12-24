@@ -158,6 +158,7 @@ internal object LocalSyncSnapshot {
                 pinsArr.put(o)
             }
             root.put("pins", pinsArr)
+            root.put("pinsOrderUpdatedAt", onMain { Prefs.pinsOrderUpdatedAt } ?: 0L)
 
             val savedArr = JSONArray()
             onMain { Saved.snapshot() }.orEmpty().forEach { item ->
@@ -438,6 +439,7 @@ internal object LocalSyncSnapshot {
                         )
                     }
                 }
+                val remoteOrderAt = envelope.optLong("pinsOrderUpdatedAt", 0L)
                 val pinTombs = tombsFor(LocalSyncMerge.KIND_PIN)
                 onMain {
                     Spaces.load()
@@ -445,10 +447,16 @@ internal object LocalSyncSnapshot {
                         val spUuid = if (p.space > 0) Spaces.uuidOf(p.space) else ""
                         LocalSyncMerge.PinRecord(p.url, p.title, p.at, spUuid)
                     }
-                    val merged = LocalSyncMerge.mergePins(localPins, remotePins, pinTombs) { spUuid ->
+                    val merged = LocalSyncMerge.mergePinsWithOrder(
+                        local = localPins,
+                        remote = remotePins,
+                        tombstones = pinTombs,
+                        localOrderUpdatedAt = Prefs.pinsOrderUpdatedAt,
+                        remoteOrderUpdatedAt = remoteOrderAt,
+                    ) { spUuid ->
                         if (spUuid.isBlank()) 0 else Spaces.idForUuid(spUuid).takeIf { it > 0 }
                     }
-                    Prefs.setPinsFromSync(merged)
+                    Prefs.setPinsFromSync(merged.pins, merged.orderUpdatedAt)
                 }
             }
             if (envelope.has("saved")) {

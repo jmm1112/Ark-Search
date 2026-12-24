@@ -2745,6 +2745,17 @@ fun DownloadsScreen(
                 relinkingTarget = item
                 locateLauncher.launch(arrayOf("*/*"))
             },
+            onOpenWith = {
+                inspectedItem = null
+                scope.launch {
+                    val valid = Downloads.ensureAvailable(activity, item)
+                    if (valid != null) Downloads.open(activity, valid, alwaysShowChooser = true)
+                    else inspectedItem = item
+                }
+            },
+            onDownloadWith = {
+                Downloads.downloadWith(activity, item.source, item.name)
+            },
         )
     }
 

@@ -175,16 +175,24 @@ object LocalSyncMerge {
 
     fun cardKey(number: String): String = number.filter { it.isDigit() }
 
+    data class PinMergeResult(
+        val pins: List<Pin>,
+        val orderUpdatedAt: Long,
+    )
+
     /**
-     * Merges pins (both global `spaceUuid == ""` and space-scoped) with tombstones.
-     * Tombstones win if `deletedAt > record.updatedAt`.
+     * Merges pins (both global `spaceUuid == ""` and space-scoped) with tombstones and LWW order sync.
+     * Tombstones win if `deletedAt > record.updatedAt`. The newer `orderUpdatedAt` side dictates the
+     * sequence of shared pins, with pins unique to the other side appended in their relative order.
      */
-    fun mergePins(
+    fun mergePinsWithOrder(
         local: List<PinRecord>,
         remote: List<PinRecord>,
         tombstones: Map<String, Long>,
+        localOrderUpdatedAt: Long = 0L,
+        remoteOrderUpdatedAt: Long = 0L,
         spaceIdForUuid: (String) -> Int? = { 0 },
-    ): List<Pin> {
+    ): PinMergeResult {
         val byKey = LinkedHashMap<String, PinRecord>()
         fun accept(r: PinRecord) {
             val urlKey = normalizeUrlKey(r.url)
@@ -202,11 +210,47 @@ object LocalSyncMerge {
         }
         local.forEach(::accept)
         remote.forEach(::accept)
-        return byKey.values.mapNotNull { rec ->
+
+        val remoteWinsOrder = remoteOrderUpdatedAt > localOrderUpdatedAt
+        val winningOrderAt = maxOf(localOrderUpdatedAt, remoteOrderUpdatedAt)
+        val primarySource = if (remoteWinsOrder) remote else local
+        val secondarySource = if (remoteWinsOrder) local else remote
+
+        val orderedKeys = LinkedHashSet<String>()
+        for (r in primarySource) {
+            val fullKey = pinKey(r.url, r.spaceUuid)
+            if (fullKey in byKey) orderedKeys.add(fullKey)
+        }
+        for (r in secondarySource) {
+            val fullKey = pinKey(r.url, r.spaceUuid)
+            if (fullKey in byKey) orderedKeys.add(fullKey)
+        }
+
+        val mergedPins = orderedKeys.mapNotNull { key ->
+            val rec = byKey[key] ?: return@mapNotNull null
             val sp = if (rec.spaceUuid.isBlank()) 0 else (spaceIdForUuid(rec.spaceUuid)?.takeIf { it > 0 } ?: return@mapNotNull null)
             Pin(rec.url, rec.title, space = sp, at = rec.updatedAt)
         }
+        return PinMergeResult(mergedPins, winningOrderAt)
     }
+
+    /**
+     * Merges pins (both global `spaceUuid == ""` and space-scoped) with tombstones.
+     * Tombstones win if `deletedAt > record.updatedAt`.
+     */
+    fun mergePins(
+        local: List<PinRecord>,
+        remote: List<PinRecord>,
+        tombstones: Map<String, Long>,
+        spaceIdForUuid: (String) -> Int? = { 0 },
+    ): List<Pin> = mergePinsWithOrder(
+        local = local,
+        remote = remote,
+        tombstones = tombstones,
+        localOrderUpdatedAt = 0L,
+        remoteOrderUpdatedAt = 0L,
+        spaceIdForUuid = spaceIdForUuid,
+    ).pins
 
     /**
      * Two-way tombstone-aware merge for bookmarks and reading-list items.

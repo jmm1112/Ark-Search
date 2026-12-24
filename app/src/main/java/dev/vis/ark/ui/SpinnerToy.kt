@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -57,7 +56,7 @@ import kotlin.math.sign
 internal const val MAX_SPINNER_VELOCITY_DEG_PER_SEC = 7200f
 internal const val SPINNER_STOP_THRESHOLD_DEG_PER_SEC = 8f
 internal const val SPINNER_ALIGN_HANDOFF_DEG_PER_SEC = 35f
-internal const val SPINNER_ALIGN_SETTLE_DELAY_MS = 280L
+internal const val SPINNER_ALIGN_SPRING_STIFFNESS = 18f
 internal val SpinnerSlowAlignEasing = CubicBezierEasing(0.32f, 0f, 0.24f, 1f)
 internal const val MAX_SPINNER_THROW_PX_PER_SEC = 7200f
 internal const val SPINNER_HOLD_SCALE = 1.36f
@@ -409,21 +408,23 @@ fun BoxScope.SpinnerLogo() {
                 }
             }
 
-            // Phase 2: Brief calm pause after coasting down, then slowly ease upright to 360°*k.
+            // Phase 2: Immediately hand off with matched velocity into a calm critically damped spring
+            // back to 360°*k so slow spins never pause or stutter before gliding upright.
             val targetAngle = targetUprightAngleDeg(body.angle, body.velocity)
             val alignDelta = targetAngle - body.angle
-            body.velocity = 0f
-            if (abs(alignDelta) > 0.25f) {
-                delay(SPINNER_ALIGN_SETTLE_DELAY_MS)
+            if (abs(alignDelta) > 0.25f || abs(body.velocity) > 0.5f) {
                 animate(
                     initialValue = body.angle,
                     targetValue = targetAngle,
-                    animationSpec = tween(
-                        durationMillis = computeUprightAlignDurationMs(alignDelta),
-                        easing = SpinnerSlowAlignEasing,
+                    initialVelocity = body.velocity,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = SPINNER_ALIGN_SPRING_STIFFNESS,
+                        visibilityThreshold = 0.05f,
                     ),
-                ) { v, _ ->
+                ) { v, vel ->
                     body.angle = v
+                    body.velocity = vel
                 }
             }
             body.angle = 0f

@@ -5,11 +5,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -1927,14 +1930,179 @@ object Downloads {
         thread { runCatching { File(ctx.cacheDir, "dl_chunks_${d.id}").deleteRecursively() } }
     }
 
-    fun openIntent(item: Item) = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(Uri.parse(item.uri), item.mime)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    private val KNOWN_EXTENSION_MIMES = mapOf(
+        "apk" to "application/vnd.android.package-archive",
+        "pdf" to "application/pdf",
+        "epub" to "application/epub+zip",
+        "zip" to "application/zip",
+        "rar" to "application/vnd.rar",
+        "7z" to "application/x-7z-compressed",
+        "tar" to "application/x-tar",
+        "gz" to "application/gzip",
+        "tgz" to "application/gzip",
+        "bz2" to "application/x-bzip2",
+        "xz" to "application/x-xz",
+        "mp4" to "video/mp4",
+        "m4v" to "video/mp4",
+        "mkv" to "video/x-matroska",
+        "webm" to "video/webm",
+        "mov" to "video/quicktime",
+        "avi" to "video/x-msvideo",
+        "3gp" to "video/3gpp",
+        "mp3" to "audio/mpeg",
+        "m4a" to "audio/mp4",
+        "aac" to "audio/aac",
+        "flac" to "audio/flac",
+        "ogg" to "audio/ogg",
+        "opus" to "audio/ogg",
+        "wav" to "audio/wav",
+        "jpg" to "image/jpeg",
+        "jpeg" to "image/jpeg",
+        "png" to "image/png",
+        "webp" to "image/webp",
+        "gif" to "image/gif",
+        "svg" to "image/svg+xml",
+        "avif" to "image/avif",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
+        "bmp" to "image/bmp",
+        "ico" to "image/x-icon",
+        "txt" to "text/plain",
+        "log" to "text/plain",
+        "md" to "text/markdown",
+        "csv" to "text/csv",
+        "json" to "application/json",
+        "xml" to "application/xml",
+        "html" to "text/html",
+        "htm" to "text/html",
+        "rtf" to "application/rtf",
+        "doc" to "application/msword",
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" to "application/vnd.ms-excel",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" to "application/vnd.ms-powerpoint",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+
+    /**
+     * Picks the best MIME type for opening a downloaded file. Many servers send `application/octet-stream`
+     * or append `; charset=...` parameters, which prevent Android from matching PDF, media, or APK viewers.
+     */
+    internal fun resolveOpenMimeType(
+        name: String,
+        rawMime: String,
+        mimeForExtension: (String) -> String? = { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(it) },
+    ): String {
+        val ext = name.substringAfterLast('.', "").trim().lowercase()
+        val normalized = rawMime.substringBefore(';').trim().lowercase()
+        // Always treat .apk as an Android package even if a CDN labelled it octet-stream or zip.
+        if (ext == "apk") return "application/vnd.android.package-archive"
+        val isGeneric = normalized.isEmpty() ||
+            normalized == "application/octet-stream" ||
+            normalized == "binary/octet-stream" ||
+            normalized == "*/*"
+        if (!isGeneric) return normalized
+        if (ext.isNotEmpty()) {
+            KNOWN_EXTENSION_MIMES[ext]?.let { return it }
+            mimeForExtension(ext)?.takeIf { it.isNotBlank() }?.let { return it.lowercase() }
+        }
+        return "*/*"
     }
 
-    fun open(ctx: Context, item: Item) {
-        runCatching { ctx.startActivity(Intent.createChooser(openIntent(item), item.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    /** Returns true when [url] is an HTTP(S) link that can be handed off to an external download app. */
+    fun canDownloadExternally(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            return false
+        }
+        val afterScheme = trimmed.substringAfter("://", "")
+        val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        return authority.isNotBlank()
+    }
+
+    private fun normalizeOpenUri(ctx: Context?, uriString: String): Uri {
+        val raw = Uri.parse(uriString)
+        if (ctx != null && raw.scheme.equals("file", ignoreCase = true)) {
+            val path = raw.path ?: return raw
+            val file = File(path)
+            if (file.exists()) {
+                val mapped = runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file) }.getOrNull()
+                if (mapped != null) return mapped
+            }
+        }
+        return raw
+    }
+
+    fun openIntent(item: Item, ctx: Context? = null, forceWildcardMime: Boolean = false): Intent {
+        val uri = normalizeOpenUri(ctx, item.uri)
+        val mime = if (forceWildcardMime) "*/*" else resolveOpenMimeType(item.name, item.mime)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            clipData = ClipData.newRawUri(item.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun open(ctx: Context, item: Item, alwaysShowChooser: Boolean = false) {
+        val mime = resolveOpenMimeType(item.name, item.mime)
+        if (mime == "application/vnd.android.package-archive" &&
+            Build.VERSION.SDK_INT >= 26 &&
+            !ctx.packageManager.canRequestPackageInstalls()
+        ) {
+            Browser.host?.snack("Allow Ark to install apps to open this APK".t, "Settings".t) {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            return
+        }
+        val primary = openIntent(item, ctx)
+        if (!alwaysShowChooser) {
+            val direct = runCatching { ctx.startActivity(primary) }
+            if (direct.isSuccess) return
+        } else {
+            val chooser = Intent.createChooser(primary, item.name)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { ctx.startActivity(chooser) }.isSuccess) return
+        }
+        // Fallback: retry with */* chooser so file managers or generic viewers can still open uncommon extensions.
+        val fallback = Intent.createChooser(openIntent(item, ctx, forceWildcardMime = true), item.name)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(fallback) }
             .onFailure { Browser.host?.snack("No app can open this file".t) }
+    }
+
+    /** Hands an HTTP(S) download URL to another app or download manager, excluding Ark itself. */
+    fun downloadWith(ctx: Context, url: String, name: String = ""): Boolean {
+        if (!canDownloadExternally(url)) {
+            Browser.host?.snack("Only web links can be sent to another app".t)
+            return false
+        }
+        val target = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (name.isNotBlank()) putExtra(Intent.EXTRA_TITLE, name)
+        }
+        val selfComponents = runCatching {
+            ctx.packageManager.queryIntentActivities(target, 0)
+                .filter { it.activityInfo?.packageName == ctx.packageName }
+                .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+                .toTypedArray()
+        }.getOrDefault(emptyArray())
+        val chooserTitle = if (name.isNotBlank()) "Download %s with…".t(name) else "Download with…".t
+        val chooser = Intent.createChooser(target, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (selfComponents.isNotEmpty()) putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, selfComponents)
+        }
+        return runCatching {
+            ctx.startActivity(chooser)
+            true
+        }.onFailure {
+            Browser.host?.snack("No other app can download this link".t)
+        }.getOrDefault(false)
     }
 
     fun shareItems(ctx: Context, list: List<Item>) {
@@ -2097,7 +2265,7 @@ object Notifier : WebNotificationDelegate {
             val pi = PendingIntent.getActivity(
                 ctx,
                 entry.notifId,
-                Downloads.openIntent(entry.item),
+                Downloads.openIntent(entry.item, ctx),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val detail = if (entry.item.size > 0L) {

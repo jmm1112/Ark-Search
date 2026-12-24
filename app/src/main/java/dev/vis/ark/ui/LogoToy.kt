@@ -658,8 +658,8 @@ internal fun ThemedArkLogo(
         } else {
             val cards = blankHomeLogoPalette(cs, dark)
             val white = 0xFFFFFFFF.toInt()
-            val shadowNear = if (dark) 0x40000000 else 0x281A1412
-            val shadowFar = if (dark) 0x20000000 else 0x141A1412
+            val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
+            val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
             ArkEmblemPalette(
                 heroA = lerp(cards.backCardStart, cards.backCardEnd, 0.72f).toArgb(),
                 curveU = lerp(cards.frontCardStart, cards.frontCardEnd, 0.92f).toArgb(),
@@ -770,10 +770,15 @@ internal data class ArkEmblemPalette(
     val shadowFar: Int,
 )
 
+internal const val ARK_EMBLEM_SHADOW_NEAR_LIGHT = 0x0F1A1412
+internal const val ARK_EMBLEM_SHADOW_FAR_LIGHT = 0x071A1412
+internal const val ARK_EMBLEM_SHADOW_NEAR_DARK = 0x24000000
+internal const val ARK_EMBLEM_SHADOW_FAR_DARK = 0x10000000
+
 internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): ArkEmblemPalette {
     val white = 0xFFFFFFFF.toInt()
-    val shadowNear = if (dark) 0x40000000 else 0x281A1412
-    val shadowFar = if (dark) 0x20000000 else 0x141A1412
+    val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
+    val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
     return if (!dark) {
         when (color) {
             AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFD86008.toInt(), 0xFFFFCC99.toInt(), white, shadowNear, shadowFar)
@@ -812,8 +817,8 @@ internal fun deriveArkEmblemPalette(primaryArgb: Int, dark: Boolean): ArkEmblemP
         floatArrayOf(h, (s * 0.42f).coerceIn(0.22f, 0.44f), if (dark) 0.98f else 0.95f),
     )
     val white = 0xFFFFFFFF.toInt()
-    val shadowNear = if (dark) 0x40000000 else 0x281A1412
-    val shadowFar = if (dark) 0x20000000 else 0x141A1412
+    val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
+    val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
     return ArkEmblemPalette(heroA, curveU, white, shadowNear, shadowFar)
 }
 

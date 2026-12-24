@@ -100,6 +100,7 @@ fun DownloadConfirmSheet(
     prompt: Downloads.PendingPrompt,
     onConfirm: (chosenName: String, waitForWifi: Boolean) -> Unit,
     onCancel: () -> Unit,
+    onDownloadWith: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
@@ -262,6 +263,38 @@ fun DownloadConfirmSheet(
             }
         }
 
+        if (onDownloadWith != null && Downloads.canDownloadExternally(prompt.url)) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                onClick = onDownloadWith,
+                shape = RoundedCornerShape(18.dp),
+                color = cs.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth().testTag("download_prompt_external_button"),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MIcon(Sym.OpenInNew, null, Modifier.size(20.dp), tint = cs.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Download with…".t, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (prompt.privateTab) "Opens in another app (outside private mode)".t
+                            else "Send link to another app or download manager".t,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MIcon(Sym.ArrowForward, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                }
+            }
+        }
+
         Spacer(Modifier.height(16.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -300,6 +333,8 @@ fun DownloadItemDetailsDialog(
     onRemoveFromList: () -> Unit,
     onDeleteFromDevice: () -> Unit,
     onLocateFile: () -> Unit = {},
+    onOpenWith: (() -> Unit)? = null,
+    onDownloadWith: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
@@ -510,6 +545,7 @@ fun DownloadItemDetailsDialog(
                 val actions = buildList<Triple<String, String, () -> Unit>> {
                     if (isMissing) add(Triple(Sym.FolderOpen, "Locate file".t, onLocateFile))
                     if (!isMissing) add(Triple(Sym.OpenInNew, "Open file".t, onOpen))
+                    if (!isMissing && onOpenWith != null) add(Triple(Sym.OpenInBrowser, "Open with…".t, onOpenWith))
                     if (!isMissing) add(Triple(Sym.Share, "Share".t, onShare))
                     if (!isMissing) add(Triple(Sym.Edit, "Rename".t) { renaming = true })
                     if (supportsAi) {
@@ -549,6 +585,14 @@ fun DownloadItemDetailsDialog(
                             Triple(Sym.OpenInBrowser, "Open source page".t) {
                                 onDismiss()
                                 onOpenSourcePage(item.source)
+                            },
+                        )
+                    }
+                    if (Downloads.canDownloadExternally(item.source) && onDownloadWith != null) {
+                        add(
+                            Triple(Sym.Download, "Download with…".t) {
+                                onDismiss()
+                                onDownloadWith()
                             },
                         )
                     }

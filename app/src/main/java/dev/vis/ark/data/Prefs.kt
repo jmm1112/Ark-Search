@@ -13,6 +13,27 @@ import kotlin.reflect.KProperty
 /** A pinned site; [space] 0 means it shows in every space. */
 data class Pin(val url: String, val title: String, val space: Int = 0, val at: Long = 1L)
 
+/**
+ * Reorders items matching [isVisible] from [fromVisibleIndex] to [toVisibleIndex] while keeping
+ * non-visible items (such as pins belonging to another space) anchored at their exact original slots.
+ */
+internal fun <T> reorderVisibleSubset(
+    all: List<T>,
+    isVisible: (T) -> Boolean,
+    fromVisibleIndex: Int,
+    toVisibleIndex: Int,
+): List<T>? {
+    val visibleSlots = all.indices.filter { isVisible(all[it]) }
+    if (fromVisibleIndex !in visibleSlots.indices || toVisibleIndex !in visibleSlots.indices) return null
+    if (fromVisibleIndex == toVisibleIndex) return null
+    val visibleItems = visibleSlots.mapTo(ArrayList(visibleSlots.size)) { all[it] }
+    val moved = visibleItems.removeAt(fromVisibleIndex)
+    visibleItems.add(toVisibleIndex, moved)
+    val result = all.toMutableList()
+    visibleSlots.forEachIndexed { pos, slot -> result[slot] = visibleItems[pos] }
+    return result
+}
+
 /** App settings, backed by SharedPreferences and exposed as Compose state. */
 object Prefs {
     private lateinit var sp: SharedPreferences
@@ -699,9 +720,12 @@ object Prefs {
 
     // Pins
     val pins = mutableStateListOf<Pin>()
+    var pinsOrderUpdatedAt: Long = 0L
+        private set
 
     private fun loadPins() {
         pins.clear()
+        pinsOrderUpdatedAt = sp.getLong("pinsOrderUpdatedAt", 0L)
         val arr = runCatching { JSONArray(sp.getString("pins", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -723,7 +747,10 @@ object Prefs {
     private fun savePins() {
         val arr = JSONArray()
         pins.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title).put("space", it.space).put("at", it.at)) }
-        sp.edit { putString("pins", arr.toString()) }
+        sp.edit {
+            putString("pins", arr.toString())
+            putLong("pinsOrderUpdatedAt", pinsOrderUpdatedAt)
+        }
         if (::appCtx.isInitialized) dev.vis.ark.widget.PinsWidget.refresh(appCtx)
     }
 
@@ -745,10 +772,15 @@ object Prefs {
         pins.addAll(updated)
         savePins()
     }
-    fun setPinsFromSync(list: List<Pin>) {
-        if (pins.toList() == list) return
-        pins.clear()
-        pins.addAll(list)
+    fun setPinsFromSync(list: List<Pin>, orderUpdatedAt: Long = pinsOrderUpdatedAt) {
+        val orderChanged = orderUpdatedAt > pinsOrderUpdatedAt
+        val listChanged = pins.toList() != list
+        if (!listChanged && !orderChanged) return
+        if (orderChanged) pinsOrderUpdatedAt = orderUpdatedAt
+        if (listChanged) {
+            pins.clear()
+            pins.addAll(list)
+        }
         savePins()
     }
     fun isPinned(url: String) = visiblePins().any { sameUrl(it.url, url) }
@@ -797,6 +829,34 @@ object Prefs {
             savePins()
             dev.vis.ark.sync.LocalSync.pinRemoved(pin.url, Spaces.uuidOf(pin.space))
         }
+    }
+
+    /** Moves a visible pin from [fromVisibleIndex] to [toVisibleIndex] while keeping other spaces' pins in place. */
+    fun moveVisiblePin(fromVisibleIndex: Int, toVisibleIndex: Int): Boolean {
+        val sp = Spaces.current
+        val updated = reorderVisibleSubset(
+            all = pins.toList(),
+            isVisible = { it.space == 0 || it.space == sp },
+            fromVisibleIndex = fromVisibleIndex,
+            toVisibleIndex = toVisibleIndex,
+        ) ?: return false
+        pins.clear()
+        pins.addAll(updated)
+        pinsOrderUpdatedAt = maxOf(System.currentTimeMillis(), pinsOrderUpdatedAt + 1L)
+        bumpBackupChanges()
+        savePins()
+        dev.vis.ark.sync.LocalSync.pinsChanged()
+        return true
+    }
+
+    /** Nudges [pin] earlier ([delta] < 0) or later ([delta] > 0) within the currently visible pins. */
+    fun movePin(pin: Pin, delta: Int): Boolean {
+        if (delta == 0) return false
+        val vis = visiblePins()
+        val from = vis.indexOfFirst { sameUrl(it.url, pin.url) && it.space == pin.space }
+        if (from < 0) return false
+        val to = (from + delta).coerceIn(0, vis.lastIndex)
+        return moveVisiblePin(from, to)
     }
 
     private fun sameUrl(a: String, b: String) =

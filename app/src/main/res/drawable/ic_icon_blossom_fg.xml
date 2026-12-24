@@ -6,14 +6,14 @@
     android:viewportHeight="108">
     <!-- Uniform soft dual overhead shadow wrapping evenly around the entire white sticker border -->
     <group android:translateY="0">
-        <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#20000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
-        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#20000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
-        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#20000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
+        <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#10000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
+        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#10000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
+        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#10000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" />
     </group>
     <group android:translateY="0">
-        <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#40000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
-        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#40000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
-        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#40000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
+        <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#24000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
+        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#24000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
+        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#24000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" />
     </group>
     <!-- Pure white sticker border -->
     <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />

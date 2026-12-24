@@ -1428,6 +1428,11 @@ fun ArkRoot(activity: MainActivity) {
                         Downloads.confirmPrompt(activity, chosenName, waitForWifi)
                     },
                     onCancel = { Downloads.dismissPrompt() },
+                    onDownloadWith = {
+                        if (Downloads.downloadWith(activity, p.url, p.initialName)) {
+                            Downloads.dismissPrompt()
+                        }
+                    },
                 )
             }
         }
