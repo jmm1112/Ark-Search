@@ -732,12 +732,6 @@ object Prefs {
             pins += Pin(o.getString("url"), o.optString("title"), o.optInt("space"), o.optLong("at", 1L))
         }
         if (!sp.contains("pins")) {
-            pins += listOf(
-                Pin("https://en.wikipedia.org/", "Wikipedia"),
-                Pin("https://www.openstreetmap.org/", "OpenStreetMap"),
-                Pin("https://news.ycombinator.com/", "Hacker News"),
-                Pin("https://github.com/", "GitHub"),
-            )
             savePins()
         }
     }
