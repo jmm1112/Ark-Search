@@ -145,8 +145,8 @@ internal object WidgetTheme {
         val ty = -22.00f
         val sw = 11.40f
         val whiteSw = 15.80f
-        val shadowNearSw = 15.40f
-        val shadowFarSw = 14.00f
+        val shadowNearSw = 17.00f
+        val shadowFarSw = 18.20f
 
         canvas.save()
         canvas.translate(centerOffX, centerOffY)
@@ -180,20 +180,14 @@ internal object WidgetTheme {
             cubicTo(40.46f, 72.43f, 65.90f, 73.01f, 75.22f, 44.78f)
         }
 
-        // 1. Subtle bottom-only dual shadow strictly beneath the white sticker border (zero shadow on top).
-        canvas.save()
-        canvas.translate(0f, 2.8f)
+        // 1. Uniform soft dual overhead shadow wrapping evenly around the entire white sticker border.
         canvas.drawPath(leftLeg, shadowFarPaint)
         canvas.drawPath(uFull, shadowFarPaint)
         canvas.drawPath(rightLeg, shadowFarPaint)
-        canvas.restore()
 
-        canvas.save()
-        canvas.translate(0f, 1.6f)
         canvas.drawPath(leftLeg, shadowNearPaint)
         canvas.drawPath(uFull, shadowNearPaint)
         canvas.drawPath(rightLeg, shadowNearPaint)
-        canvas.restore()
 
         // 2. Unified pure white sticker border.
         canvas.drawPath(leftLeg, whitePaint)

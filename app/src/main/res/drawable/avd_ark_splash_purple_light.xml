@@ -29,31 +29,31 @@
                                 android:centerY="54"
                                 android:gradientRadius="35"
                                 android:type="radial">
-                                <item android:color="#3D9C36D6" android:offset="0.0" />
-                                <item android:color="#199C36D6" android:offset="0.55" />
-                                <item android:color="#009C36D6" android:offset="1.0" />
+                                <item android:color="#3D83249B" android:offset="0.0" />
+                                <item android:color="#1983249B" android:offset="0.55" />
+                                <item android:color="#0083249B" android:offset="1.0" />
                             </gradient>
                         </aapt:attr>
                     </path>
                 </group>
-                <!-- Subtle bottom-only dual shadow strictly beneath the white sticker border -->
-                <group android:translateY="2.8">
-                    <path android:name="shadow_far_left" android:pathData="M37.39,71.09 L52.56,36.91" android:strokeAlpha="0" android:strokeColor="#161A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" android:trimPathEnd="0" />
-                    <path android:name="shadow_far_u" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#161A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" android:trimPathEnd="0" />
-                    <path android:name="shadow_far_right" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#161A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" android:trimPathEnd="0" />
+                <!-- Uniform soft dual overhead shadow wrapping evenly around the entire white sticker border -->
+                <group android:translateY="0">
+                    <path android:name="shadow_far_left" android:pathData="M52.56,36.91 L37.39,71.09" android:strokeAlpha="0" android:strokeColor="#141A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" android:trimPathEnd="0" />
+                    <path android:name="shadow_far_u" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#141A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" android:trimPathEnd="0" />
+                    <path android:name="shadow_far_right" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#141A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="18.20" android:trimPathEnd="0" />
                 </group>
-                <group android:translateY="1.6">
-                    <path android:name="shadow_near_left" android:pathData="M37.39,71.09 L52.56,36.91" android:strokeAlpha="0" android:strokeColor="#2E1A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" android:trimPathEnd="0" />
-                    <path android:name="shadow_near_u" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#2E1A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" android:trimPathEnd="0" />
-                    <path android:name="shadow_near_right" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#2E1A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" android:trimPathEnd="0" />
+                <group android:translateY="0">
+                    <path android:name="shadow_near_left" android:pathData="M52.56,36.91 L37.39,71.09" android:strokeAlpha="0" android:strokeColor="#281A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" android:trimPathEnd="0" />
+                    <path android:name="shadow_near_u" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#281A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" android:trimPathEnd="0" />
+                    <path android:name="shadow_near_right" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#281A1412" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.00" android:trimPathEnd="0" />
                 </group>
-                <path android:name="white_left" android:pathData="M37.39,71.09 L52.56,36.91" android:strokeAlpha="0" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" android:trimPathEnd="0" />
+                <path android:name="white_left" android:pathData="M52.56,36.91 L37.39,71.09" android:strokeAlpha="0" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" android:trimPathEnd="0" />
                 <path android:name="white_u" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" android:trimPathEnd="0" />
                 <path android:name="white_right" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" android:trimPathEnd="0" />
-                <!-- Pure flat simultaneous Arc-style single-color A + single-color U strokes -->
-                <path android:name="left_leg_path" android:pathData="M37.39,71.09 L52.56,36.91" android:strokeAlpha="0" android:strokeColor="#9C36D6" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
-                <path android:name="u_curve_path" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#1D4ED8" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
-                <path android:name="right_leg_path" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#9C36D6" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
+                <!-- Pure flat simultaneous Arc-style strokes: deeper back-card A + light top-card U -->
+                <path android:name="left_leg_path" android:pathData="M52.56,36.91 L37.39,71.09" android:strokeAlpha="0" android:strokeColor="#83249B" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
+                <path android:name="u_curve_path" android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeAlpha="0" android:strokeColor="#E2B2F4" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
+                <path android:name="right_leg_path" android:pathData="M52.56,36.91 L67.34,71.09" android:strokeAlpha="0" android:strokeColor="#83249B" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" android:trimPathEnd="0" />
                 <group>
                     <clip-path android:pathData="M42.60,73.40 L57.77,39.22 A5.70,5.70 0 0 0 47.35,34.60 L32.18,68.78 A5.70,5.70 0 0 0 42.60,73.40 Z M47.33,39.17 L62.11,73.35 A5.70,5.70 0 0 0 72.57,68.83 L57.79,34.65 A5.70,5.70 0 0 0 47.33,39.17 Z M27.44,53.89 L28.70,56.83 L30.18,59.56 L31.87,62.07 L33.77,64.33 L35.85,66.35 L38.09,68.10 L40.49,69.57 L43.02,70.75 L45.66,71.62 L48.37,72.17 L51.14,72.40 L53.93,72.30 L56.72,71.86 L59.47,71.10 L62.16,70.00 L64.76,68.59 L67.27,66.87 L69.65,64.84 L71.89,62.51 L73.98,59.89 L75.91,56.99 L77.67,53.80 L79.25,50.32 L80.63,46.57 A5.70,5.70 0 0 0 69.81,42.99 L68.70,46.00 L67.48,48.69 L66.16,51.08 L64.77,53.18 L63.32,54.99 L61.83,56.54 L60.32,57.83 L58.80,58.88 L57.29,59.70 L55.78,60.31 L54.30,60.72 L52.84,60.95 L51.40,61.00 L49.98,60.89 L48.59,60.60 L47.23,60.15 L45.89,59.53 L44.59,58.73 L43.33,57.75 L42.12,56.58 L40.98,55.21 L39.92,53.65 L38.96,51.88 L38.12,49.89 A5.70,5.70 0 0 0 27.44,53.89 Z" />
                     <group android:name="sheen_group" android:translateX="-56">

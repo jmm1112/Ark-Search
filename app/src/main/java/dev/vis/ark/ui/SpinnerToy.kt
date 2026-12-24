@@ -1,6 +1,7 @@
 package dev.vis.ark.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -54,10 +56,18 @@ import kotlin.math.sign
 
 internal const val MAX_SPINNER_VELOCITY_DEG_PER_SEC = 7200f
 internal const val SPINNER_STOP_THRESHOLD_DEG_PER_SEC = 8f
-internal const val SPINNER_ALIGN_HANDOFF_DEG_PER_SEC = 140f
+internal const val SPINNER_ALIGN_HANDOFF_DEG_PER_SEC = 35f
+internal const val SPINNER_ALIGN_SETTLE_DELAY_MS = 280L
+internal val SpinnerSlowAlignEasing = CubicBezierEasing(0.32f, 0f, 0.24f, 1f)
 internal const val MAX_SPINNER_THROW_PX_PER_SEC = 7200f
 internal const val SPINNER_HOLD_SCALE = 1.36f
 internal const val SPINNER_TAP_PEAK_SCALE = 1.42f
+
+/** Duration in ms for the calm, unhurried return glide back to upright based on angular distance. */
+internal fun computeUprightAlignDurationMs(deltaDeg: Float): Int {
+    val d = abs(deltaDeg).coerceIn(0f, 180f)
+    return (650f + (d / 180f) * 700f).toInt()
+}
 
 /** Immutable physics step output for [stepFidgetSpinner], kept pure for unit testing. */
 internal data class SpinnerStep(
@@ -399,20 +409,21 @@ fun BoxScope.SpinnerLogo() {
                 }
             }
 
-            // Phase 2: Smooth, gentle upright glide into the exact 360° upright position.
+            // Phase 2: Brief calm pause after coasting down, then slowly ease upright to 360°*k.
             val targetAngle = targetUprightAngleDeg(body.angle, body.velocity)
-            if (abs(targetAngle - body.angle) > 0.25f || abs(body.velocity) > 1f) {
+            val alignDelta = targetAngle - body.angle
+            body.velocity = 0f
+            if (abs(alignDelta) > 0.25f) {
+                delay(SPINNER_ALIGN_SETTLE_DELAY_MS)
                 animate(
                     initialValue = body.angle,
                     targetValue = targetAngle,
-                    initialVelocity = body.velocity,
-                    animationSpec = spring(
-                        dampingRatio = 0.80f,
-                        stiffness = Spring.StiffnessVeryLow,
+                    animationSpec = tween(
+                        durationMillis = computeUprightAlignDurationMs(alignDelta),
+                        easing = SpinnerSlowAlignEasing,
                     ),
-                ) { v, vel ->
+                ) { v, _ ->
                     body.angle = v
-                    body.velocity = vel
                 }
             }
             body.angle = 0f

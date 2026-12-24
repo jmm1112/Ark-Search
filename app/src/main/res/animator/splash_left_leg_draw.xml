@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="together">
-    <!-- Simultaneous draw (0..700ms): Left leg rises smoothly alongside right leg and U-curve -->
+    <!-- Simultaneous draw (0..700ms): Left leg sweeps down from the apex alongside the right leg and U-curve -->
     <objectAnimator
         android:duration="140"
         android:interpolator="@android:interpolator/fast_out_slow_in"

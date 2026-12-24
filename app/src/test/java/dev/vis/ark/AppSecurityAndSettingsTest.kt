@@ -1294,11 +1294,11 @@ class AppSecurityAndSettingsTest {
     @Test
     fun nativeSplashExitDelaySyncsToRemainingAvdTimeAndCapsSafely() {
         val start = 10_000L
-        val avdDuration = 1_200L
+        val avdDuration = 860L
 
         // Mid-animation: waits for the exact remaining AVD duration.
         assertEquals(
-            700L,
+            360L,
             dev.vis.ark.ui.computeSplashExitDelayMs(
                 iconStartMillis = start,
                 iconDurationMillis = avdDuration,

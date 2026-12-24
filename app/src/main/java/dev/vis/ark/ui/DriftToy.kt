@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -296,23 +297,25 @@ fun BoxScope.DriftLogo() {
                 return@launch
             }
 
-            // Phase 2: Smooth, gentle upright glide into the exact 360° upright position (only when pinned home).
+            // Phase 2: Brief calm pause after coasting down, then slowly ease upright (only when pinned home).
             val targetAngle = targetUprightAngleDeg(body.angle, body.velocity)
-            if (abs(targetAngle - body.angle) > 0.25f || abs(body.velocity) > 1f) {
+            val alignDelta = targetAngle - body.angle
+            body.velocity = 0f
+            if (abs(alignDelta) > 0.25f) {
+                delay(SPINNER_ALIGN_SETTLE_DELAY_MS)
+                if (body.loose) return@launch
                 animate(
                     initialValue = body.angle,
                     targetValue = targetAngle,
-                    initialVelocity = body.velocity,
-                    animationSpec = spring(
-                        dampingRatio = 0.80f,
-                        stiffness = Spring.StiffnessVeryLow,
+                    animationSpec = tween(
+                        durationMillis = computeUprightAlignDurationMs(alignDelta),
+                        easing = SpinnerSlowAlignEasing,
                     ),
-                ) { v, vel ->
+                ) { v, _ ->
                     body.angle = v
-                    body.velocity = vel
                 }
             }
-            body.angle = 0f
+            if (!body.loose) body.angle = 0f
             body.velocity = 0f
         }
     }
