@@ -308,6 +308,31 @@ internal fun findPinSlotTargetIndex(
     return currentSlot
 }
 
+/**
+ * Clamps a drag delta so the dragged tile stays within the occupied [slots] bounding box
+ * and cannot slide past the first/last pin into empty space or get clipped by its container.
+ */
+internal fun clampPinDragDelta(
+    slots: List<Rect>,
+    startSlot: Int,
+    rawDelta: Offset,
+    lockVertical: Boolean = false,
+): Offset {
+    if (slots.size <= 1 || startSlot !in slots.indices) return Offset.Zero
+    val start = slots[startSlot]
+    val minLeft = slots.minOf { it.left }
+    val maxRight = slots.maxOf { it.right }
+    val minTop = slots.minOf { it.top }
+    val maxBottom = slots.maxOf { it.bottom }
+    val minDx = (minLeft - start.left).coerceAtMost(0f)
+    val maxDx = (maxRight - start.right).coerceAtLeast(0f)
+    val clampedX = rawDelta.x.coerceIn(minDx, maxDx)
+    if (lockVertical) return Offset(clampedX, 0f)
+    val minDy = (minTop - start.top).coerceAtMost(0f)
+    val maxDy = (maxBottom - start.bottom).coerceAtLeast(0f)
+    return Offset(clampedX, rawDelta.y.coerceIn(minDy, maxDy))
+}
+
 @Composable
 private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteractive: Boolean = true) {
     val cs = MaterialTheme.colorScheme
@@ -444,6 +469,7 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingPins = true
                         selectedPinKey = key
+                        if (snapshotKeys.size <= 1) return@detectDragGesturesAfterLongPress
                         frozenSlotKeys = snapshotKeys
                         frozenSlots = snapshotRects.filterNotNull()
                         dragOrderKeys = snapshotKeys
@@ -455,10 +481,15 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
                     onDrag = { change, dragAmount ->
                         val key = draggingKey ?: return@detectDragGesturesAfterLongPress
                         change.consume()
-                        dragTotalDelta += dragAmount
                         val startSlot = dragStartSlot
                         val currentSlot = dragTargetSlot
                         if (startSlot in frozenSlots.indices && currentSlot in frozenSlots.indices) {
+                            dragTotalDelta = clampPinDragDelta(
+                                slots = frozenSlots,
+                                startSlot = startSlot,
+                                rawDelta = dragTotalDelta + dragAmount,
+                                lockVertical = false,
+                            )
                             val draggedCenter = frozenSlots[startSlot].center + dragTotalDelta
                             val nextSlot = findPinSlotTargetIndex(
                                 slots = frozenSlots,

@@ -1,9 +1,11 @@
 package dev.vis.ark
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.vis.ark.browser.Downloads
 import dev.vis.ark.data.reorderVisibleSubset
 import dev.vis.ark.sync.LocalSyncMerge
+import dev.vis.ark.ui.clampPinDragDelta
 import dev.vis.ark.ui.findPinDropTargetIndex
 import dev.vis.ark.ui.findPinSlotTargetIndex
 import org.junit.Assert.assertEquals
@@ -75,6 +77,24 @@ class UpstreamV120PortTest {
         assertEquals(1, findPinSlotTargetIndex(slots, 98f, 50f, currentSlot = 1))
         // Far back inside slot 0 => swaps back intentionally.
         assertEquals(0, findPinSlotTargetIndex(slots, 50f, 50f, currentSlot = 1))
+    }
+
+    @Test
+    fun clampPinDragDeltaKeepsDraggedPinInsideOccupiedSlots() {
+        val singleSlot = listOf(Rect(0f, 0f, 136f, 84f))
+        assertEquals(Offset.Zero, clampPinDragDelta(singleSlot, 0, Offset(200f, 40f), lockVertical = true))
+
+        val twoSlots = listOf(
+            Rect(0f, 0f, 136f, 84f),
+            Rect(146f, 0f, 282f, 84f),
+        )
+        // Rightmost pin cannot be dragged further right into empty space.
+        assertEquals(Offset(0f, 0f), clampPinDragDelta(twoSlots, 1, Offset(120f, 25f), lockVertical = true))
+        // Rightmost pin can move left only as far as slot 0's left edge.
+        assertEquals(Offset(-146f, 0f), clampPinDragDelta(twoSlots, 1, Offset(-300f, -10f), lockVertical = true))
+        // Leftmost pin cannot move past slot 0's left edge, nor past slot 1's right edge.
+        assertEquals(Offset(0f, 0f), clampPinDragDelta(twoSlots, 0, Offset(-80f, 0f), lockVertical = true))
+        assertEquals(Offset(146f, 0f), clampPinDragDelta(twoSlots, 0, Offset(250f, 0f), lockVertical = true))
     }
 
     @Test

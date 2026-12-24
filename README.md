@@ -1,21 +1,30 @@
 <div align="center">
 
-<img src="docs/icon.svg" width="112" alt="Ark browser icon" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/icon-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/icon.svg" />
+  <img src="docs/icon.svg" width="112" alt="Ark Search icon" />
+</picture>
 
-# Ark: a fast, private Android browser with the Arc layout
+# Ark Search
 
-**An Arc Search–style web browser for Android, built on Firefox's GeckoView engine, in Material 3 Expressive.**
-Built-in ad blocker, Firefox add-ons, AI summaries, spaces, profiles and installable web apps. No ads, no tracking, no account.
+**A fast, private, Arc Search–style Android browser built on Firefox's GeckoView engine in Material 3 Expressive.**  
+Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, AI summaries, Browser agent, spaces, profiles, and installable web apps. No ads, no tracking, no account.
 
-<a href="https://github.com/visiuun/ark-browser/releases/latest/download/Ark.apk">
-  <img src="https://img.shields.io/badge/Download-APK-white?style=for-the-badge&logo=android&logoColor=black&labelColor=white&color=black" alt="Download the Ark browser APK for Android">
+<sub>Based on <a href="https://github.com/visiuun/ark-browser">Ark</a> by visiuun · Customized fork with orange default theme, new woven emblem, Local Sync, smart downloads, pin reordering, and smooth logo physics.</sub>
+
+<br><br>
+
+<a href="https://github.com/jmm1112/Ark-Search/releases/latest">
+  <img src="https://img.shields.io/badge/Download-APK-EF6C00?style=for-the-badge&logo=android&logoColor=white&labelColor=1A1412" alt="Download Ark Search APK for Android">
 </a>
 
 <br><br>
 
-<img src="https://img.shields.io/github/v/release/visiuun/ark-browser?style=flat-square&color=8E3F63&label=release" alt="Latest release">
+<img src="https://img.shields.io/github/v/release/jmm1112/Ark-Search?style=flat-square&color=EF6C00&label=release" alt="Latest release">
 <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
 <img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView (Firefox engine)">
+<img src="https://img.shields.io/badge/languages-18-E26A10?style=flat-square" alt="18 languages supported">
 <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
 <img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
 
@@ -23,226 +32,176 @@ Built-in ad blocker, Firefox add-ons, AI summaries, spaces, profiles and install
 
 <br>
 
-<img src="docs/screenshots/hero.png" alt="Ark browser for Android in OLED black: home screen with weather and pins, a web page, the Arc-style menu, settings with profiles and accent colours, and the card tab switcher" width="100%" />
+<img src="docs/screenshots/hero.jpg" alt="Ark Search for Android in OLED black with the default orange theme: Home screen, Blank Home with the woven orange-and-peach Ark Search emblem, Arc-style bottom menu sheet, Settings with Local Sync and orange theme controls, and the card tab switcher" width="100%" />
 
-**Contents:** [At a glance](#at-a-glance) · [Features](#features) · [The layout](#the-layout) · [Everything works](#everything-works) · [AI](#ai-summaries-and-browse-for-me) · [Spaces and profiles](#spaces-and-profiles) · [Web apps](#installable-web-apps) · [Privacy](#privacy) · [FAQ](#faq) · [Build](#build) · [License](#license)
+**Contents:** [At a glance](#at-a-glance) · [What's new in this fork](#whats-new-in-this-fork) · [Features](#features) · [The layout](#the-layout) · [Local Sync](#local-sync) · [Smart downloads](#smart-downloads) · [AI & Browser agent](#ai-summaries-and-browse-for-me) · [Spaces and profiles](#spaces-and-profiles) · [Web apps](#installable-web-apps) · [Privacy](#privacy) · [FAQ](#faq) · [Build](#build) · [License](#license)
 
 ## At a glance
 
 ```text
-Problem    Arc Search on Android has the nicest layout of any mobile browser, and it's broken.
-           It supports almost nothing: no location, no file uploads, no extensions, no downloads
-           worth the name. The one browser that feels right doesn't actually work.
+Problem     Arc Search on Android has a great layout, but misses core browser capabilities:
+            no extensions, limited downloads, no file uploads, no location, no local sync.
 
-Ark        The same layout, rebuilt on Mozilla's GeckoView, the real Firefox engine. The menu,
-           the tab bar and the new-tab sheet match Arc's shape and gestures, but location, camera,
-           microphone, downloads, notifications, file pickers, web apps and Firefox add-ons all
-           work. Material 3 Expressive throughout, with a true-black OLED mode.
+Ark Search  Rebuilt on Mozilla's GeckoView (the real Firefox engine) with Material 3 Expressive,
+            a warm orange default identity, OLED true-black mode, encrypted peer-to-peer Local
+            Sync, smart downloads, pinned-site reordering, smooth interactive logo toys, and
+            full support for extensions, web apps, camera, mic, location, and passkeys.
 
-Setup      Install Ark.apk and open it. Optionally set it as your default browser from Settings.
-           That's it: no account, no setup, no Google Play Services.
+Setup       Install the APK and start browsing. Optionally set Ark Search as your default
+            browser in Settings. No account, no cloud, no Google Play Services required.
 ```
+
+## What's new in this fork
+
+- **New woven emblem & orange default theme**: Unified single-color orange **A** woven with a sweeping light peach **U**-curve, crisp pure-white sticker border, subtle uniform overhead shadow, and smooth top-to-bottom splash animation. **Ark orange** is the default accent across light, dark, and OLED modes, with matching adaptive icons, splash screens, and widgets.
+- **No default pins**: Fresh installs start clean with zero pre-pinned websites — pin only the sites you actually use.
+- **Pinned sites in your own order**: Drag pinned sites after a long press (smooth GPU-animated slot shifting with deadband hysteresis so tiles never jitter or buzz) or reorder with left/right arrows and TalkBack actions on both Home and Search. Order changes sync across paired devices via **Local Sync**.
+- **Local Sync (no cloud)**: End-to-end encrypted peer-to-peer sync over your local network for open tabs, history, bookmarks, reading list, pinned sites (including order), spaces, profiles, passwords/cards/addresses, settings, add-ons, per-site looks, zoom, and web apps.
+- **Smart downloads + external handoff**: Pre-download confirmation sheet with filename editing, duplicate warnings, risky-file alerts, *Wait for Wi‑Fi*, multi-connection boost, SHA-256 verification, AI document summaries, **Download with…** to send HTTP(S) links to another app or download manager, **Open with…** chooser, smart MIME resolution, `FileProvider` URI permission grants, and APK unknown-sources prompting.
+- **Interactive logo toys**: Blank Home supports **Ark Fling**, **Ark Spin**, and **Ark Drift** with haptics, zero-pause velocity-matched upright gliding after slow spins, and immediate parallel alignment when double-tapping blank space to pin the logo back home.
+- **18 languages**: Full translations across Czech, German, Greek, Spanish, French, Hindi, Italian, Japanese, Korean, Dutch, Odia, Polish, Portuguese, Russian, Swedish, Turkish, Ukrainian, and Chinese.
+- **Built-in QR scanner**: Fast on-device QR scanning powered by CameraX and ML Kit Barcode Scanning.
 
 ## Features
 
 | | |
 |---|---|
-| **Arc-style layout** | Three-button bottom bar, swipe between tabs, card tab switcher, full-screen search |
-| **Firefox engine** | GeckoView, the engine inside Firefox for Android, kept up to date |
-| **Ad blocker** | uBlock Origin built in and on from the first launch |
-| **Firefox add-ons** | Search addons.mozilla.org inside Ark and see what an add-on can do before adding it |
-| **AI, your choice** | Conversational webpage summaries with follow-ups & pinch-in gesture, plus *Browse for me* answers with sources; free by default, or your own OpenAI, Gemini, Claude or OpenRouter key |
-| **Spaces** | Up to five named, coloured groups of tabs, each with its own pins |
-| **Profiles** | Separate tabs, history, cookies and sign-ins for work, home, school… |
-| **Web apps** | Install sites as apps with their own icon and window |
-| **Reader tools** | Reading mode, Listen (read aloud), hide elements for good, translate on device |
-| **Themes** | Material You or any accent colour, theme-aware home gradients, adjustable interface size and corners, OLED black, dark mode for every site |
-| **Privacy** | Tracking protection, HTTPS-only, Global Privacy Control, DNS over HTTPS, screenshot restriction, time-range clear browsing data, forget-on-close, configurable app lock |
-| **Encrypted backup** | Everything important in one password-protected file |
-| **Widgets** | A search bar and your pinned sites on the home screen |
+| **Arc-style layout** | Three-button bottom bar, swipe between tabs, card/grid tab switcher, full-screen search |
+| **Firefox engine** | Mozilla GeckoView kept up to date |
+| **Ad blocker** | uBlock Origin built in and enabled from first launch |
+| **Firefox add-ons** | Search addons.mozilla.org inside Ark Search and review permissions before installing |
+| **Local Sync** | Encrypted device-to-device sync over Wi‑Fi/LAN with no cloud account |
+| **Smart downloads** | Pre-download sheet, Wi‑Fi queueing, multi-connection boost, Download with…, Open with…, SHA-256 check |
+| **Pinned site ordering** | Clean empty default, smooth drag-to-reorder + arrow controls, synced via Local Sync |
+| **AI, your choice** | Conversational summaries with follow-ups & pinch-in gesture, *Browse for me*, and *Browser agent*; free default or your own API key |
+| **Spaces & profiles** | Up to 5 named colored spaces with scoped pins, plus up to 5 isolated profiles |
+| **Web apps** | Install sites with a manifest as standalone apps with their own icon and window |
+| **Reader tools** | Reading mode, Listen (read aloud), permanent element hiding, on-device translation |
+| **Themes** | **Ark orange** default, Material You, 8 presets or any custom hue, OLED true black, interface scaling, adjustable corners, Dark Reader |
+| **Privacy** | Tracking protection, HTTPS-only, Global Privacy Control, DNS over HTTPS, screenshot restriction, forget-on-close, configurable app lock |
+| **Encrypted backup** | One AES-256-GCM password-protected backup file for everything important |
+| **Widgets & QR** | Search bar, pinned sites, and flexible Ark Logo home-screen widgets, plus built-in QR scanner |
 
 ## The layout
 
-The chrome is deliberately identical to Arc Search: a three-button bottom bar (tabs · new tab · menu), the same rounded menu sheet that slides up with a URL pill and a row of big action tiles, and the same full-screen new-tab search with pinned sites. The difference is underneath: it's a full browser.
+- **Bottom bar**: Tap for tabs, new tab, and menu. Swipe up for the menu, swipe left/right to switch tabs, long-press for a private tab. Optionally auto-hides while scrolling (Settings › Appearance).
+- **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site, and Site Settings. Expand **More** for History, Downloads, Add-ons, Settings, Private, Install / Home screen, PDF, Print, Reader, Hide, Duplicate, and Reopen.
+- **Tab switcher**: Swipeable card deck with previews, grid view, tab search, space tabs along the top, reopen-closed-tab button, and a dedicated private space.
+- **One search field**: Type a URL or query with history autofill, open-tab matches, suggestions, *Browse for me*, and reorderable pinned sites right below.
 
-- **Bottom bar**: tap for tabs, new tab and the menu. Swipe up for the menu, swipe left/right to flick between tabs, long-press for a private tab. Optionally slides out of the way while you scroll down a page and comes back when you scroll up (Settings › Appearance).
-- **Menu sheet**: Summarize · Pin · Find · Share across the top, then Translate, Zoom, Desktop Site and Site Settings. Scroll down (or tap **More**) for History, Downloads, Add-ons, Settings, Private, Install (or Home screen), PDF, Print, Reader, Hide, Duplicate and Reopen. Hold the reload button to reload without the cache; hold the link button to copy the address without its tracking tags.
-- **Tab switcher**: a swipeable card deck with page previews, plus a grid view, a search across open tabs, your spaces along the top, a button that reopens the tab you just closed, and a separate private space.
-- **One field**: type an address or a few words. Ark finishes addresses from your own history as you type, and offers open tabs, history, suggestions and *Browse for me* underneath.
+## Local Sync
+
+Pair two or more devices running **Ark Search** over your local network — no servers, accounts, or cloud storage involved:
+
+- Encrypted peer-to-peer transfers over LAN with per-device pairing.
+- Merges changes with tombstone tracking so deletions stay deleted.
+- Syncs pinned sites **and** their custom order using last-updated order timestamps, while preserving pins unique to either device.
+- Choose which sync engines are enabled under **Settings › Sync** (bookmarks & pins, history, open tabs, passwords/cards/addresses, settings, spaces, profiles, add-ons, site looks, zoom, and web apps).
+
+## Smart downloads
+
+- **Confirmation sheet**: Review filename, file category, size, host, duplicate warnings, and risky/installer alerts before downloading.
+- **Wait for Wi‑Fi**: Hold downloads on metered connections and automatically resume once Wi‑Fi connects.
+- **Multi-connection boost**: Split large supported downloads across up to 4 streams.
+- **Download with…**: Hand off HTTP(S) download links directly to another app or download manager (excluding Ark Search itself).
+- **Reliable file opening**: Fixes generic `application/octet-stream` and charset-suffixed MIME types, enforces `application/vnd.android.package-archive` for APKs with an unknown-sources permission prompt, converts `file://` URIs via `FileProvider`, attaches `ClipData` read-permission grants, provides an **Open with…** system chooser, and falls back to `*/*` when needed.
+- **File details**: Verify SHA-256 checksums, rename files, locate moved files, share, or summarize supported documents with AI.
 
 ## Everything works
 
-Because Ark runs on GeckoView, the things Arc can't do are just... there:
+Because Ark Search runs on GeckoView:
 
-| | |
-|---|---|
-| **Location** | Real GPS and network location, with a proper Android permission prompt |
-| **Camera & mic** | `getUserMedia` for calls, QR scanners and voice |
-| **Downloads** | Progress notifications, saved to your Downloads folder; pause, resume and retry, even after Android closes Ark |
-| **File uploads** | File picker and direct camera capture for `<input type=file>` |
-| **Firefox add-ons** | Search addons.mozilla.org in Ark, see each add-on's permissions in plain words before adding it, update it, and choose whether it runs in private tabs |
-| **Web apps** | Install any site with a web app manifest as an app with its own icon, window and splash screen |
-| **Notifications** | Web push and the Web Notifications API as real Android notifications |
-| **The rest** | WebAuthn/passkeys, password manager and autofill, fullscreen video, picture-in-picture, print, share |
+- **Location**, **camera & microphone** (`getUserMedia`), **file uploads** & camera capture, **Firefox add-ons**, **installable web apps**, **web notifications**, **WebAuthn/passkeys**, **password manager & autofill**, **fullscreen video**, **picture-in-picture**, **print**, and **share** all work out of the box.
 
 ## Built-in ad blocker
 
-[uBlock Origin](https://github.com/gorhill/uBlock) ships inside the app and turns itself on the first time you launch. It blocks ads, trackers, malware domains and annoyances out of the box, works in private tabs, and keeps its filter lists up to date. Toggle it in **Settings › Ad blocker** — when enabled, **Filters** and **Allowed sites** open directly into uBlock Origin's filter lists and trusted-sites views; when disabled, those options hide cleanly while preserving all your saved filter lists and allowed sites.
+[uBlock Origin](https://github.com/gorhill/uBlock) ships inside the app and activates on first launch. It blocks ads, trackers, malware domains, and annoyances — including in private tabs — and lets you manage filters and allowed sites directly under **Settings › Ad blocker**.
 
 ## AI summaries and Browse for me
 
-- **Master AI control**: **Settings › AI › AI answers & summaries** acts as a single master switch for all AI features. Turning it off hides dependent AI settings (AI provider, Browse for me, Pinch to summarize), cancels any active AI requests, and keeps your saved provider, API key and preferences intact for when you turn it back on.
-- **Summarize**: a conversational AI summary of any article — with streaming answers, Markdown rendering, follow-up questions, inline message editing, response regeneration, and a two-finger pinch-in gesture on any webpage. Prefer to keep everything local? Turn AI off and Ark picks the key sentences on your device instead.
-- **Browse for me**: type a question and tap *Browse for me* (or the **Browse** button beside a suggestion). Ark searches DuckDuckGo, reads the top pages, and writes one short answer with numbered, tappable sources. You see each page being read, and can cancel or retry.
-- **Your provider, or none**: the free default is Kilo. Saved Pollinations selections migrate to Kilo without sending the old key. The free service may log inputs and use them for model improvement. You can select NVIDIA, OpenAI, Google Gemini, Claude (Anthropic), OpenRouter or an OpenAI-compatible server in **Settings › AI**. Your saved key is encrypted on your phone.
+- **Master AI control**: **Settings › AI › AI answers & summaries** turns all AI features on or off cleanly while preserving your saved provider, model, and encrypted API key.
+- **Summarize**: Streaming Markdown summaries of webpages and supported downloaded documents, follow-up questions, inline message editing, regeneration, and two-finger pinch-in summarization. Turn AI off for on-device extractive summaries.
+- **Browse for me**: Searches the web, reads top pages, and produces a concise answer with numbered, tappable sources.
+- **Providers**: Free default via Kilo, or choose NVIDIA, OpenAI, Google Gemini, Claude (Anthropic), OpenRouter, or any OpenAI-compatible server. Keys are encrypted on-device.
 
-AI only runs when enabled and tapped by you, and never in private tabs.
+AI only runs when enabled and triggered by you, and never in private tabs.
 
 ## Browser agent
 
-This fork includes the battery improvements from [Ark v1.16.3](https://github.com/visiuun/ark-browser/releases/tag/v1.16.3). Silent videos pause in hidden pages and resume when you return. Audible media and video calls keep playing. Match Ark limits repeated style checks as pages change.
+Choose **Guided** for frequent approvals or **Autopilot** for routine navigation in foreground non-private tabs.
 
-Choose **Guided** for more frequent approvals or **Autopilot** for routine navigation. Both work in foreground, non-private tabs. Use **Pause** to step in and **Resume** to have Ark inspect the page again. **Take over** ends the run. Changing the instruction by voice cancels the pending plan.
+- **Ask tabs**: Select up to five loaded non-private tabs to compare or summarize with numbered source links.
+- **Direct browser shortcuts**: Switch tabs, reopen closed tabs, open downloads, search, bookmark, add to reading list, find in page, and customize sites without unnecessary model calls.
+- **Long tasks & safeguards**: Tracks step counts and checklists past 30 steps, detects stalled loops, lets you **Pause**, **Resume**, **Take over**, or swipe down to stop, and lets you validate NVIDIA models via **Check** in **Settings › AI**.
+- **Battery care**: Includes silent background video pausing and reduced style-check overhead.
 
-Try these tasks with the agent enabled in **Settings › AI**.
-
-- Open two product pages, enter **Browser agent**, and tap **Ask tabs**. Select up to five loaded pages, then ask “Which one has the lowest price including shipping?” Leave the question blank to summarize one page or compare several. The numbered links below the answer open the original pages. A follow-up in this mode reads the same selection again.
-- “Switch to the example.org tab”, “Reopen last closed tab” and “Customize this site” use Ark directly. An exact title or site match selects a tab. If two pages match, Ark asks for clarification. The customization panel leaves the styling choices to you.
-- “Open my downloads”, “Search for global warming”, “Bookmark this page”, “Add this page to my reading list”, and “Find rainfall on this page” have direct browser actions. When a shortcut succeeds, Ark skips the model call. A web search still sends the query to your search engine.
-- “Play Saiyaara on YouTube Music” opens the search directly and can pick a matching visible watch link. Playback must be detected on the active page. Ads, autoplay restrictions and sign-in prompts may require help.
-- “Write a report on global warming using 3 reliable sources” requires three distinct non-search page extractions before a normal finish. This counts pages, not their credibility. Check the sources linked below the scrollable answer.
-
-**Ask tabs** sends your question, the selected pages’ titles, hostnames and text excerpts, and a short previous answer on follow-up to your configured provider. This mode has no browser actions or screenshots. It excludes private tabs and checks for password, verification, payment and editing fields. Page text can still contain personal information. Only select pages you want to share. If a tab is sleeping, open it and let it finish loading before choosing it.
-
-For NVIDIA, select an exact model ID in **Settings › AI** and tap **Check**. This asks for a harmless sample action without sending your tabs or executing the reply. Save the settings once the check passes. Autopilot requests direct responses from Nemotron and Kimi. Some models may still spend time reasoning.
-
-The card shows “Waiting for Ark AI” and elapsed time. Check **Settings › AI** to see the actual provider. Swipe down from the top of the card to stop the task and close it. A short pull springs back. Screen readers offer a dismiss action. When reading a long answer, scroll to the top and then swipe down again to close. Each planning step has a 35-second budget including retries. Reading pages, executing actions, and waiting for your input are separate. If a provider stalls or rejects the request, use **AI settings** to check the model or key, return to the tab and tap **Resume**. Ark never switches to another provider automatically.
-
-**Long tasks** can continue past 30 steps. The first counter shows the step number and the second shows completed checklist items. Ark keeps about 100 recent log entries. If a proposed action repeats without progress, Ark skips it and asks for a different approach. If the agent stays stuck, it pauses. Adjust the page and tap **Resume**, give a new instruction, or swipe down to stop. Longer runs can use more provider requests, battery and data.
-
-**Browser agent** keeps your goal active when it searches. It can open results and read sources before answering. To get a standalone **Browse for me** report, exit agent mode and choose that option in regular search. In agent mode Ark skips remote search suggestions and address preloading as you type.
-
-If an AI reply is unusable, Ark asks once for a new action with the same page context. A second unusable reply pauses the task. Resume retries from the current page and retains the checklist. If the agent asks a question, use **Reply to AI** to clarify a preference and continue. A new run clears working memory. Follow-ups retain context in memory.
-
-Your selected provider can receive the goal, visible page content, form context, non-private tab summaries, and results from browser tools. Supported vision providers may also receive a viewport image during recovery. Avoid including secrets in instructions. Enter passwords and verification codes directly on the site. Review approvals for sensitive actions. Automation is limited to Ark's browser tools and supported page controls.
+Your selected provider may receive your goal, visible page text, form context, non-private tab excerpts, and tool results (and a viewport image on supported vision providers during recovery). Never put passwords or secrets inside agent instructions.
 
 ## Spaces and profiles
 
-- **Spaces**: up to five named, coloured groups of tabs (Work, Shopping, a trip…), with an optional emoji from your phone's own keyboard. Pick one at the top of the tab switcher; new tabs and pins go into it, and **All** shows everything. Tap a tab's space badge to move it. Spaces stay on your phone and never apply to private tabs.
-- **Profiles**: up to five, from the top of **Settings**. Each has its own open tabs, history, cookies, site storage and website permissions, so being signed in to a site in one profile doesn't sign you in in another. Your settings, saved passwords, pins and spaces are shared. Deleting a profile erases its data.
+- **Spaces**: Up to five named, colored tab groups with optional emoji; new tabs and pins scope cleanly to the active space, and **All** shows everything.
+- **Profiles**: Up to five separate browser identities with independent tabs, history, cookies, site storage, and permissions.
 
 ## Installable web apps
 
-When a site has a web app manifest, the menu offers **Install** instead of the plain home-screen shortcut. The app gets its own launcher icon, its own window and entry in Recents, the site's colours and a splash screen while it starts, and its own back history. Links that leave the app open in Ark, and an **Open in Ark** button is always one tap away. Web apps that accept shared text appear in Android's share sheet. Manage them in **Settings › Installed web apps**.
+Install sites with a web app manifest as standalone apps with their own icon, window, splash screen, Recents entry, and share-sheet support. Manage them under **Settings › Installed web apps**.
 
 ## Reader tools
 
-- **Reading mode**: the article alone, in Ark's own colours, with the text size you like. Menu › More › Reader; Back or the × leaves it.
-- **Listen**: in reading mode, tap **Listen** to have the article read aloud with your phone's own text-to-speech voice. Lock-screen, notification, headset and watch controls work; it pauses for calls and other audio and stops when you leave the page.
-- **Hide anything, for good**: Menu › More › Hide, tap a cookie banner, a newsletter box or a rail of "related" links, check the outline (Wider selects more), then Hide. It stays hidden on that site on every later visit, before the page draws. Site Settings shows what is hidden and brings it back.
-- **Reopen and duplicate**: a closed tab comes back with its back/forward history, from the Undo note, the tab switcher, Menu › More › Reopen, or the Recently closed list in History. Duplicate opens a second tab on the same page with the same history.
-- **Translate**: full-page translation using Firefox's on-device translation engine. The page never leaves your phone; language models download once.
-- **Find in page**, per-site **zoom** that's remembered, and a clean **Reader-style** error page.
+- **Reading mode & Listen**: Clean article view with customizable text size and device TTS playback with lock-screen and headset controls.
+- **Hide elements permanently**: Visually pick banners or sidebars to hide on every future visit before the page draws.
+- **On-device Translate**: Firefox's offline page translation engine.
+- **Reopen, Duplicate, Find in page, per-site Zoom**, and reader-style error pages.
 
 ## A home worth opening
 
-The new-tab screen is a small dashboard built only from free, open, key-less APIs:
+Choose between:
+- **Dashboard**: Greeting, clock, search bar, your pinned sites (empty until you pin what you want), Weather ([Open-Meteo](https://open-meteo.com)), Wikipedia featured content, Hacker News top stories, and recent history.
+- **Blank**: Pure **Ark Search** woven logo with interactive **Ark Fling**, **Ark Spin**, and **Ark Drift** modes, haptics, shake-when-loose physics, smooth velocity-matched upright return, and instant parallel alignment on double-tap pin.
+- **Custom URL**: Any homepage you prefer.
 
-- **Weather** from [Open-Meteo](https://open-meteo.com): current conditions, 12-hour and 6-day forecast, from your location or a city you set.
-- **Wikipedia** featured article, in the news, on this day and most-read.
-- **Hacker News** top stories.
-- Your **pinned sites** and **recent history**.
-
-No account, no API key, no tracking. Place names use [OpenStreetMap Nominatim](https://nominatim.org); search suggestions come from DuckDuckGo and are never sent in private tabs.
-
-Prefer Arc's empty new tab? **Settings › Home › Homepage** switches between this dashboard, **Blank** (just the Ark logo, which you can grab, throw and spin, with haptics, like Arc's. Once it's loose, shake your phone to rattle it around; double-tap it to pin it back) or **any page** you like.
-
-Two home-screen **widgets** come with Ark: a search bar (with a private-tab button) and a grid of your pinned sites.
-
-## Make it yours
-
-Built on Google's Material 3 Expressive: connected button groups, spring motion, expressive shapes, wavy progress. In **Settings › Appearance**:
-
-- **Colour**: your wallpaper's colours (Material You, Android 12+), Ark pink, a preset, or any hue from a slider.
-- **Interface size**: make Ark's own bars, menus, settings and tabs smaller or bigger (75–125%) without touching your other apps or Android's display size. Websites keep their own zoom.
-- **Corners**: from crisp to extra round; cards, sheets, settings and tab cards all follow.
-- **Theme**: system, light, dark, and a dedicated **OLED true-black** mode.
-- **Darken every site**: with websites shown dark, sites that have no dark mode of their own are darkened too, by a built-in [Dark Reader](https://darkreader.org).
-
-## Fast and light
-
-Ark is built to stay out of the way of the engine.
-
-- **Tabs that cost nothing until you open them.** A restored tab is a title and an address. Its page is created when you switch to it.
-- **Sleeping tabs.** A tab you haven't looked at for a while (30 minutes by default, your choice in Settings › Tabs & speed) goes to sleep: its page is closed, its history, scroll position and form text are kept, and it comes back when you open it. Tabs playing audio or video, on a call, private tabs, and sites you mark **Keep awake** in Site Settings never sleep. When the phone runs short of memory, everything that can sleep does, which keeps Android from killing Ark instead.
-- **Quiet in the background.** When Ark leaves the screen, the page in front stops drawing and running timers unless it is playing something.
-- **Connections opened ahead.** While you type, Ark opens the connection to your search engine, and to a site whose address it recognises, so the page starts loading the moment you press Go. Never in private tabs, and you can turn it off.
-- **HTTP/3 and TLS early data (0-RTT)** for sites that support them: fewer round trips per page.
-- **Nothing rewritten that hasn't changed.** Each tab's state is its own small file, written off the main thread, only when that tab changes. Icons and the home screen's cards are kept on disk, so they are there on the next launch instead of being fetched again.
-- **A startup profile** ships in the APK, so Android compiles Ark's own code ahead of time instead of while the first screen is drawing.
-- Optionally **close tabs you haven't used** for a day, a week or a month. They go to Recently closed, not into thin air.
-
-## Updates
-
-Ark checks GitHub releases once a day. When a new version is out you get a notification (if you allow it) and an **Update available** card on the home screen and in Settings. Tap **Update now**: it downloads the APK built for your phone's CPU, checks that it is signed with Ark's own key, and hands it to Android's installer. Your tabs, pins and settings stay. Turn this off under **Settings › Updates**.
-
-## Encrypted backup
-
-**Settings › Backup › Encrypted backup** saves one file, locked with a password you choose, with your settings, profiles, spaces and pins, open tabs, history, and saved passwords, cards and addresses. Restore it on a new phone from the same place. Website sign-ins aren't included, so you'll sign in to sites again. The file is encrypted with AES-256-GCM using a key derived from your password (PBKDF2); if you forget the password, it can't be opened.
-
-## Forget everything, lock everything
-
-- **Forget everything when closed** (Settings › Forget & lock): like DuckDuckGo, every start is a blank slate. Close Ark and it erases your tabs, history, cookies, site data, caches and permissions, so it's private browsing all the time. Ark warns you before turning it on and lets you keep the sites you're signed in to.
-- **Fireproofing**: right after you sign in to a site, Ark asks whether to fireproof it: **Fireproof**, **Not now** or **Don't ask again**. Fireproofed sites keep their cookies and stay signed in; everything else goes. Manage them in Settings or from a site's info sheet.
-- **App lock**: open Ark with your fingerprint, face or screen lock. Requires authentication to enable or disable, supports configurable monotonic auto-lock timeouts (Immediately, 1 min, 5 min, 15 min, 30 min), and includes a **Hide preview in Recents** toggle using Android 13+'s Recents screenshot API (with a `FLAG_SECURE` fallback on Android 12 and older).
+Includes three home-screen widgets: **Easy Search**, **Ark pinned sites**, and **Ark Logo**.
 
 ## Privacy
 
-- No analytics, no telemetry, no account, no Google Play Services.
-- Once a day Ark asks GitHub whether a newer release exists (it sends only the app version). You can turn this off.
-- Enhanced Tracking Protection, HTTPS-only mode, Global Privacy Control, Screenshot restriction (`FLAG_SECURE` + `SurfaceView.setSecure` + Android 15 `CONTENT_SENSITIVITY_SENSITIVE` + secure dialog/popup windows + Android 14/15 capture & recording visibility restriction notices), time-range Clear Browsing Data (under **History**), custom search engines, and optional encrypted DNS (DNS over HTTPS: Cloudflare, Quad9, Mullvad, AdGuard, NextDNS or any resolver URL you enter) are all built in.
-- Private tabs keep no history, cookies or cache, and never use AI or search suggestions.
-- When you start Summarize, Browse for me or Browser agent, Ark can send relevant page content to your chosen provider. See the Browser agent section for details.
-- Websites see Firefox's normal user agent with `Ark/<version>` added at the end (like Edge adds `Edg/`). Turn it off in **Settings › Advanced** if a site misbehaves.
+- No analytics, no telemetry, no accounts, no Google Play Services required for browsing.
+- Daily GitHub release check (sends only app version, can be disabled in **Settings › Updates**).
+- Enhanced Tracking Protection, HTTPS-only mode, Global Privacy Control, optional DNS over HTTPS (Cloudflare, Quad9, Mullvad, AdGuard, NextDNS, or custom URL), screenshot restriction (`FLAG_SECURE` + Android 15 sensitivity APIs), time-range Clear Browsing Data, Forget-on-close with Fireproofing, and biometric App Lock with configurable auto-lock timeout and Recents preview hiding.
+- Private tabs store no history, cookies, or cache and never invoke AI or search suggestions.
 
 ## FAQ
 
-**Is Ark an Arc browser for Android?**
-Ark is not made by The Browser Company. It reproduces the Arc Search layout on Android, on Firefox's engine, so everything Arc Search couldn't do works.
+**Is Ark Search made by The Browser Company?**  
+No. Ark Search is an independent fork based on [Ark by visiuun](https://github.com/visiuun/ark-browser), reproducing the Arc Search layout on Mozilla's GeckoView engine.
 
-**Is Ark based on Firefox or Chromium?**
-Firefox. Ark uses Mozilla's GeckoView, the same engine as Firefox for Android, so Firefox add-ons like uBlock Origin, Dark Reader and Bitwarden install from addons.mozilla.org.
+**Does it use Firefox or Chromium?**  
+Firefox's GeckoView engine — so Firefox add-ons like uBlock Origin, Dark Reader, and Bitwarden work.
 
-**Does Ark block ads?**
-Yes. uBlock Origin is built in and on from the first launch, including in private tabs.
+**Why is the home screen empty of pinned sites at first?**  
+By design, nothing is pinned by default. Pin sites from the menu whenever you want, drag to reorder them (or use the arrow buttons), and sync their order with Local Sync.
 
-**Does Ark need Google Play Services or an account?**
-No. Install the APK and browse. Nothing to sign in to.
-
-**Can I use my own AI key?**
-Yes: OpenAI, Google Gemini, Claude, OpenRouter or any OpenAI-compatible server. Or keep the free default, or turn AI off entirely.
-
-**How do I update Ark?**
-Ark updates itself from GitHub releases (Settings › Updates), checking that each update is signed with Ark's key.
+**How do updates work?**  
+Ark Search checks `jmm1112/Ark-Search` releases once a day and verifies that each downloaded APK matches the installed app's signing certificate before handing it to Android's installer.
 
 ## Compatibility
 
-Android 8.0 (API 26) and up. The `Ark.apk` release targets **arm64** (most phones). Phones whose Android is 32-bit, such as many Android Go phones with 2–4 GB of RAM, need `Ark-armeabi-v7a.apk`: if Android says Ark isn't compatible with your phone, install that one. An **x86_64** build (`Ark-x86_64.apk`) is provided for emulators.
+Android 8.0 (API 26) and up. `applicationId`: `jm.ark.search`.
 
 ## Build
 
 ```bash
-git clone https://github.com/visiuun/ark-browser
-cd ark-browser
-./gradlew assembleArm64Release
-# APK in app/build/outputs/apk/arm64/release/
+git clone https://github.com/jmm1112/Ark-Search.git
+cd Ark-Search
+./gradlew assembleRelease
+# APK in app/build/outputs/apk/release/
 ```
 
-Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read from `~/.ark-signing/signing.properties` (or the file named by `ARK_SIGNING`); without it, release builds come out unsigned and debug builds use the normal Android debug key.
+Requires JDK 17 and the Android SDK (`compileSdk 37`). Release signing is read from `~/.ark-signing/signing.properties` (or `ARK_SIGNING`); debug builds use the Android debug keystore.
 
 ## Credits
 
-- [Mozilla GeckoView](https://mozilla.github.io/geckoview/): the Firefox web engine (MPL 2.0)
+- **Based on [Ark](https://github.com/visiuun/ark-browser) by visiuun**
+- [Mozilla GeckoView](https://mozilla.github.io/geckoview/): Firefox web engine (MPL 2.0)
 - [uBlock Origin](https://github.com/gorhill/uBlock) by Raymond Hill: bundled ad blocker (GPL 3.0)
 - [Dark Reader](https://github.com/darkreader/darkreader): bundled website darkening (MIT)
 - [Material Symbols](https://fonts.google.com/icons): icons (Apache 2.0)
@@ -250,12 +209,10 @@ Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is read fro
 
 ## License
 
-Ark is **free for noncommercial use, and credit is mandatory**: [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) plus the Ark Additional Terms, both in [LICENSE](LICENSE).
+Ark Search follows [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) plus the Ark Additional Terms in [LICENSE](LICENSE).
 
-- **You can** use Ark as your browser (at home or at work), read and modify the code, share it for free, and fork it under your own name. Schools, charities, research and reviews are all fine.
-- **You must** credit "Based on Ark by visiuun" with a link to this repo, both inside your app and wherever you offer it, and keep the license with every copy.
-- **You can't**, without written permission: sell it, add ads or paid placements, monetize user data, ship it in a for-profit product, or pass a fork off as Ark.
+- **You can** use Ark Search for noncommercial purposes, read and modify the code, share it for free, and fork it under your own name.
+- **You must** keep the credit **"Based on Ark by visiuun"** with a link to `https://github.com/visiuun/ark-browser` inside the app and wherever you distribute it, and include [LICENSE](LICENSE).
+- **You can't**, without written permission: sell it, add ads or paid placements, monetize user data, ship it in a for-profit product, or pass a fork off as the original Ark.
 
-Releases before 1.5.0 were published under CC BY-NC 4.0. Bundled components (GeckoView, uBlock Origin, Dark Reader, Material Symbols) keep their own licenses, listed in [LICENSE](LICENSE).
-
-Not affiliated with The Browser Company or Arc. "Arc" is referenced only to describe the layout this app reproduces.
+Bundled components (GeckoView, uBlock Origin, Dark Reader, Material Symbols) retain their own licenses, listed in [LICENSE](LICENSE). Not affiliated with The Browser Company or Arc.

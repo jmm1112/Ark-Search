@@ -672,7 +672,7 @@ fun SearchSheetContent(
                                         "Drag to reorder or use arrows".t,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = cs.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -728,8 +728,9 @@ fun SearchSheetContent(
                         val pinDragActive = draggingPinKey != null && frozenPinSlots.isNotEmpty()
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(end = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .testTag("search_pinned_row")
                                 .pointerInput(Unit) {
                                     detectDragGesturesAfterLongPress(
@@ -747,6 +748,7 @@ fun SearchSheetContent(
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             editingPins = true
                                             selectedPinKey = key
+                                            if (keys.size <= 1) return@detectDragGesturesAfterLongPress
                                             frozenPinSlotKeys = keys
                                             frozenPinSlots = measuredPairs.map { it.second }
                                             dragPinOrderKeys = keys
@@ -758,10 +760,15 @@ fun SearchSheetContent(
                                         onDrag = { change, dragAmount ->
                                             val key = draggingPinKey ?: return@detectDragGesturesAfterLongPress
                                             change.consume()
-                                            dragPinTotalDelta += dragAmount
                                             val startSlot = dragPinStartSlot
                                             val currentSlot = dragPinTargetSlot
                                             if (startSlot in frozenPinSlots.indices && currentSlot in frozenPinSlots.indices) {
+                                                dragPinTotalDelta = clampPinDragDelta(
+                                                    slots = frozenPinSlots,
+                                                    startSlot = startSlot,
+                                                    rawDelta = dragPinTotalDelta + dragAmount,
+                                                    lockVertical = true,
+                                                )
                                                 val draggedCenter = frozenPinSlots[startSlot].center + dragPinTotalDelta
                                                 val nextSlot = findPinSlotTargetIndex(
                                                     slots = frozenPinSlots,
