@@ -29,56 +29,10 @@
                                 android:centerY="54"
                                 android:gradientRadius="34"
                                 android:type="radial">
-                                <item android:color="#4017A698" android:offset="0.0" />
-                                <item android:color="#1B17A698" android:offset="0.55" />
-                                <item android:color="#0017A698" android:offset="1.0" />
+                                <item android:color="#4000897B" android:offset="0.0" />
+                                <item android:color="#1B00897B" android:offset="0.55" />
+                                <item android:color="#0000897B" android:offset="1.0" />
                             </gradient>
-                        </aapt:attr>
-                    </path>
-                </group>
-                <group
-                    android:name="wedge1_group"
-                    android:pivotX="72.41"
-                    android:pivotY="69.17"
-                    android:rotation="-18"
-                    android:scaleX="0.72"
-                    android:scaleY="0.72">
-                    <path
-                        android:name="wedge1_path"
-                        android:fillAlpha="0"
-                        android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z">
-                        <aapt:attr name="android:fillColor">
-                            <gradient
-                                android:endColor="#6AB0B3"
-                                android:endX="72"
-                                android:endY="69"
-                                android:startColor="#67C8BE"
-                                android:startX="62"
-                                android:startY="35"
-                                android:type="linear" />
-                        </aapt:attr>
-                    </path>
-                </group>
-                <group
-                    android:name="wedge2_group"
-                    android:pivotX="73.72"
-                    android:pivotY="67.37"
-                    android:rotation="-26"
-                    android:scaleX="0.68"
-                    android:scaleY="0.68">
-                    <path
-                        android:name="wedge2_path"
-                        android:fillAlpha="0"
-                        android:pathData="M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z">
-                        <aapt:attr name="android:fillColor">
-                            <gradient
-                                android:endColor="#7BB9BF"
-                                android:endX="74"
-                                android:endY="67"
-                                android:startColor="#79D0C6"
-                                android:startX="75"
-                                android:startY="40"
-                                android:type="linear" />
                         </aapt:attr>
                     </path>
                 </group>
@@ -86,56 +40,60 @@
                     android:name="left_leg_path"
                     android:pathData="M35.02,71.06 L49.61,36.86"
                     android:strokeAlpha="0"
+                    android:strokeColor="#005E54"
                     android:strokeLineCap="round"
                     android:strokeLineJoin="round"
                     android:strokeWidth="12.38"
-                    android:trimPathEnd="0">
-                    <aapt:attr name="android:strokeColor">
-                        <gradient
-                            android:endColor="#0F9487"
-                            android:endX="35.02"
-                            android:endY="71.06"
-                            android:startColor="#005A50"
-                            android:startX="49.61"
-                            android:startY="36.86"
-                            android:type="linear" />
-                    </aapt:attr>
-                </path>
+                    android:trimPathEnd="0" />
+                <group>
+                    <clip-path android:pathData="M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z" />
+                    <path
+                        android:name="u_curve_shadow_path"
+                        android:pathData="M30.50,54.20 C40.20,74.90 67.80,74.90 76.60,45.90"
+                        android:strokeAlpha="0"
+                        android:strokeColor="#3A00332E"
+                        android:strokeLineCap="round"
+                        android:strokeLineJoin="round"
+                        android:strokeWidth="12.38"
+                        android:trimPathEnd="0" />
+                </group>
                 <path
-                    android:name="right_shadow_path"
-                    android:pathData="M49.11,37.86 L64.37,72.06"
+                    android:name="u_curve_path"
+                    android:pathData="M30.50,51.80 C40.20,72.50 67.80,72.50 76.60,43.50"
                     android:strokeAlpha="0"
-                    android:strokeColor="#2400332E"
+                    android:strokeColor="#00897B"
                     android:strokeLineCap="round"
                     android:strokeLineJoin="round"
-                    android:strokeWidth="12.60"
+                    android:strokeWidth="12.38"
                     android:trimPathEnd="0" />
+                <group>
+                    <clip-path android:pathData="M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z M24.89,54.43 L26.46,57.41 L28.26,60.17 L30.27,62.67 L32.47,64.93 L34.84,66.91 L37.37,68.62 L40.03,70.04 L42.81,71.15 L45.68,71.96 L48.62,72.45 L51.59,72.61 L54.58,72.44 L57.56,71.93 L60.49,71.09 L63.36,69.92 L66.13,68.42 L68.78,66.59 L71.30,64.44 L73.65,61.99 L75.83,59.23 L77.82,56.18 L79.61,52.84 L81.18,49.21 L82.52,45.30 A6.19,6.19 0 0 0 70.68,41.70 L69.63,44.74 L68.45,47.46 L67.16,49.88 L65.78,52.01 L64.32,53.86 L62.80,55.44 L61.24,56.77 L59.66,57.86 L58.05,58.74 L56.44,59.40 L54.82,59.86 L53.19,60.14 L51.58,60.23 L49.97,60.14 L48.38,59.88 L46.80,59.43 L45.26,58.81 L43.75,58.01 L42.28,57.02 L40.88,55.85 L39.54,54.48 L38.29,52.91 L37.14,51.15 L36.11,49.17 A6.19,6.19 0 0 0 24.89,54.43 Z" />
+                    <path
+                        android:name="right_shadow_path"
+                        android:pathData="M47.28,37.90 L62.54,72.10"
+                        android:strokeAlpha="0"
+                        android:strokeColor="#3A00332E"
+                        android:strokeLineCap="round"
+                        android:strokeLineJoin="round"
+                        android:strokeWidth="12.38"
+                        android:trimPathEnd="0" />
+                </group>
                 <path
                     android:name="right_leg_path"
                     android:pathData="M49.61,36.86 L64.87,71.06"
                     android:strokeAlpha="0"
+                    android:strokeColor="#00897B"
                     android:strokeLineCap="round"
                     android:strokeLineJoin="round"
                     android:strokeWidth="12.38"
-                    android:trimPathEnd="0">
-                    <aapt:attr name="android:strokeColor">
-                        <gradient
-                            android:endColor="#007367"
-                            android:endX="64.87"
-                            android:endY="74"
-                            android:startColor="#17A698"
-                            android:startX="49.61"
-                            android:startY="33"
-                            android:type="linear" />
-                    </aapt:attr>
-                </path>
+                    android:trimPathEnd="0" />
                 <group>
-                    <clip-path android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z M43.96,39.38 L59.22,73.58 A6.19,6.19 0 0 0 70.52,68.54 L55.26,34.34 A6.19,6.19 0 0 0 43.96,39.38 Z" />
+                    <clip-path android:pathData="M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z M43.96,39.38 L59.22,73.58 A6.19,6.19 0 0 0 70.52,68.54 L55.26,34.34 A6.19,6.19 0 0 0 43.96,39.38 Z M24.89,54.43 L26.46,57.41 L28.26,60.17 L30.27,62.67 L32.47,64.93 L34.84,66.91 L37.37,68.62 L40.03,70.04 L42.81,71.15 L45.68,71.96 L48.62,72.45 L51.59,72.61 L54.58,72.44 L57.56,71.93 L60.49,71.09 L63.36,69.92 L66.13,68.42 L68.78,66.59 L71.30,64.44 L73.65,61.99 L75.83,59.23 L77.82,56.18 L79.61,52.84 L81.18,49.21 L82.52,45.30 A6.19,6.19 0 0 0 70.68,41.70 L69.63,44.74 L68.45,47.46 L67.16,49.88 L65.78,52.01 L64.32,53.86 L62.80,55.44 L61.24,56.77 L59.66,57.86 L58.05,58.74 L56.44,59.40 L54.82,59.86 L53.19,60.14 L51.58,60.23 L49.97,60.14 L48.38,59.88 L46.80,59.43 L45.26,58.81 L43.75,58.01 L42.28,57.02 L40.88,55.85 L39.54,54.48 L38.29,52.91 L37.14,51.15 L36.11,49.17 A6.19,6.19 0 0 0 24.89,54.43 Z" />
                     <group
                         android:name="sheen_group"
                         android:translateX="-56">
                         <path
-                            android:fillAlpha="0.52"
+                            android:fillAlpha="0.50"
                             android:fillColor="#FFFFFF"
                             android:pathData="M46,24 L60,24 L46,84 L32,84 Z" />
                     </group>
@@ -147,11 +105,9 @@
     <target android:name="halo_group" android:animation="@animator/splash_halo_scale" />
     <target android:name="halo_path" android:animation="@animator/splash_halo_alpha" />
     <target android:name="left_leg_path" android:animation="@animator/splash_left_leg_draw" />
+    <target android:name="u_curve_shadow_path" android:animation="@animator/splash_u_curve_shadow_draw" />
+    <target android:name="u_curve_path" android:animation="@animator/splash_u_curve_draw" />
     <target android:name="right_shadow_path" android:animation="@animator/splash_right_shadow_draw" />
     <target android:name="right_leg_path" android:animation="@animator/splash_right_leg_draw" />
-    <target android:name="wedge1_group" android:animation="@animator/splash_wedge1_fan" />
-    <target android:name="wedge1_path" android:animation="@animator/splash_wedge1_alpha" />
-    <target android:name="wedge2_group" android:animation="@animator/splash_wedge2_fan" />
-    <target android:name="wedge2_path" android:animation="@animator/splash_wedge2_alpha" />
     <target android:name="sheen_group" android:animation="@animator/splash_sheen_sweep" />
 </animated-vector>

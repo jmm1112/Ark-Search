@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -629,9 +630,10 @@ internal fun blankHomeLogoPalette(cs: ColorScheme, dark: Boolean): BlankHomeLogo
 
 /**
  * Theme-adaptive vector rendering of Ark Search's emblem (108×108 geometry matching `ic_launcher_fg_*`
- * and `avd_ark_splash_*`): two overlapping rounded pill strokes forming "A" in the theme's deep
- * accent color, with two lighter fanned curved wedges on the right. No squircle background is drawn
- * so in-app surfaces display only the floating emblem.
+ * and `avd_ark_splash_*`): the overlapping rounded pill-stroke "A" with a sweeping U-curve in the
+ * exact same solid primary color weaving over the recessed left leg and behind the solid right leg
+ * (with right-leg shadow cast strictly to the left toward the left leg). No squircle background is
+ * drawn so in-app surfaces display only the floating emblem.
  */
 @Composable
 internal fun ThemedArkLogo(
@@ -648,45 +650,53 @@ internal fun ThemedArkLogo(
         source == 0 ||
             (source == 2 && (accentPref == ARK_DEFAULT_RED || accentPref in ACCENTS))
         )
-    val palette = remember(cs, dark, source, accentPref, dynamicPref, stylePref, useSplashPreset) {
+    val presetColor = remember(accentPref, dynamicPref) {
+        AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref)
+    }
+    val palette = remember(cs, dark, presetColor, useSplashPreset) {
         if (useSplashPreset) {
-            splashMatchedLogoPalette(
-                color = AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref),
-                dark = dark,
-            )
+            splashMatchedLogoPalette(color = presetColor, dark = dark)
         } else {
             blankHomeLogoPalette(cs, dark)
         }
     }
-    // Derive exact roles: "A" takes the deep saturated primary gradient; the two fanned wedges
-    // take a visibly lighter tint of the same theme color that stays legible on both light & dark.
-    val legFrontStart = palette.backCardStart
-    val legFrontEnd = palette.backCardEnd
-    val legBackApex = lerp(palette.backCardEnd, Color.Black, if (dark) 0.30f else 0.22f)
-    val legBackFoot = lerp(palette.backCardStart, palette.backCardEnd, 0.35f)
-    val wedge1Start = lerp(palette.backCardStart, palette.frontCardStart, if (dark) 0.38f else 0.44f)
-    val wedge1End = lerp(palette.backCardEnd, palette.frontCardEnd, if (dark) 0.42f else 0.50f)
-    val wedge2Start = lerp(palette.backCardStart, palette.frontCardStart, if (dark) 0.50f else 0.54f)
-    val wedge2End = lerp(palette.backCardEnd, palette.frontCardEnd, if (dark) 0.52f else 0.58f)
+    // Exact matching colours: right leg of "A" and the sweeping U-curve share ONE identical solid
+    // primary colour; the recessed left leg behind them sits slightly deeper for woven depth.
+    val (heroColor, backLegColor, weaveShadow) = remember(palette, presetColor, dark, useSplashPreset) {
+        if (useSplashPreset) {
+            presetWovenColors(presetColor, dark)
+        } else {
+            Triple(
+                palette.backCardStart,
+                lerp(palette.backCardStart, Color.Black, if (dark) 0.24f else 0.22f),
+                if (dark) Color(0x60000000) else palette.cardShadow.copy(alpha = 0.23f),
+            )
+        }
+    }
 
-    val wedge1Path = remember { Path() }
-    val wedge2Path = remember { Path() }
     val leftLegPath = remember { Path() }
     val rightLegPath = remember { Path() }
+    val uCurvePath = remember { Path() }
+    val rightShadowPath = remember { Path() }
+    val uShadowPath = remember { Path() }
+    val leftLegClip = remember { Path() }
+    val uCurveClip = remember { Path() }
 
     Canvas(
         modifier = modifier.semantics { contentDescription = "Ark Search" },
     ) {
         val s = size.minDimension / 108f
         val pivot = Offset(54f * s, 54f * s)
+        val sw = 12.38f * s
+        val halfW = sw / 2f
 
         // Soft radial ambient halo behind the emblem (matching avd_ark_splash_*).
         if (showGlow) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to palette.glow,
-                        0.55f to palette.glow.copy(alpha = palette.glow.alpha * 0.42f),
+                        0.0f to heroColor.copy(alpha = 0.25f),
+                        0.55f to heroColor.copy(alpha = 0.105f),
                         1.0f to Color.Transparent,
                     ),
                     center = pivot,
@@ -697,90 +707,171 @@ internal fun ThemedArkLogo(
             )
         }
 
-        // Inner fanned wedge (lighter accent tint, right behind the A's right leg).
-        wedge1Path.rewind()
-        wedge1Path.moveTo(72.41f * s, 69.17f * s)
-        wedge1Path.lineTo(58.31f * s, 37.05f * s)
-        wedge1Path.quadraticTo(62.80f * s, 33.40f * s, 66.85f * s, 36.40f * s)
-        wedge1Path.quadraticTo(68.30f * s, 37.60f * s, 68.90f * s, 40.60f * s)
-        wedge1Path.quadraticTo(70.75f * s, 53.00f * s, 72.41f * s, 69.17f * s)
-        wedge1Path.close()
-        drawPath(
-            path = wedge1Path,
-            brush = Brush.linearGradient(
-                colors = listOf(wedge1Start, wedge1End),
-                start = Offset(62f * s, 35f * s),
-                end = Offset(72f * s, 69f * s),
-            ),
-        )
+        // Exact centerline & shifted shadow paths (108×108 viewport).
+        val l0 = Offset(35.02f * s, 71.06f * s)
+        val l1 = Offset(49.61f * s, 36.86f * s)
+        val r0 = Offset(49.61f * s, 36.86f * s)
+        val r1 = Offset(64.87f * s, 71.06f * s)
+        // Right-leg shadow shifted strictly leftward along left-normal (-0.9132, +0.4075) * 2.55.
+        val rs0 = Offset(47.28f * s, 37.90f * s)
+        val rs1 = Offset(62.54f * s, 72.10f * s)
+        val p0 = Offset(30.50f * s, 51.80f * s)
+        val p1 = Offset(40.20f * s, 72.50f * s)
+        val p2 = Offset(67.80f * s, 72.50f * s)
+        val p3 = Offset(76.60f * s, 43.50f * s)
+        val uShift = 2.40f * s
 
-        // Outer fanned wedge (softest/lightest accent tint).
-        wedge2Path.rewind()
-        wedge2Path.moveTo(73.72f * s, 67.37f * s)
-        wedge2Path.lineTo(69.95f * s, 40.63f * s)
-        wedge2Path.lineTo(74.80f * s, 40.63f * s)
-        wedge2Path.quadraticTo(79.55f * s, 40.63f * s, 79.00f * s, 45.40f * s)
-        wedge2Path.quadraticTo(77.40f * s, 56.20f * s, 73.72f * s, 67.37f * s)
-        wedge2Path.close()
-        drawPath(
-            path = wedge2Path,
-            brush = Brush.linearGradient(
-                colors = listOf(wedge2Start, wedge2End),
-                start = Offset(75f * s, 40f * s),
-                end = Offset(74f * s, 67f * s),
-            ),
-        )
-
-        // Left pill leg of "A" (tucked behind the right leg, subtly shaded near the overlap apex).
         leftLegPath.rewind()
-        leftLegPath.moveTo(35.02f * s, 71.06f * s)
-        leftLegPath.lineTo(49.61f * s, 36.86f * s)
-        drawPath(
-            path = leftLegPath,
-            brush = Brush.linearGradient(
-                colors = listOf(legBackApex, legBackFoot),
-                start = Offset(49.61f * s, 36.86f * s),
-                end = Offset(35.02f * s, 71.06f * s),
-            ),
-            style = Stroke(
-                width = 12.38f * s,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
+        leftLegPath.moveTo(l0.x, l0.y)
+        leftLegPath.lineTo(l1.x, l1.y)
 
-        // Soft overlap shadow cast by the front right leg onto the left leg.
         rightLegPath.rewind()
-        rightLegPath.moveTo(49.11f * s, 37.86f * s)
-        rightLegPath.lineTo(64.37f * s, 72.06f * s)
-        drawPath(
-            path = rightLegPath,
-            color = palette.cardShadow,
-            style = Stroke(
-                width = 12.60f * s,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
+        rightLegPath.moveTo(r0.x, r0.y)
+        rightLegPath.lineTo(r1.x, r1.y)
 
-        // Front right pill leg of "A" (deep vibrant primary accent color).
-        rightLegPath.rewind()
-        rightLegPath.moveTo(49.61f * s, 36.86f * s)
-        rightLegPath.lineTo(64.87f * s, 71.06f * s)
-        drawPath(
-            path = rightLegPath,
-            brush = Brush.linearGradient(
-                colors = listOf(legFrontStart, legFrontEnd),
-                start = Offset(49.61f * s, 33f * s),
-                end = Offset(64.87f * s, 74f * s),
-            ),
-            style = Stroke(
-                width = 12.38f * s,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
+        rightShadowPath.rewind()
+        rightShadowPath.moveTo(rs0.x, rs0.y)
+        rightShadowPath.lineTo(rs1.x, rs1.y)
+
+        uCurvePath.rewind()
+        uCurvePath.moveTo(p0.x, p0.y)
+        uCurvePath.cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+
+        uShadowPath.rewind()
+        uShadowPath.moveTo(p0.x, p0.y + uShift)
+        uShadowPath.cubicTo(p1.x, p1.y + uShift, p2.x, p2.y + uShift, p3.x, p3.y + uShift)
+
+        buildLineCapsule(leftLegClip, l0, l1, halfW)
+        buildCubicCapsule(uCurveClip, p0, p1, p2, p3, halfW)
+
+        val strokeStyle = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // 1. Left pill leg of "A" (recessed slightly deeper behind both the U-curve and right leg).
+        drawPath(path = leftLegPath, color = backLegColor, style = strokeStyle)
+
+        // 2. Soft contact shadow cast by the U-curve strictly onto the left leg beneath it.
+        clipPath(leftLegClip) {
+            drawPath(path = uShadowPath, color = weaveShadow, style = strokeStyle)
+        }
+
+        // 3. Sweeping U-curve pill (exact same solid primary color as the right leg of "A").
+        drawPath(path = uCurvePath, color = heroColor, style = strokeStyle)
+
+        // 4. Right-leg contact shadow strictly on the LEFT side (clipped to left leg & U-curve so
+        //    zero shadow appears on the right outer edge or on the empty background).
+        clipPath(leftLegClip) {
+            drawPath(path = rightShadowPath, color = weaveShadow, style = strokeStyle)
+        }
+        clipPath(uCurveClip) {
+            drawPath(path = rightShadowPath, color = weaveShadow, style = strokeStyle)
+        }
+
+        // 5. Solid opaque front right pill leg of "A" (exact same color as the U-curve).
+        drawPath(path = rightLegPath, color = heroColor, style = strokeStyle)
     }
+}
+
+private fun presetWovenColors(color: AppIcons.IconColor, dark: Boolean): Triple<Color, Color, Color> =
+    if (!dark) {
+        when (color) {
+            AppIcons.IconColor.RED -> Triple(Color(0xFFE53935), Color(0xFFAD1E1B), Color(0x3A4D0B0A))
+            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFEF6C00), Color(0xFFB54B00), Color(0x3A4D1F00))
+            AppIcons.IconColor.BLUE -> Triple(Color(0xFF3F6FD8), Color(0xFF254BA3), Color(0x3A0E2257))
+            AppIcons.IconColor.TEAL -> Triple(Color(0xFF00897B), Color(0xFF005E54), Color(0x3A00332E))
+            AppIcons.IconColor.GREEN -> Triple(Color(0xFF43A047), Color(0xFF28732C), Color(0x3A0F3813))
+            AppIcons.IconColor.AMBER -> Triple(Color(0xFFF5A623), Color(0xFFBA7306), Color(0x3A4A2B00))
+            AppIcons.IconColor.PURPLE -> Triple(Color(0xFF9C27B0), Color(0xFF6B127A), Color(0x3A330542))
+            AppIcons.IconColor.ROSE -> Triple(Color(0xFFC93B7A), Color(0xFF8F2253), Color(0x3A3A0020))
+        }
+    } else {
+        when (color) {
+            AppIcons.IconColor.RED -> Triple(Color(0xFFFF5954), Color(0xFFC62828), Color(0x60000000))
+            AppIcons.IconColor.ORANGE -> Triple(Color(0xFFFF9240), Color(0xFFC95400), Color(0x60000000))
+            AppIcons.IconColor.BLUE -> Triple(Color(0xFF6A98FF), Color(0xFF335CC2), Color(0x60000000))
+            AppIcons.IconColor.TEAL -> Triple(Color(0xFF34C9B9), Color(0xFF008073), Color(0x60000000))
+            AppIcons.IconColor.GREEN -> Triple(Color(0xFF6DD172), Color(0xFF2E8532), Color(0x60000000))
+            AppIcons.IconColor.AMBER -> Triple(Color(0xFFFFC145), Color(0xFFC4800C), Color(0x60000000))
+            AppIcons.IconColor.PURPLE -> Triple(Color(0xFFC462DE), Color(0xFF822599), Color(0x60000000))
+            AppIcons.IconColor.ROSE -> Triple(Color(0xFFE66AA1), Color(0xFFA33768), Color(0x60000000))
+        }
+    }
+
+private fun buildLineCapsule(out: Path, a: Offset, b: Offset, r: Float, capSteps: Int = 10) {
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    val len = hypot(dx, dy).coerceAtLeast(1e-4f)
+    val tx = dx / len
+    val ty = dy / len
+    val nx = -ty
+    val ny = tx
+    out.rewind()
+    out.moveTo(a.x + nx * r, a.y + ny * r)
+    out.lineTo(b.x + nx * r, b.y + ny * r)
+    for (i in 1..capSteps) {
+        val ang = i * PI.toFloat() / capSteps
+        val cx = cos(ang)
+        val sx = sin(ang)
+        out.lineTo(b.x + (nx * cx + tx * sx) * r, b.y + (ny * cx + ty * sx) * r)
+    }
+    out.lineTo(a.x - nx * r, a.y - ny * r)
+    for (i in 1 until capSteps) {
+        val ang = i * PI.toFloat() / capSteps
+        val cx = cos(ang)
+        val sx = sin(ang)
+        out.lineTo(a.x + (-nx * cx - tx * sx) * r, a.y + (-ny * cx - ty * sx) * r)
+    }
+    out.close()
+}
+
+private fun buildCubicCapsule(
+    out: Path,
+    p0: Offset,
+    p1: Offset,
+    p2: Offset,
+    p3: Offset,
+    r: Float,
+    steps: Int = 24,
+    capSteps: Int = 10,
+) {
+    val lx = FloatArray(steps + 1)
+    val ly = FloatArray(steps + 1)
+    val rx = FloatArray(steps + 1)
+    val ry = FloatArray(steps + 1)
+    var sTx = 0f; var sTy = 0f; var eTx = 0f; var eTy = 0f
+    for (i in 0..steps) {
+        val t = i.toFloat() / steps
+        val mt = 1f - t
+        val x = mt * mt * mt * p0.x + 3f * mt * mt * t * p1.x + 3f * mt * t * t * p2.x + t * t * t * p3.x
+        val y = mt * mt * mt * p0.y + 3f * mt * mt * t * p1.y + 3f * mt * t * t * p2.y + t * t * t * p3.y
+        val dx = 3f * mt * mt * (p1.x - p0.x) + 6f * mt * t * (p2.x - p1.x) + 3f * t * t * (p3.x - p2.x)
+        val dy = 3f * mt * mt * (p1.y - p0.y) + 6f * mt * t * (p2.y - p1.y) + 3f * t * t * (p3.y - p2.y)
+        val len = hypot(dx, dy).coerceAtLeast(1e-4f)
+        val tx = dx / len
+        val ty = dy / len
+        if (i == 0) { sTx = tx; sTy = ty }
+        if (i == steps) { eTx = tx; eTy = ty }
+        val nx = -ty
+        val ny = tx
+        lx[i] = x + nx * r; ly[i] = y + ny * r
+        rx[i] = x - nx * r; ry[i] = y - ny * r
+    }
+    out.rewind()
+    out.moveTo(lx[0], ly[0])
+    for (i in 1..steps) out.lineTo(lx[i], ly[i])
+    val eNx = -eTy; val eNy = eTx
+    for (i in 1..capSteps) {
+        val ang = i * PI.toFloat() / capSteps
+        val cx = cos(ang); val sx = sin(ang)
+        out.lineTo(p3.x + (eNx * cx + eTx * sx) * r, p3.y + (eNy * cx + eTy * sx) * r)
+    }
+    for (i in steps - 1 downTo 0) out.lineTo(rx[i], ry[i])
+    val sNx = -sTy; val sNy = sTx
+    for (i in 1 until capSteps) {
+        val ang = i * PI.toFloat() / capSteps
+        val cx = cos(ang); val sx = sin(ang)
+        out.lineTo(p0.x + (-sNx * cx - sTx * sx) * r, p0.y + (-sNy * cx - sTy * sx) * r)
+    }
+    out.close()
 }
 
 private fun rotate(p: Offset, theta: Float): Offset {

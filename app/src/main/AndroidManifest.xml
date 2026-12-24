@@ -308,6 +308,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <receiver android:name=".widget.LogoWidget" android:exported="false" android:label="@string/widget_logo_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_logo_info" />
+        </receiver>
         <receiver android:name=".widget.SearchWidget" android:exported="false" android:label="@string/widget_search_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_search_info" />

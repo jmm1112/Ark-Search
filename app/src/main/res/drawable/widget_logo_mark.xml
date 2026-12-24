@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- 1:1 dynamic squircle preview (overridden live with theme + dark/OLED colors by LogoWidget) -->
+    <path
+        android:fillColor="@color/widget_pill"
+        android:pathData="M18,2 H46 A16,16 0 0 1 62,18 V46 A16,16 0 0 1 46,62 H18 A16,16 0 0 1 2,46 V18 A16,16 0 0 1 18,2 Z"
+        android:strokeColor="@color/widget_stroke"
+        android:strokeWidth="1.2" />
+    <group android:translateX="-21.55" android:translateY="-21.96" android:pivotX="53.55" android:pivotY="53.96" android:scaleX="0.72" android:scaleY="0.72">
+        <path
+            android:pathData="M35.02,71.06 L49.61,36.86"
+            android:strokeAlpha="0.76"
+            android:strokeColor="@color/widget_accent"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="12.38" />
+        <path
+            android:pathData="M30.50,51.80 C40.20,72.50 67.80,72.50 76.60,43.50"
+            android:strokeColor="@color/widget_accent"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="12.38" />
+        <path
+            android:pathData="M49.61,36.86 L64.87,71.06"
+            android:strokeColor="@color/widget_accent"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="12.38" />
+    </group>
+</vector>

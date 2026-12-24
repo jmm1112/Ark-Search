@@ -112,6 +112,162 @@ internal object WidgetTheme {
         bmp
     }.getOrNull()
 
+    /** Renders Ark Search's exact 5-layer woven "A" + U-curve logo into a square bitmap. */
+    fun renderWovenLogoMark(
+        heroColor: Int,
+        backLegColor: Int,
+        shadowColor: Int,
+        sizePx: Int = 96,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, sizePx.toFloat(), 0.90f)
+        return bmp
+    }
+
+    /**
+     * Renders a strict 1:1 rounded-square Ark Logo widget tile obeying light, dark, and OLED dark
+     * palettes with the active dynamic woven "A" + U-curve centered inside.
+     */
+    fun renderWovenLogoTile(
+        bgColor: Int,
+        strokeColor: Int,
+        heroColor: Int,
+        backLegColor: Int,
+        shadowColor: Int,
+        sizePx: Int = 320,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val inset = s * 0.02f
+        val radius = s * 0.25f
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = bgColor
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.012f).coerceAtLeast(1.5f)
+            color = strokeColor
+        }
+        canvas.drawRoundRect(inset, inset, s - inset, s - inset, radius, radius, bgPaint)
+        canvas.drawRoundRect(inset, inset, s - inset, s - inset, radius, radius, strokePaint)
+        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, s, 0.66f)
+        return bmp
+    }
+
+    private fun drawWovenLogo(
+        canvas: Canvas,
+        heroColor: Int,
+        backLegColor: Int,
+        shadowColor: Int,
+        originX: Float,
+        originY: Float,
+        boxSize: Float,
+        scaleFraction: Float,
+    ) {
+        val unit = (boxSize * scaleFraction) / 64f
+        val centerOffX = originX + (boxSize - 64f * unit) / 2f
+        val centerOffY = originY + (boxSize - 64f * unit) / 2f
+        val tx = -21.55f
+        val ty = -21.96f
+        val sw = 12.38f
+
+        canvas.save()
+        canvas.translate(centerOffX, centerOffY)
+        canvas.scale(unit, unit)
+        canvas.translate(tx, ty)
+
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = sw
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        val leftLeg = Path().apply {
+            moveTo(35.02f, 71.06f)
+            lineTo(49.61f, 36.86f)
+        }
+        val rightLeg = Path().apply {
+            moveTo(49.61f, 36.86f)
+            lineTo(64.87f, 71.06f)
+        }
+        val rightShadow = Path().apply {
+            moveTo(47.28f, 37.90f)
+            lineTo(62.54f, 72.10f)
+        }
+        val uCurve = Path().apply {
+            moveTo(30.50f, 51.80f)
+            cubicTo(40.20f, 72.50f, 67.80f, 72.50f, 76.60f, 43.50f)
+        }
+        val uShadow = Path().apply {
+            moveTo(30.50f, 54.20f)
+            cubicTo(40.20f, 74.90f, 67.80f, 74.90f, 76.60f, 45.90f)
+        }
+        val leftClip = Path().apply {
+            strokePaint.getFillPath(leftLeg, this)
+        }
+        val uClip = Path().apply {
+            strokePaint.getFillPath(uCurve, this)
+        }
+
+        // 1. Recessed left leg
+        strokePaint.color = backLegColor
+        canvas.drawPath(leftLeg, strokePaint)
+
+        // 2. U-curve contact shadow clipped to left leg
+        canvas.save()
+        canvas.clipPath(leftClip)
+        strokePaint.color = shadowColor
+        canvas.drawPath(uShadow, strokePaint)
+        canvas.restore()
+
+        // 3. Sweeping U-curve (same solid primary color as right leg)
+        strokePaint.color = heroColor
+        canvas.drawPath(uCurve, strokePaint)
+
+        // 4. Right-leg shadow strictly on the LEFT side (toward the left leg)
+        canvas.save()
+        canvas.clipPath(leftClip)
+        strokePaint.color = shadowColor
+        canvas.drawPath(rightShadow, strokePaint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.clipPath(uClip)
+        strokePaint.color = shadowColor
+        canvas.drawPath(rightShadow, strokePaint)
+        canvas.restore()
+
+        // 5. Solid opaque front right leg
+        strokePaint.color = heroColor
+        canvas.drawPath(rightLeg, strokePaint)
+
+        canvas.restore()
+    }
+
+    /** Resolves exact (hero, backLeg, shadow) colors matching the app's active dynamic theme. */
+    fun resolveLogoColors(palette: WidgetPalette, dark: Boolean): Triple<Int, Int, Int> {
+        val hero = palette.accent
+        val back = if (dark) {
+            blendColor(hero, 0xFF000000.toInt(), 0.28f)
+        } else {
+            blendColor(hero, 0xFF000000.toInt(), 0.24f)
+        }
+        val shadow = if (dark) 0x62000000 else 0x3A4D0B0A
+        return Triple(hero, back, shadow)
+    }
+
+    private fun blendColor(a: Int, b: Int, t: Float): Int {
+        val inv = 1f - t
+        val r = (((a shr 16) and 0xFF) * inv + ((b shr 16) and 0xFF) * t).toInt()
+        val g = (((a shr 8) and 0xFF) * inv + ((b shr 8) and 0xFF) * t).toInt()
+        val bl = ((a and 0xFF) * inv + (b and 0xFF) * t).toInt()
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
+    }
+
     fun applyBackgroundTint(views: RemoteViews, viewId: Int, color: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setColorStateList(viewId, "setBackgroundTintList", ColorStateList.valueOf(color))
@@ -121,6 +277,10 @@ internal object WidgetTheme {
     fun refreshAll(ctx: Context) {
         val appCtx = ctx.applicationContext
         val mgr = AppWidgetManager.getInstance(appCtx) ?: return
+        runCatching {
+            val logoIds = mgr.getAppWidgetIds(ComponentName(appCtx, LogoWidget::class.java))
+            if (logoIds.isNotEmpty()) LogoWidget().onUpdate(appCtx, mgr, logoIds)
+        }
         runCatching {
             val searchIds = mgr.getAppWidgetIds(ComponentName(appCtx, SearchWidget::class.java))
             if (searchIds.isNotEmpty()) SearchWidget().onUpdate(appCtx, mgr, searchIds)
@@ -132,20 +292,82 @@ internal object WidgetTheme {
     }
 }
 
-/** Slim, dynamic-theme home-screen search pill wearing the currently selected Ark launcher icon. */
+/**
+ * Flexible 1:1 square Arc Search-style logo shortcut widget. Follows the app's dynamic theme
+ * colors and switches cleanly to dark or OLED dark surfaces during dark mode.
+ */
+class LogoWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val (palette, _) = WidgetTheme.resolve(ctx)
+        val dark = isAppDark(ctx)
+        val (hero, back, shadow) = WidgetTheme.resolveLogoColors(palette, dark)
+        val density = ctx.resources.displayMetrics.density
+        val launch = PendingIntent.getActivity(
+            ctx,
+            2,
+            Intent(ctx, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_NEW_TAB)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        for (id in ids) {
+            val opts = mgr.getAppWidgetOptions(id)
+            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            val minSide = minOf(minW, minH).coerceAtLeast(40)
+            val targetPx = (minSide * density).toInt().coerceIn(192, 512)
+            val tileBmp = runCatching {
+                WidgetTheme.renderWovenLogoTile(
+                    bgColor = palette.pillBg,
+                    strokeColor = palette.stroke,
+                    heroColor = hero,
+                    backLegColor = back,
+                    shadowColor = shadow,
+                    sizePx = targetPx,
+                )
+            }.getOrNull()
+            val padPx = ((minSide * 0.03f).coerceIn(2f, 10f) * density).toInt()
+            val v = RemoteViews(ctx.packageName, R.layout.widget_logo)
+            v.setViewPadding(R.id.widget_logo_root, padPx, padPx, padPx, padPx)
+            if (tileBmp != null) {
+                v.setImageViewBitmap(R.id.widget_logo_image, tileBmp)
+            } else {
+                v.setImageViewResource(R.id.widget_logo_image, R.drawable.widget_logo_mark)
+            }
+            v.setOnClickPendingIntent(R.id.widget_logo_root, launch)
+            v.setOnClickPendingIntent(R.id.widget_logo_image, launch)
+            mgr.updateAppWidget(id, v)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
+        onUpdate(ctx, mgr, intArrayOf(id))
+    }
+
+    companion object {
+        fun refresh(ctx: Context) {
+            val mgr = AppWidgetManager.getInstance(ctx) ?: return
+            val ids = runCatching { mgr.getAppWidgetIds(ComponentName(ctx, LogoWidget::class.java)) }.getOrNull() ?: return
+            if (ids.isNotEmpty()) LogoWidget().onUpdate(ctx, mgr, ids)
+        }
+    }
+}
+
+/** Minimalist Arc Search-style centered Easy Search pill wearing the dynamic woven Ark mark. */
 class SearchWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        val (palette, iconRes) = WidgetTheme.resolve(ctx)
-        val iconBmp = WidgetTheme.renderAppIcon(ctx, iconRes, 96)
+        val (palette, _) = WidgetTheme.resolve(ctx)
+        val dark = isAppDark(ctx)
+        val (hero, back, shadow) = WidgetTheme.resolveLogoColors(palette, dark)
+        val markBmp = runCatching { WidgetTheme.renderWovenLogoMark(hero, back, shadow, 96) }.getOrNull()
         val v = RemoteViews(ctx.packageName, R.layout.widget_search)
         WidgetTheme.applyBackgroundTint(v, R.id.widget_search_stroke, palette.stroke)
         WidgetTheme.applyBackgroundTint(v, R.id.widget_search_root, palette.pillBg)
         v.setTextColor(R.id.widget_search_text, palette.hint)
-        v.setInt(R.id.widget_search_glyph, "setColorFilter", palette.accent)
-        if (iconBmp != null) {
-            v.setImageViewBitmap(R.id.widget_search_app_icon, iconBmp)
+        if (markBmp != null) {
+            v.setImageViewBitmap(R.id.widget_search_logo, markBmp)
         } else {
-            v.setImageViewResource(R.id.widget_search_app_icon, iconRes)
+            v.setImageViewResource(R.id.widget_search_logo, R.drawable.widget_search_logo_mark)
         }
         val launch = PendingIntent.getActivity(
             ctx,

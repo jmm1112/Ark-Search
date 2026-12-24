@@ -600,7 +600,7 @@ object Ai {
             s.key.isNotBlank() -> put("Authorization", "Bearer ${s.key}")
         }
         if (s.provider.id == "openrouter") {
-            put("HTTP-Referer", "https://github.com/jmm1112/ark-browser")
+            put("HTTP-Referer", "https://github.com/jmm1112/Ark-Search")
             put("X-Title", "Ark")
         }
     }

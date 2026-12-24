@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: Ark Search's overlapping A and fanned wedges scaled crisply for 24dp. -->
+<!-- Notification icon: Ark Search's woven A and U-curve scaled crisply for 24dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="58" android:viewportHeight="58">
-    <group android:translateX="-25" android:translateY="-25">
+    android:width="24dp" android:height="24dp" android:viewportWidth="62" android:viewportHeight="62">
+    <group android:translateX="-23" android:translateY="-23">
         <path
-            android:fillAlpha="0.65"
-            android:fillColor="#FFFFFF"
-            android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z" />
+            android:pathData="M35.02,71.06 L49.61,36.86"
+            android:strokeAlpha="0.72"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="12.38" />
         <path
-            android:fillAlpha="0.52"
-            android:fillColor="#FFFFFF"
-            android:pathData="M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z" />
+            android:pathData="M30.50,51.80 C40.20,72.50 67.80,72.50 76.60,43.50"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="12.38" />
         <path
-            android:pathData="M35.02,71.06 L49.61,36.86 L64.87,71.06"
+            android:pathData="M49.61,36.86 L64.87,71.06"
             android:strokeColor="#FFFFFF"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"

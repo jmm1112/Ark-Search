@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ark Search</string>
+    <string name="widget_logo_name">Ark Logo</string>
+    <string name="widget_logo_desc">Flexible Ark logo shortcut to open Ark Search</string>
     <string name="widget_search_desc">Search the web with Ark</string>
     <string name="widget_pins_desc">Your pinned sites, one tap away</string>
-    <string name="widget_search_name">Ark search</string>
+    <string name="widget_search_name">Easy Search</string>
     <string name="widget_pins_name">Ark pinned sites</string>
     <string name="widget_pinned">Pinned</string>
     <string name="widget_pins_empty">Pin sites from Ark\'s menu to see them here</string>
-    <string name="widget_search_hint">Search…</string>
+    <string name="widget_search_hint">Search</string>
     <string name="widget_private">New private tab</string>
     <string name="search_in_ark">Search in Ark</string>
     <string name="web_app">Web app</string>

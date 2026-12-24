@@ -1051,7 +1051,7 @@ fun SettingsScreen(
                                 SettingBlock("Ark %s".t(dev.vis.ark.BuildConfig.VERSION_NAME), 0, 1, modifier = Modifier.settingsPulseHighlight("adv_about")) {
                                     Text(
                                         "Maintained & customised by Jagamohan Mahapatra\n" +
-                                            "Repository: github.com/jmm1112/ark-browser\n" +
+                                            "Repository: github.com/jmm1112/Ark-Search\n" +
                                             "Contact: jagamohanmahapatra7@gmail.com\n" +
                                             "Original creator: visiuun · github.com/visiuun/ark-browser\n" +
                                             "Based on Ark Browser by visiuun (PolyForm Noncommercial 1.0.0 + Ark terms, credit required)\n\n" +

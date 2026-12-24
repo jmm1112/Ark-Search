@@ -79,11 +79,11 @@ class UpdatesAndUiImprovementsTest {
 
     @Test
     fun updaterRemainsPinnedToForkRepoAndSupportsWebRedirectFallback() {
-        assertEquals("jmm1112/ark-browser", BuildConfig.UPDATE_REPO)
-        assertEquals("https://github.com/jmm1112/ark-browser/releases/latest", Updater.LATEST_PAGE)
+        assertEquals("jmm1112/Ark-Search", BuildConfig.UPDATE_REPO)
+        assertEquals("https://github.com/jmm1112/Ark-Search/releases/latest", Updater.LATEST_PAGE)
 
-        val apiRel = Release("2.1.0", "notes", "https://github.com/jmm1112/ark-browser/releases/download/v2.1.0/app-release.apk", 10L, "https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
-        val webRel = Release("2.1.0", "", "https://github.com/jmm1112/ark-browser/releases/download/v2.1.0/Ark.apk", 10L, "https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
+        val apiRel = Release("2.1.0", "notes", "https://github.com/jmm1112/Ark-Search/releases/download/v2.1.0/app-release.apk", 10L, "https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0")
+        val webRel = Release("2.1.0", "", "https://github.com/jmm1112/Ark-Search/releases/download/v2.1.0/Ark.apk", 10L, "https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0")
 
         // Uses API when available
         assertEquals(apiRel, Updater.fetchLatest(api = { apiRel }, web = { webRel }))
@@ -93,22 +93,22 @@ class UpdatesAndUiImprovementsTest {
 
     @Test
     fun parseReleaseFromRedirectValidatesForkRepoHostAndStableTag() {
-        val valid = Updater.parseReleaseFromRedirect("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
+        val valid = Updater.parseReleaseFromRedirect("https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0")
         assertNotNull(valid)
         assertEquals("2.1.0", valid!!.first)
-        assertEquals("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0", valid.second)
+        assertEquals("https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0", valid.second)
 
-        val validRelative = Updater.parseReleaseFromRedirect("/jmm1112/ark-browser/releases/tag/v2.1.3?foo=bar")
+        val validRelative = Updater.parseReleaseFromRedirect("/jmm1112/Ark-Search/releases/tag/v2.1.3?foo=bar")
         assertNotNull(validRelative)
         assertEquals("2.1.3", validRelative!!.first)
-        assertEquals("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.3", validRelative.second)
+        assertEquals("https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.3", validRelative.second)
 
         // Rejects upstream/other repos, non-HTTPS, external hosts, and pre-release tags
         assertNull(Updater.parseReleaseFromRedirect("https://github.com/visiuun/ark-browser/releases/tag/v2.1.0"))
         assertNull(Updater.parseReleaseFromRedirect("https://github.com/other/ark-browser/releases/tag/v2.1.0"))
-        assertNull(Updater.parseReleaseFromRedirect("http://github.com/jmm1112/ark-browser/releases/tag/v2.1.0"))
-        assertNull(Updater.parseReleaseFromRedirect("https://evil.example/jmm1112/ark-browser/releases/tag/v2.1.0"))
-        assertNull(Updater.parseReleaseFromRedirect("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0-rc1"))
+        assertNull(Updater.parseReleaseFromRedirect("http://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("https://evil.example/jmm1112/Ark-Search/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0-rc1"))
     }
 
     @Test

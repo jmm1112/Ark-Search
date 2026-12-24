@@ -2,14 +2,14 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:paddingStart="2dp"
-    android:paddingEnd="2dp">
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp">
 
-    <!-- Outer stroke frame stays slim (44dp) and vertically centered even on taller launcher cells. -->
+    <!-- Clean Arc Search-style Easy Search pill, vertically centered inside any cell height. -->
     <FrameLayout
         android:id="@+id/widget_search_stroke"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="48dp"
         android:layout_gravity="center_vertical"
         android:background="@drawable/widget_pill_stroke"
         android:padding="1dp">
@@ -19,38 +19,30 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@drawable/widget_pill"
-            android:gravity="center_vertical"
+            android:gravity="center"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="14dp">
+            android:paddingStart="18dp"
+            android:paddingEnd="22dp">
 
             <ImageView
-                android:id="@+id/widget_search_app_icon"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:id="@+id/widget_search_logo"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter"
-                android:src="@mipmap/ic_launcher" />
+                android:src="@drawable/widget_search_logo_mark" />
 
             <TextView
                 android:id="@+id/widget_search_text"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_search_hint"
                 android:textColor="@color/widget_hint"
-                android:textSize="14sp" />
-
-            <ImageView
-                android:id="@+id/widget_search_glyph"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_search_icon" />
+                android:textSize="15sp"
+                android:textStyle="normal" />
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>
