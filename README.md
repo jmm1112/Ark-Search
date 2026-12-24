@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/icon-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/icon.svg" />
-  <img src="docs/icon.svg" width="112" alt="Ark Search icon" />
-</picture>
+<img src="docs/logo-dark.png#gh-dark-mode-only" width="112" alt="Ark Search icon (dark)" /><img src="docs/logo-light.png#gh-light-mode-only" width="112" alt="Ark Search icon (light)" />
 
 # Ark Search
 
@@ -32,9 +28,9 @@ Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, 
 
 <br>
 
-<img src="docs/screenshots/hero.jpg" alt="Ark Search for Android in OLED black with the default orange theme: Home screen, Blank Home with the woven orange-and-peach Ark Search emblem, Arc-style bottom menu sheet, Settings with Local Sync and orange theme controls, and the card tab switcher" width="100%" />
+<img src="docs/screenshots/hero-dark.jpg" alt="Ark Search for Android in OLED black with the default orange theme: Blank Home with the woven orange-and-peach Ark Search emblem, webpage view, Arc-style bottom menu sheet, Settings, and the card tab switcher" width="100%" />
 
-**Contents:** [At a glance](#at-a-glance) · [What's new in this fork](#whats-new-in-this-fork) · [Features](#features) · [The layout](#the-layout) · [Local Sync](#local-sync) · [Smart downloads](#smart-downloads) · [AI & Browser agent](#ai-summaries-and-browse-for-me) · [Spaces and profiles](#spaces-and-profiles) · [Web apps](#installable-web-apps) · [Privacy](#privacy) · [FAQ](#faq) · [Build](#build) · [License](#license)
+**Contents:** [At a glance](#at-a-glance) · [Screenshots](#screenshots) · [What's new in this fork](#whats-new-in-this-fork) · [Features](#features) · [The layout](#the-layout) · [Local Sync](#local-sync) · [Smart downloads](#smart-downloads) · [AI & Browser agent](#ai-summaries-and-browse-for-me) · [Spaces and profiles](#spaces-and-profiles) · [Web apps](#installable-web-apps) · [Privacy](#privacy) · [FAQ](#faq) · [Build](#build) · [License](#license)
 
 ## At a glance
 
@@ -50,6 +46,14 @@ Ark Search  Rebuilt on Mozilla's GeckoView (the real Firefox engine) with Materi
 Setup       Install the APK and start browsing. Optionally set Ark Search as your default
             browser in Settings. No account, no cloud, no Google Play Services required.
 ```
+
+## Screenshots
+
+### OLED Dark theme
+<img src="docs/screenshots/hero-dark.jpg" alt="Ark Search OLED dark screenshots: Blank Home, webpage, bottom menu sheet, Settings, and tab switcher" width="100%" />
+
+### Light theme
+<img src="docs/screenshots/hero-light.jpg" alt="Ark Search light theme screenshots: Blank Home, webpage, bottom menu sheet, Settings, and tab switcher" width="100%" />
 
 ## What's new in this fork
 
