@@ -922,21 +922,21 @@ class AppSecurityAndSettingsTest {
 
     @Test
     fun dynamicLauncherIconsMapAllAccentsAndThemeModesToDistinctAliases() {
-        // Default Ark Red + System uses the default enabled manifest alias.
+        // Default Ark Orange + System uses the default enabled manifest alias.
         assertEquals(
             dev.vis.ark.ui.AppIcons.DEFAULT_ALIAS,
             dev.vis.ark.ui.AppIcons.resolveAliasClassName(accent = 0, dynamicColor = false, themeMode = 0),
         )
         assertEquals(
-            "dev.vis.ark.LauncherRedSystem",
+            "dev.vis.ark.LauncherOrangeSystem",
             dev.vis.ark.ui.AppIcons.DEFAULT_ALIAS,
         )
         assertEquals(
-            "dev.vis.ark.LauncherRedLight",
+            "dev.vis.ark.LauncherOrangeLight",
             dev.vis.ark.ui.AppIcons.resolveAliasClassName(accent = 0, dynamicColor = false, themeMode = 1),
         )
         assertEquals(
-            "dev.vis.ark.LauncherRedDark",
+            "dev.vis.ark.LauncherOrangeDark",
             dev.vis.ark.ui.AppIcons.resolveAliasClassName(accent = 0, dynamicColor = false, themeMode = 2),
         )
 
@@ -966,9 +966,9 @@ class AppSecurityAndSettingsTest {
             dev.vis.ark.ui.AppIcons.IconColor.GREEN,
             dev.vis.ark.ui.AppIcons.resolveIconColor(accent = 0xFF2E7D32.toInt(), dynamicColor = false),
         )
-        // Neutral monochrome grey falls back gracefully to default Ark Red.
+        // Neutral monochrome grey falls back gracefully to default Ark Orange.
         assertEquals(
-            dev.vis.ark.ui.AppIcons.IconColor.RED,
+            dev.vis.ark.ui.AppIcons.IconColor.ORANGE,
             dev.vis.ark.ui.AppIcons.resolveIconColor(accent = 0, dynamicColor = true, primaryArgb = 0xFF808080.toInt()),
         )
 
@@ -1358,7 +1358,7 @@ class AppSecurityAndSettingsTest {
             dev.vis.ark.ui.AppIcons.splashThemeRes(accent = 0, dynamicColor = true, themeMode = 0, primaryArgb = 0xFF2E7D32.toInt()),
         )
         assertEquals(
-            R.style.Theme_Ark_Splash_Red,
+            R.style.Theme_Ark_Splash_Orange,
             dev.vis.ark.ui.AppIcons.splashThemeRes(accent = 0, dynamicColor = false, themeMode = 0),
         )
     }
@@ -1438,11 +1438,11 @@ class AppSecurityAndSettingsTest {
     }
 
     @Test
-    fun appearancePresetsIncludeOriginalEightPlusFourNewWithArkRedDefault() {
+    fun appearancePresetsIncludeOriginalEightPlusFourNewWithArkOrangeDefault() {
         assertEquals(0xFFE53935.toInt(), dev.vis.ark.ui.ARK_DEFAULT_RED)
         assertEquals(0xFFEF6C00.toInt(), dev.vis.ark.ui.ARK_DEFAULT_ORANGE)
         assertEquals(12, dev.vis.ark.ui.APPEARANCE_PRESETS.size)
-        assertEquals(dev.vis.ark.ui.ARK_DEFAULT_RED, dev.vis.ark.ui.APPEARANCE_PRESETS.first())
+        assertEquals(dev.vis.ark.ui.ARK_DEFAULT_ORANGE, dev.vis.ark.ui.APPEARANCE_PRESETS.first())
         // Verify original 8 fork presets are preserved
         listOf(
             0xFFEF6C00.toInt(), 0xFF3F6FD8.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(),
@@ -1886,13 +1886,13 @@ class AppSecurityAndSettingsTest {
 
     @Test
     fun themeRestartPromptTracksDeferredChangesLaterAndRevertCleanly() {
-        val redSystem = "dev.vis.ark.LauncherRedSystem"
+        val orangeSystem = "dev.vis.ark.LauncherOrangeSystem"
         val blueSystem = "dev.vis.ark.LauncherBlueSystem"
         val tealDark = "dev.vis.ark.LauncherTealDark"
 
         assertFalse(
             dev.vis.ark.ui.AppIcons.isAliasChangeRequired(
-                activeAlias = redSystem,
+                activeAlias = orangeSystem,
                 accent = 0,
                 dynamicColor = false,
                 themeMode = 0,
@@ -1900,7 +1900,7 @@ class AppSecurityAndSettingsTest {
         )
         assertTrue(
             dev.vis.ark.ui.AppIcons.isAliasChangeRequired(
-                activeAlias = redSystem,
+                activeAlias = orangeSystem,
                 accent = 0xFF3F6FD8.toInt(),
                 dynamicColor = false,
                 themeMode = 0,
@@ -1909,10 +1909,10 @@ class AppSecurityAndSettingsTest {
 
         val ctrl = dev.vis.ark.ui.ThemeRestartController
         try {
-            ctrl.resetForTest(baseline = redSystem)
+            ctrl.resetForTest(baseline = orangeSystem)
 
             // Startup on matching baseline needs no restart.
-            ctrl.evaluate(redSystem)
+            ctrl.evaluate(orangeSystem)
             assertFalse(ctrl.restartRequired)
             assertFalse(ctrl.showFloatingPrompt)
             assertFalse(ctrl.showSettingsReminder)
@@ -1941,13 +1941,13 @@ class AppSecurityAndSettingsTest {
             assertFalse(ctrl.showSettingsReminder)
 
             // Reverting back to the baseline colour clears the pending restart completely.
-            ctrl.evaluate(redSystem)
+            ctrl.evaluate(orangeSystem)
             assertFalse(ctrl.restartRequired)
             assertFalse(ctrl.showFloatingPrompt)
             assertFalse(ctrl.showSettingsReminder)
 
             // Starting up after a prior "Later" choice shows only the quiet Settings reminder.
-            ctrl.resetForTest(baseline = redSystem)
+            ctrl.resetForTest(baseline = orangeSystem)
             ctrl.evaluate(blueSystem)
             assertTrue(ctrl.restartRequired)
             assertFalse(ctrl.showFloatingPrompt)

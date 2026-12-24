@@ -4,30 +4,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer hairline rim so the creamy white sticker border stays visible on light themes -->
-    <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#30000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.40" />
-    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#30000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.40" />
-    <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#30000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="17.40" />
-    <!-- Creamy warm-white sticker border -->
-    <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#FAF3E8" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
-    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#FAF3E8" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
-    <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#FAF3E8" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
-    <!-- Left leg: deep contrast foot below U-curve, bright hero A above -->
-    <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#1E1B4B" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
-    <path android:pathData="M40.94,63.12 L52.56,36.91" android:strokeColor="#49BEFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
-    <!-- Soft contact shadow cast by the U-curve onto the left leg beneath it -->
-    <group>
-        <clip-path android:pathData="M42.60,73.40 L57.77,39.22 A5.70,5.70 0 0 0 47.35,34.60 L32.18,68.78 A5.70,5.70 0 0 0 42.60,73.40 Z" />
-        <path android:pathData="M32.78,54.04 C40.46,74.58 65.90,75.16 75.22,46.93" android:strokeColor="#34000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <!-- Subtle bottom-only dual shadow strictly beneath the white sticker border (zero shadow on top) -->
+    <group android:translateY="2.8">
+        <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#2A000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" />
+        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#2A000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" />
+        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#2A000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="14.00" />
     </group>
-    <!-- Restored longer U-curve: pastel rising right tip + vivid companion left sweep -->
-    <path android:pathData="M63.61,62.49 C68.30,58.95 72.46,53.12 75.22,44.78" android:strokeColor="#C4B5FD" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
-    <path android:pathData="M32.78,51.89 C38.19,66.36 52.42,70.92 63.61,62.49" android:strokeColor="#5BF5C0" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
-    <!-- Right-leg contact shadow strictly on the LEFT side (toward the left leg) -->
-    <group>
-        <clip-path android:pathData="M42.60,73.40 L57.77,39.22 A5.70,5.70 0 0 0 47.35,34.60 L32.18,68.78 A5.70,5.70 0 0 0 42.60,73.40 Z M27.44,53.89 L28.70,56.83 L30.18,59.56 L31.87,62.07 L33.77,64.33 L35.85,66.35 L38.09,68.10 L40.49,69.57 L43.02,70.75 L45.66,71.62 L48.37,72.17 L51.14,72.40 L53.93,72.30 L56.72,71.86 L59.47,71.10 L62.16,70.00 L64.76,68.59 L67.27,66.87 L69.65,64.84 L71.89,62.51 L73.98,59.89 L75.91,56.99 L77.67,53.80 L79.25,50.32 L80.63,46.57 A5.70,5.70 0 0 0 69.81,42.99 L68.70,46.00 L67.48,48.69 L66.16,51.08 L64.77,53.18 L63.32,54.99 L61.83,56.54 L60.32,57.83 L58.80,58.88 L57.29,59.70 L55.78,60.31 L54.30,60.72 L52.84,60.95 L51.40,61.00 L49.98,60.89 L48.59,60.60 L47.23,60.15 L45.89,59.53 L44.59,58.73 L43.33,57.75 L42.12,56.58 L40.98,55.21 L39.92,53.65 L38.96,51.88 L38.12,49.89 A5.70,5.70 0 0 0 27.44,53.89 Z" />
-        <path android:pathData="M50.40,37.85 L65.19,72.02" android:strokeColor="#34000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <group android:translateY="1.6">
+        <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#52000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" />
+        <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#52000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" />
+        <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#52000000" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.40" />
     </group>
-    <!-- Solid opaque front right leg uniting with upper-left leg into one bold hero A -->
+    <!-- Pure white sticker border -->
+    <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
+    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
+    <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
+    <!-- Flat solid single-color left leg behind U-curve -->
+    <path android:pathData="M37.39,71.09 L52.56,36.91" android:strokeColor="#49BEFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <!-- Flat longer sweeping U-curve in one unified separate color -->
+    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#5BF5C0" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <!-- Flat solid opaque front right leg matching left leg in one bold hero A -->
     <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#49BEFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
 </vector>

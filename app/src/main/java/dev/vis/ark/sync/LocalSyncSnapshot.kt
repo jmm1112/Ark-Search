@@ -405,7 +405,7 @@ internal object LocalSyncSnapshot {
                 remoteSpaces += Spaces.Space(
                     id = rId,
                     name = rName,
-                    color = optInt("color", 0xFFE53935.toInt()),
+                    color = optInt("color", 0xFFEF6C00.toInt()),
                     emoji = optString("emoji"),
                     uuid = rUuid,
                     updatedAt = optLong("updatedAt", 1L).coerceAtLeast(1L),

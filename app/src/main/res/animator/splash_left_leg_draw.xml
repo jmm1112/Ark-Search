@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="together">
-    <!-- Beat 1 (0..420ms): Left pill leg draws smoothly from bottom foot up to the apex -->
+    <!-- Simultaneous draw (0..700ms): Left leg rises smoothly alongside right leg and U-curve -->
     <objectAnimator
-        android:duration="120"
+        android:duration="140"
         android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="strokeAlpha"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />
     <objectAnimator
-        android:duration="420"
-        android:interpolator="@interpolator/splash_emphasized"
+        android:duration="700"
+        android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="trimPathEnd"
         android:valueFrom="0"
         android:valueTo="1"

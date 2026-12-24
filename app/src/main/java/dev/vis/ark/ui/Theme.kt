@@ -37,46 +37,46 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vis.ark.data.Prefs
 
-/** Default Ark Red seed colour (ARGB). */
-const val ARK_DEFAULT_RED = 0xFFE53935.toInt()
-
-/** Legacy Ark Orange seed colour (ARGB), retained as a selectable preset. */
+/** Default Ark Orange seed colour (ARGB). */
 const val ARK_DEFAULT_ORANGE = 0xFFEF6C00.toInt()
 
+/** Ark Red seed colour (ARGB), available as a selectable preset. */
+const val ARK_DEFAULT_RED = 0xFFE53935.toInt()
+
 internal val ArkLight = lightColorScheme(
-    primary = Color(0xFFB3261E), onPrimary = Color.White, primaryContainer = Color(0xFFFFDAD6), onPrimaryContainer = Color(0xFF410002),
-    secondary = Color(0xFF775652), onSecondary = Color.White, secondaryContainer = Color(0xFFFFDAD6), onSecondaryContainer = Color(0xFF2C1512),
-    tertiary = Color(0xFF715B2E), onTertiary = Color.White, tertiaryContainer = Color(0xFFFDDFA6), onTertiaryContainer = Color(0xFF261900),
-    background = Color(0xFFFFFBFA), onBackground = Color(0xFF231918), surface = Color(0xFFFFFBFA), onSurface = Color(0xFF231918),
-    surfaceVariant = Color(0xFFF5DDDA), onSurfaceVariant = Color(0xFF534341), outline = Color(0xFF857370), outlineVariant = Color(0xFFD8C2BF),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFCF7F6), surfaceContainer = Color(0xFFF9F2F1),
-    surfaceContainerHigh = Color(0xFFF4ECEB), surfaceContainerHighest = Color(0xFFEEE6E5),
-    surfaceDim = Color(0xFFE7DCDA), surfaceBright = Color(0xFFFFFBFA),
-    inversePrimary = Color(0xFFFFB4AB), inverseSurface = Color(0xFF392E2C), inverseOnSurface = Color(0xFFFFEDEA),
-    primaryFixed = Color(0xFFFFDAD6), primaryFixedDim = Color(0xFFFFB4AB),
-    onPrimaryFixed = Color(0xFF410002), onPrimaryFixedVariant = Color(0xFF8C1D18),
-    secondaryFixed = Color(0xFFFFDAD6), secondaryFixedDim = Color(0xFFE7BDB7),
-    onSecondaryFixed = Color(0xFF2C1512), onSecondaryFixedVariant = Color(0xFF5D3F3B),
-    tertiaryFixed = Color(0xFFFDDFA6), tertiaryFixedDim = Color(0xFFE0C38C),
-    onTertiaryFixed = Color(0xFF261900), onTertiaryFixedVariant = Color(0xFF574419),
+    primary = Color(0xFF9C4300), onPrimary = Color.White, primaryContainer = Color(0xFFFFDBCA), onPrimaryContainer = Color(0xFF341100),
+    secondary = Color(0xFF765848), onSecondary = Color.White, secondaryContainer = Color(0xFFFFDBCA), onSecondaryContainer = Color(0xFF2B160B),
+    tertiary = Color(0xFF636032), onTertiary = Color.White, tertiaryContainer = Color(0xFFEAE5AB), onTertiaryContainer = Color(0xFF1E1C00),
+    background = Color(0xFFFFFBFF), onBackground = Color(0xFF201A17), surface = Color(0xFFFFFBFF), onSurface = Color(0xFF201A17),
+    surfaceVariant = Color(0xFFF4DED4), onSurfaceVariant = Color(0xFF52443C), outline = Color(0xFF85736B), outlineVariant = Color(0xFFD7C2B9),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFCF7F4), surfaceContainer = Color(0xFFF9F2EE),
+    surfaceContainerHigh = Color(0xFFF4ECE8), surfaceContainerHighest = Color(0xFFEEE6E2),
+    surfaceDim = Color(0xFFE7DCD6), surfaceBright = Color(0xFFFFFBFF),
+    inversePrimary = Color(0xFFFFB68E), inverseSurface = Color(0xFF362F2B), inverseOnSurface = Color(0xFFFCEEE8),
+    primaryFixed = Color(0xFFFFDBCA), primaryFixedDim = Color(0xFFFFB68E),
+    onPrimaryFixed = Color(0xFF341100), onPrimaryFixedVariant = Color(0xFF773200),
+    secondaryFixed = Color(0xFFFFDBCA), secondaryFixedDim = Color(0xFFE6BEAA),
+    onSecondaryFixed = Color(0xFF2B160B), onSecondaryFixedVariant = Color(0xFF5C4032),
+    tertiaryFixed = Color(0xFFEAE5AB), tertiaryFixedDim = Color(0xFFCDC991),
+    onTertiaryFixed = Color(0xFF1E1C00), onTertiaryFixedVariant = Color(0xFF4B481D),
 )
 
 internal val ArkDark = darkColorScheme(
-    primary = Color(0xFFFFB4AB), onPrimary = Color(0xFF690005), primaryContainer = Color(0xFF93000A), onPrimaryContainer = Color(0xFFFFDAD6),
-    secondary = Color(0xFFE7BDB7), onSecondary = Color(0xFF442926), secondaryContainer = Color(0xFF5D3F3B), onSecondaryContainer = Color(0xFFFFDAD6),
-    tertiary = Color(0xFFE0C38C), onTertiary = Color(0xFF3F2E04), tertiaryContainer = Color(0xFF574419), onTertiaryContainer = Color(0xFFFDDFA6),
-    background = Color(0xFF1A1110), onBackground = Color(0xFFF1DEDC), surface = Color(0xFF1A1110), onSurface = Color(0xFFF1DEDC),
-    surfaceVariant = Color(0xFF534341), onSurfaceVariant = Color(0xFFD8C2BF), outline = Color(0xFFA08C8A), outlineVariant = Color(0xFF534341),
-    surfaceContainerLowest = Color(0xFF140C0B), surfaceContainerLow = Color(0xFF231918), surfaceContainer = Color(0xFF271D1C),
-    surfaceContainerHigh = Color(0xFF322826), surfaceContainerHighest = Color(0xFF3D3230),
-    surfaceDim = Color(0xFF1A1110), surfaceBright = Color(0xFF423735),
-    inversePrimary = Color(0xFFB3261E), inverseSurface = Color(0xFFF1DEDC), inverseOnSurface = Color(0xFF392E2C),
-    primaryFixed = Color(0xFFFFDAD6), primaryFixedDim = Color(0xFFFFB4AB),
-    onPrimaryFixed = Color(0xFF410002), onPrimaryFixedVariant = Color(0xFF8C1D18),
-    secondaryFixed = Color(0xFFFFDAD6), secondaryFixedDim = Color(0xFFE7BDB7),
-    onSecondaryFixed = Color(0xFF2C1512), onSecondaryFixedVariant = Color(0xFF5D3F3B),
-    tertiaryFixed = Color(0xFFFDDFA6), tertiaryFixedDim = Color(0xFFE0C38C),
-    onTertiaryFixed = Color(0xFF261900), onTertiaryFixedVariant = Color(0xFF574419),
+    primary = Color(0xFFFFB68E), onPrimary = Color(0xFF542100), primaryContainer = Color(0xFF773200), onPrimaryContainer = Color(0xFFFFDBCA),
+    secondary = Color(0xFFE6BEAA), onSecondary = Color(0xFF432B1D), secondaryContainer = Color(0xFF5C4032), onSecondaryContainer = Color(0xFFFFDBCA),
+    tertiary = Color(0xFFCDC991), onTertiary = Color(0xFF343108), tertiaryContainer = Color(0xFF4B481D), onTertiaryContainer = Color(0xFFEAE5AB),
+    background = Color(0xFF18120F), onBackground = Color(0xFFEDE0DA), surface = Color(0xFF18120F), onSurface = Color(0xFFEDE0DA),
+    surfaceVariant = Color(0xFF52443C), onSurfaceVariant = Color(0xFFD7C2B9), outline = Color(0xFF9F8D84), outlineVariant = Color(0xFF52443C),
+    surfaceContainerLowest = Color(0xFF120D0A), surfaceContainerLow = Color(0xFF201A17), surfaceContainer = Color(0xFF251E1B),
+    surfaceContainerHigh = Color(0xFF2F2824), surfaceContainerHighest = Color(0xFF3A332E),
+    surfaceDim = Color(0xFF18120F), surfaceBright = Color(0xFF3F3833),
+    inversePrimary = Color(0xFF9C4300), inverseSurface = Color(0xFFEDE0DA), inverseOnSurface = Color(0xFF362F2B),
+    primaryFixed = Color(0xFFFFDBCA), primaryFixedDim = Color(0xFFFFB68E),
+    onPrimaryFixed = Color(0xFF341100), onPrimaryFixedVariant = Color(0xFF773200),
+    secondaryFixed = Color(0xFFFFDBCA), secondaryFixedDim = Color(0xFFE6BEAA),
+    onSecondaryFixed = Color(0xFF2B160B), onSecondaryFixedVariant = Color(0xFF5C4032),
+    tertiaryFixed = Color(0xFFEAE5AB), tertiaryFixedDim = Color(0xFFCDC991),
+    onTertiaryFixed = Color(0xFF1E1C00), onTertiaryFixedVariant = Color(0xFF4B481D),
 )
 
 /** True-black variant for OLED screens. Keeps accents, flattens every surface to black/near-black. */
@@ -100,7 +100,7 @@ fun isAppDark(ctx: Context): Boolean = when {
     else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 }
 
-/** 0: Ark's own red colours, 1: wallpaper (Android 12+, else Ark's), 2: custom seed colour. */
+/** 0: Ark's own orange colours, 1: wallpaper (Android 12+, else Ark's), 2: custom seed colour. */
 fun colorSource(): Int =
     if (Prefs.colorSource == 1 && Build.VERSION.SDK_INT < 31) 0 else Prefs.colorSource.coerceIn(0, 2)
 
@@ -124,7 +124,7 @@ fun resolveArkColorScheme(ctx: Context, dark: Boolean = isAppDark(ctx)): ColorSc
         source == 2 -> SchemeGen.scheme(Prefs.customSeed, dark, style)
         else -> when {
             style == 0 -> if (dark) ArkDark else ArkLight
-            else -> SchemeGen.scheme(ARK_DEFAULT_RED, dark, style)
+            else -> SchemeGen.scheme(ARK_DEFAULT_ORANGE, dark, style)
         }
     }
     if (dark) scheme = scheme.unbrown()
@@ -265,7 +265,7 @@ fun ArkTheme(content: @Composable () -> Unit) {
     val accentForIcons = currentAccentForIcons()
     val dynamicForIcons = currentDynamicForIcons()
     val primaryArgb = targetScheme.primary.toArgb()
-    val isCustomHue = source == 2 && customSeed != ARK_DEFAULT_RED && customSeed !in ACCENTS
+    val isCustomHue = source == 2 && customSeed != ARK_DEFAULT_ORANGE && customSeed !in ACCENTS
 
     val appIconPref = Prefs.appIcon
 
@@ -345,15 +345,15 @@ fun rd(v: Dp): Dp = v * Prefs.roundness
 /** Non-default fork accent presets (used for icon/splash palette matching). */
 val ACCENTS = listOf(
     0xFF3F6FD8.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(),
-    0xFFF9A825.toInt(), ARK_DEFAULT_ORANGE, 0xFF8E24AA.toInt(), 0xFF8E3F63.toInt(),
+    0xFFF9A825.toInt(), ARK_DEFAULT_RED, 0xFF8E24AA.toInt(), 0xFF8E3F63.toInt(),
 )
 
 /**
  * 12 shaped preset swatches for Settings › Appearance › Colour:
- * Your 8 existing presets (starting with Ark Red default) plus 4 complementary new colours.
+ * Your 8 existing presets (starting with Ark Orange default) plus 4 complementary new colours.
  */
 val APPEARANCE_PRESETS = listOf(
-    ARK_DEFAULT_RED, 0xFF3F6FD8.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(),
-    0xFFF9A825.toInt(), ARK_DEFAULT_ORANGE, 0xFF8E24AA.toInt(), 0xFF8E3F63.toInt(),
+    ARK_DEFAULT_ORANGE, 0xFF3F6FD8.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(),
+    0xFFF9A825.toInt(), ARK_DEFAULT_RED, 0xFF8E24AA.toInt(), 0xFF8E3F63.toInt(),
     0xFFFF3300.toInt(), 0xFF7CB342.toInt(), 0xFF00ACC1.toInt(), 0xFF5F6B78.toInt(),
 )

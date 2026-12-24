@@ -46,8 +46,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -631,10 +631,9 @@ internal fun blankHomeLogoPalette(cs: ColorScheme, dark: Boolean): BlankHomeLogo
 
 /**
  * Theme-adaptive vector rendering of Ark Search's emblem (108×108 geometry matching `ic_launcher_fg_*`
- * and `avd_ark_splash_*`): the restored jaunty Arc-style woven "A" + longer sweeping U-curve with
- * 4 harmonious theme-derived tones (bright hero A, deep bottom-left foot, vivid companion left-U,
- * soft pastel right-U) framed in a creamy warm-white sticker stroke that stays crisp and visible
- * in both light and dark modes.
+ * and `avd_ark_splash_*`): pure flat Arc-style woven "A" + longer sweeping U-curve in two crisp
+ * theme-derived colors with a pure white sticker border and a subtle bottom-only shadow (zero
+ * shadow on the upper side).
  */
 @Composable
 internal fun ThemedArkLogo(
@@ -649,7 +648,7 @@ internal fun ThemedArkLogo(
     val stylePref = dev.vis.ark.data.Prefs.paletteStyle
     val useSplashPreset = stylePref == 0 && (
         source == 0 ||
-            (source == 2 && (accentPref == ARK_DEFAULT_RED || accentPref in ACCENTS))
+            (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
         )
     val presetColor = remember(accentPref, dynamicPref) {
         AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref)
@@ -662,23 +661,14 @@ internal fun ThemedArkLogo(
         }
     }
     val heroColor = Color(emblem.heroA)
-    val deepFootColor = Color(emblem.deepFoot)
-    val leftUColor = Color(emblem.leftU)
-    val rightUColor = Color(emblem.rightU)
-    val creamColor = Color(emblem.creamStroke)
-    val rimColor = Color(emblem.outerRim)
-    val weaveShadow = Color(emblem.shadow)
+    val curveUColor = Color(emblem.curveU)
+    val whiteColor = Color(emblem.whiteStroke)
+    val shadowNearColor = Color(emblem.shadowNear)
+    val shadowFarColor = Color(emblem.shadowFar)
 
     val leftLegPath = remember { Path() }
-    val leftLegTopPath = remember { Path() }
     val rightLegPath = remember { Path() }
     val uFullPath = remember { Path() }
-    val uLeftPath = remember { Path() }
-    val uRightPath = remember { Path() }
-    val rightShadowPath = remember { Path() }
-    val uShadowPath = remember { Path() }
-    val leftLegClip = remember { Path() }
-    val uCurveClip = remember { Path() }
 
     Canvas(
         modifier = modifier.semantics { contentDescription = "Ark Search" },
@@ -686,9 +676,9 @@ internal fun ThemedArkLogo(
         val s = size.minDimension / 108f
         val pivot = Offset(54f * s, 54f * s)
         val sw = 11.40f * s
-        val creamSw = 15.80f * s
-        val rimSw = 17.40f * s
-        val halfW = sw / 2f
+        val whiteSw = 15.80f * s
+        val shadowNearSw = 15.40f * s
+        val shadowFarSw = 14.00f * s
 
         // Soft radial ambient halo behind the emblem (matching avd_ark_splash_*).
         if (showGlow) {
@@ -711,246 +701,118 @@ internal fun ThemedArkLogo(
         val l0 = Offset(37.39f * s, 71.09f * s)
         val apex = Offset(52.56f * s, 36.91f * s)
         val r1 = Offset(67.34f * s, 71.09f * s)
-        val pL = Offset(40.94f * s, 63.12f * s)
-        val rs0 = Offset(50.40f * s, 37.85f * s)
-        val rs1 = Offset(65.19f * s, 72.02f * s)
 
         val u0 = Offset(32.78f * s, 51.89f * s)
         val u1 = Offset(40.46f * s, 72.43f * s)
         val u2 = Offset(65.90f * s, 73.01f * s)
         val u3 = Offset(75.22f * s, 44.78f * s)
-        val uShift = 2.15f * s
-
-        // Exact De Casteljau split of U-curve behind solid right leg at (63.61, 62.49).
-        val ul1 = Offset(38.19f * s, 66.36f * s)
-        val ul2 = Offset(52.42f * s, 70.92f * s)
-        val uMid = Offset(63.61f * s, 62.49f * s)
-        val ur1 = Offset(68.30f * s, 58.95f * s)
-        val ur2 = Offset(72.46f * s, 53.12f * s)
 
         leftLegPath.rewind()
         leftLegPath.moveTo(l0.x, l0.y)
         leftLegPath.lineTo(apex.x, apex.y)
 
-        leftLegTopPath.rewind()
-        leftLegTopPath.moveTo(pL.x, pL.y)
-        leftLegTopPath.lineTo(apex.x, apex.y)
-
         rightLegPath.rewind()
         rightLegPath.moveTo(apex.x, apex.y)
         rightLegPath.lineTo(r1.x, r1.y)
-
-        rightShadowPath.rewind()
-        rightShadowPath.moveTo(rs0.x, rs0.y)
-        rightShadowPath.lineTo(rs1.x, rs1.y)
 
         uFullPath.rewind()
         uFullPath.moveTo(u0.x, u0.y)
         uFullPath.cubicTo(u1.x, u1.y, u2.x, u2.y, u3.x, u3.y)
 
-        uLeftPath.rewind()
-        uLeftPath.moveTo(u0.x, u0.y)
-        uLeftPath.cubicTo(ul1.x, ul1.y, ul2.x, ul2.y, uMid.x, uMid.y)
-
-        uRightPath.rewind()
-        uRightPath.moveTo(uMid.x, uMid.y)
-        uRightPath.cubicTo(ur1.x, ur1.y, ur2.x, ur2.y, u3.x, u3.y)
-
-        uShadowPath.rewind()
-        uShadowPath.moveTo(u0.x, u0.y + uShift)
-        uShadowPath.cubicTo(u1.x, u1.y + uShift, u2.x, u2.y + uShift, u3.x, u3.y + uShift)
-
-        buildLineCapsule(leftLegClip, l0, apex, halfW)
-        buildCubicCapsule(uCurveClip, u0, u1, u2, u3, halfW)
-
-        val rimStroke = Stroke(width = rimSw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val creamStroke = Stroke(width = creamSw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val shadowFarStroke = Stroke(width = shadowFarSw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val shadowNearStroke = Stroke(width = shadowNearSw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val whiteStroke = Stroke(width = whiteSw, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val bodyStroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-        // 1. Subtle outer hairline rim so the creamy white sticker border pops cleanly on white light themes.
-        drawPath(path = leftLegPath, color = rimColor, style = rimStroke)
-        drawPath(path = uFullPath, color = rimColor, style = rimStroke)
-        drawPath(path = rightLegPath, color = rimColor, style = rimStroke)
-
-        // 2. Unified creamy warm-white sticker border around the entire woven emblem.
-        drawPath(path = leftLegPath, color = creamColor, style = creamStroke)
-        drawPath(path = uFullPath, color = creamColor, style = creamStroke)
-        drawPath(path = rightLegPath, color = creamColor, style = creamStroke)
-
-        // 3. Left leg: deep contrast foot below U-curve, hero theme A seamlessly above U-curve.
-        drawPath(path = leftLegPath, color = deepFootColor, style = bodyStroke)
-        drawPath(path = leftLegTopPath, color = heroColor, style = bodyStroke)
-
-        // 4. Soft contact shadow cast by the U-curve strictly onto the left leg beneath it.
-        clipPath(leftLegClip) {
-            drawPath(path = uShadowPath, color = weaveShadow, style = bodyStroke)
+        // 1. Subtle bottom-only dual shadow strictly beneath the white sticker border (zero shadow on top).
+        translate(left = 0f, top = 2.8f * s) {
+            drawPath(path = leftLegPath, color = shadowFarColor, style = shadowFarStroke)
+            drawPath(path = uFullPath, color = shadowFarColor, style = shadowFarStroke)
+            drawPath(path = rightLegPath, color = shadowFarColor, style = shadowFarStroke)
+        }
+        translate(left = 0f, top = 1.6f * s) {
+            drawPath(path = leftLegPath, color = shadowNearColor, style = shadowNearStroke)
+            drawPath(path = uFullPath, color = shadowNearColor, style = shadowNearStroke)
+            drawPath(path = rightLegPath, color = shadowNearColor, style = shadowNearStroke)
         }
 
-        // 5. Restored longer sweeping U-curve: vivid companion left side + soft pastel rising right side
-        //    (color seam sits cleanly behind the solid right leg).
-        drawPath(path = uRightPath, color = rightUColor, style = bodyStroke)
-        drawPath(path = uLeftPath, color = leftUColor, style = bodyStroke)
+        // 2. Unified pure white sticker border around the entire woven emblem.
+        drawPath(path = leftLegPath, color = whiteColor, style = whiteStroke)
+        drawPath(path = uFullPath, color = whiteColor, style = whiteStroke)
+        drawPath(path = rightLegPath, color = whiteColor, style = whiteStroke)
 
-        // 6. Right-leg contact shadow strictly on the LEFT side (clipped to left leg & U-curve).
-        clipPath(leftLegClip) {
-            drawPath(path = rightShadowPath, color = weaveShadow, style = bodyStroke)
-        }
-        clipPath(uCurveClip) {
-            drawPath(path = rightShadowPath, color = weaveShadow, style = bodyStroke)
-        }
+        // 3. Flat left leg in one unified hero color.
+        drawPath(path = leftLegPath, color = heroColor, style = bodyStroke)
 
-        // 7. Solid opaque front right leg uniting with upper-left leg into one bold hero "A".
+        // 4. Flat longer sweeping U-curve in one unified separate color.
+        drawPath(path = uFullPath, color = curveUColor, style = bodyStroke)
+
+        // 5. Flat solid opaque front right leg in the exact same hero color.
         drawPath(path = rightLegPath, color = heroColor, style = bodyStroke)
     }
 }
 
-/** Harmonious 4-tone Arc-style emblem palette + creamy white sticker border visible on light & dark themes. */
+/** Harmonious flat 2-tone Arc-style emblem palette (solid A + solid U) with white sticker border and bottom-only shadow. */
 internal data class ArkEmblemPalette(
     val heroA: Int,
-    val deepFoot: Int,
-    val leftU: Int,
-    val rightU: Int,
-    val creamStroke: Int,
-    val outerRim: Int,
-    val shadow: Int,
+    val curveU: Int,
+    val whiteStroke: Int,
+    val shadowNear: Int,
+    val shadowFar: Int,
 )
 
 internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): ArkEmblemPalette {
-    val cream = if (dark) 0xFFFAF3E8.toInt() else 0xFFF7EFE1.toInt()
-    val rim = if (dark) 0x28000000 else 0x475A4A3E
-    val shadow = if (dark) 0x36000000 else 0x26000000
+    val white = 0xFFFFFFFF.toInt()
+    val shadowNear = if (dark) 0x52000000 else 0x2E1A1412
+    val shadowFar = if (dark) 0x2A000000 else 0x161A1412
     return if (!dark) {
         when (color) {
-            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFFF4D60.toInt(), 0xFF1A0070.toInt(), 0xFF0538C8.toInt(), 0xFFFFA3A8.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFFF6D1A.toInt(), 0xFF2E1065.toInt(), 0xFF4F46E5.toInt(), 0xFFFFC199.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF3570F0.toInt(), 0xFF3B0764.toInt(), 0xFFC026D3.toInt(), 0xFFA9C8FF.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF009688.toInt(), 0xFF1E1B4B.toInt(), 0xFF4338CA.toInt(), 0xFF8EE3D8.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF2EAE52.toInt(), 0xFF0F2942.toInt(), 0xFF0284C7.toInt(), 0xFF9EE3B0.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFF59E0B.toInt(), 0xFF4C1D95.toInt(), 0xFF7C3AED.toInt(), 0xFFFDE08D.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFF9C36D6.toInt(), 0xFF0E1F5C.toInt(), 0xFF1D4ED8.toInt(), 0xFFE0AEFF.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFE11D6C.toInt(), 0xFF1E1B4B.toInt(), 0xFF3730A3.toInt(), 0xFFFDA4C8.toInt(), cream, rim, shadow)
+            AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFFF6D1A.toInt(), 0xFF4F46E5.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFE53935.toInt(), 0xFF1565C0.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF3570F0.toInt(), 0xFFC026D3.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF009688.toInt(), 0xFF4338CA.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF2EAE52.toInt(), 0xFF0284C7.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFF59E0B.toInt(), 0xFF7C3AED.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFF9C36D6.toInt(), 0xFF1D4ED8.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFE11D6C.toInt(), 0xFF3730A3.toInt(), white, shadowNear, shadowFar)
         }
     } else {
         when (color) {
-            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFFF5C6C.toInt(), 0xFF240A8A.toInt(), 0xFF295BFF.toInt(), 0xFFFFB3B8.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFFF8238.toInt(), 0xFF3B1B80.toInt(), 0xFF6D66FF.toInt(), 0xFFFFCAA6.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF558CFF.toInt(), 0xFF4C1280.toInt(), 0xFFD946EF.toInt(), 0xFFB8D2FF.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF26BFAF.toInt(), 0xFF2E2A6E.toInt(), 0xFF6366F1.toInt(), 0xFF9CECE2.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF4CCB70.toInt(), 0xFF163B5C.toInt(), 0xFF38BDF8.toInt(), 0xFFADEBBF.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFFFB82E.toInt(), 0xFF5E28B0.toInt(), 0xFF9561FF.toInt(), 0xFFFFE6A3.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFFB85AF0.toInt(), 0xFF172E7A.toInt(), 0xFF3B82F6.toInt(), 0xFFE6BEFF.toInt(), cream, rim, shadow)
-            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFF5498E.toInt(), 0xFF2A2568.toInt(), 0xFF6366F1.toInt(), 0xFFFFB8D5.toInt(), cream, rim, shadow)
+            AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFFF8238.toInt(), 0xFF756CFF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFFF5252.toInt(), 0xFF448AFF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF558CFF.toInt(), 0xFFE855F7.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF26BFAF.toInt(), 0xFF7478FF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF4CCB70.toInt(), 0xFF38BDF8.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFFFB82E.toInt(), 0xFF9E6BFF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFFB85AF0.toInt(), 0xFF5B92FF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFF5498E.toInt(), 0xFF6E72FF.toInt(), white, shadowNear, shadowFar)
         }
     }
 }
 
-/** Derives a harmonious 4-tone Arc-style palette dynamically from any Material You or custom accent color. */
+/** Derives a harmonious flat 2-tone Arc-style palette dynamically from any Material You or custom accent color. */
 internal fun deriveArkEmblemPalette(primaryArgb: Int, dark: Boolean): ArkEmblemPalette {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(primaryArgb, hsv)
     val h = hsv[0]
-    val s = hsv[1].coerceIn(0.68f, 0.90f)
-    val v = if (dark) hsv[2].coerceAtLeast(0.95f) else hsv[2].coerceIn(0.80f, 0.96f)
+    val s = hsv[1].coerceIn(0.72f, 0.90f)
+    val v = if (dark) hsv[2].coerceAtLeast(0.95f) else hsv[2].coerceIn(0.80f, 0.94f)
     val heroA = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
 
     val companionHue = when {
-        h < 22f || h >= 332f -> 226f        // Reds -> Arc royal blue
+        h < 22f || h >= 332f -> 218f        // Reds -> crisp royal cobalt blue
         h < 58f -> 252f                     // Oranges/Ambers -> vivid indigo/violet
         h < 168f -> 208f                    // Greens/Teals -> crisp ocean/cobalt
         h < 262f -> 304f                    // Blues -> vivid magenta/berry
         else -> 228f                        // Purples/Roses -> royal indigo
     }
-    val leftU = android.graphics.Color.HSVToColor(
-        floatArrayOf(companionHue, if (dark) 0.80f else 0.90f, if (dark) 0.96f else 0.82f),
+    val curveU = android.graphics.Color.HSVToColor(
+        floatArrayOf(companionHue, if (dark) 0.78f else 0.90f, if (dark) 0.96f else 0.80f),
     )
-    val deepFoot = android.graphics.Color.HSVToColor(
-        floatArrayOf(companionHue, 0.92f, if (dark) 0.50f else 0.40f),
-    )
-    val rightU = android.graphics.Color.HSVToColor(
-        floatArrayOf(h, (s * 0.42f).coerceIn(0.28f, 0.46f), 1.0f),
-    )
-    val cream = if (dark) 0xFFFAF3E8.toInt() else 0xFFF7EFE1.toInt()
-    val rim = if (dark) 0x28000000 else 0x475A4A3E
-    val shadow = if (dark) 0x36000000 else 0x26000000
-    return ArkEmblemPalette(heroA, deepFoot, leftU, rightU, cream, rim, shadow)
-}
-
-private fun buildLineCapsule(out: Path, a: Offset, b: Offset, r: Float, capSteps: Int = 10) {
-    val dx = b.x - a.x
-    val dy = b.y - a.y
-    val len = hypot(dx, dy).coerceAtLeast(1e-4f)
-    val tx = dx / len
-    val ty = dy / len
-    val nx = -ty
-    val ny = tx
-    out.rewind()
-    out.moveTo(a.x + nx * r, a.y + ny * r)
-    out.lineTo(b.x + nx * r, b.y + ny * r)
-    for (i in 1..capSteps) {
-        val ang = i * PI.toFloat() / capSteps
-        val cx = cos(ang)
-        val sx = sin(ang)
-        out.lineTo(b.x + (nx * cx + tx * sx) * r, b.y + (ny * cx + ty * sx) * r)
-    }
-    out.lineTo(a.x - nx * r, a.y - ny * r)
-    for (i in 1 until capSteps) {
-        val ang = i * PI.toFloat() / capSteps
-        val cx = cos(ang)
-        val sx = sin(ang)
-        out.lineTo(a.x + (-nx * cx - tx * sx) * r, a.y + (-ny * cx - ty * sx) * r)
-    }
-    out.close()
-}
-
-private fun buildCubicCapsule(
-    out: Path,
-    p0: Offset,
-    p1: Offset,
-    p2: Offset,
-    p3: Offset,
-    r: Float,
-    steps: Int = 24,
-    capSteps: Int = 10,
-) {
-    val lx = FloatArray(steps + 1)
-    val ly = FloatArray(steps + 1)
-    val rx = FloatArray(steps + 1)
-    val ry = FloatArray(steps + 1)
-    var sTx = 0f; var sTy = 0f; var eTx = 0f; var eTy = 0f
-    for (i in 0..steps) {
-        val t = i.toFloat() / steps
-        val mt = 1f - t
-        val x = mt * mt * mt * p0.x + 3f * mt * mt * t * p1.x + 3f * mt * t * t * p2.x + t * t * t * p3.x
-        val y = mt * mt * mt * p0.y + 3f * mt * mt * t * p1.y + 3f * mt * t * t * p2.y + t * t * t * p3.y
-        val dx = 3f * mt * mt * (p1.x - p0.x) + 6f * mt * t * (p2.x - p1.x) + 3f * t * t * (p3.x - p2.x)
-        val dy = 3f * mt * mt * (p1.y - p0.y) + 6f * mt * t * (p2.y - p1.y) + 3f * t * t * (p3.y - p2.y)
-        val len = hypot(dx, dy).coerceAtLeast(1e-4f)
-        val tx = dx / len
-        val ty = dy / len
-        if (i == 0) { sTx = tx; sTy = ty }
-        if (i == steps) { eTx = tx; eTy = ty }
-        val nx = -ty
-        val ny = tx
-        lx[i] = x + nx * r; ly[i] = y + ny * r
-        rx[i] = x - nx * r; ry[i] = y - ny * r
-    }
-    out.rewind()
-    out.moveTo(lx[0], ly[0])
-    for (i in 1..steps) out.lineTo(lx[i], ly[i])
-    val eNx = -eTy; val eNy = eTx
-    for (i in 1..capSteps) {
-        val ang = i * PI.toFloat() / capSteps
-        val cx = cos(ang); val sx = sin(ang)
-        out.lineTo(p3.x + (eNx * cx + eTx * sx) * r, p3.y + (eNy * cx + eTy * sx) * r)
-    }
-    for (i in steps - 1 downTo 0) out.lineTo(rx[i], ry[i])
-    val sNx = -sTy; val sNy = sTx
-    for (i in 1 until capSteps) {
-        val ang = i * PI.toFloat() / capSteps
-        val cx = cos(ang); val sx = sin(ang)
-        out.lineTo(p0.x + (-sNx * cx - sTx * sx) * r, p0.y + (-sNy * cx - sTy * sx) * r)
-    }
-    out.close()
+    val white = 0xFFFFFFFF.toInt()
+    val shadowNear = if (dark) 0x52000000 else 0x2E1A1412
+    val shadowFar = if (dark) 0x2A000000 else 0x161A1412
+    return ArkEmblemPalette(heroA, curveU, white, shadowNear, shadowFar)
 }
 
 private fun rotate(p: Offset, theta: Float): Offset {

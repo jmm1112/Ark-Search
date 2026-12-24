@@ -643,7 +643,7 @@
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     clearAgentRing();
-    const color = accent || "#E53935";
+    const color = accent || "#EF6C00";
     agentRing = make("div", {
       position: "fixed",
       "z-index": TOP,

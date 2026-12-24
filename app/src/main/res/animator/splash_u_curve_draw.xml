@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:ordering="together">
-    <!-- Beat 3 (340..800ms): Sweeping U-curve weaves cleanly across from left to right -->
+    <!-- Simultaneous draw (0..760ms): Sweeping U-curve glides across right alongside the A -->
     <objectAnimator
-        android:duration="130"
+        android:duration="140"
         android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="strokeAlpha"
-        android:startOffset="340"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />
     <objectAnimator
-        android:duration="460"
-        android:interpolator="@interpolator/splash_emphasized"
+        android:duration="760"
+        android:interpolator="@android:interpolator/fast_out_slow_in"
         android:propertyName="trimPathEnd"
-        android:startOffset="340"
         android:valueFrom="0"
         android:valueTo="1"
         android:valueType="floatType" />

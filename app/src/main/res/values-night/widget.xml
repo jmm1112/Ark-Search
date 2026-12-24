@@ -2,10 +2,10 @@
 <resources>
     <color name="widget_bg">#0E0E10</color>
     <color name="widget_pill">#16161A</color>
-    <color name="widget_fg">#F1DEDC</color>
-    <color name="widget_hint">#D8C2BF</color>
-    <color name="widget_accent">#FFB4AB</color>
-    <color name="widget_tile">#93000A</color>
-    <color name="widget_on_tile">#FFDAD6</color>
-    <color name="widget_stroke">#48534341</color>
+    <color name="widget_fg">#EDE0DA</color>
+    <color name="widget_hint">#D7C2B9</color>
+    <color name="widget_accent">#FFB77C</color>
+    <color name="widget_tile">#773200</color>
+    <color name="widget_on_tile">#FFDBCA</color>
+    <color name="widget_stroke">#4852443C</color>
 </resources>

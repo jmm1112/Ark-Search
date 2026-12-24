@@ -24,7 +24,7 @@ import dev.vis.ark.MainActivity
 import dev.vis.ark.R
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.ui.ACCENTS
-import dev.vis.ark.ui.ARK_DEFAULT_RED
+import dev.vis.ark.ui.ARK_DEFAULT_ORANGE
 import dev.vis.ark.ui.AppIcons
 import dev.vis.ark.ui.ArkEmblemPalette
 import dev.vis.ark.ui.colorSource
@@ -144,8 +144,9 @@ internal object WidgetTheme {
         val tx = -22.00f
         val ty = -22.00f
         val sw = 11.40f
-        val creamSw = 15.80f
-        val rimSw = 17.40f
+        val whiteSw = 15.80f
+        val shadowNearSw = 15.40f
+        val shadowFarSw = 14.00f
 
         canvas.save()
         canvas.translate(centerOffX, centerOffY)
@@ -160,95 +161,58 @@ internal object WidgetTheme {
             this.color = color
         }
 
-        val rimPaint = strokePaint(emblem.outerRim, rimSw)
-        val creamPaint = strokePaint(emblem.creamStroke, creamSw)
+        val shadowFarPaint = strokePaint(emblem.shadowFar, shadowFarSw)
+        val shadowNearPaint = strokePaint(emblem.shadowNear, shadowNearSw)
+        val whitePaint = strokePaint(emblem.whiteStroke, whiteSw)
         val heroPaint = strokePaint(emblem.heroA, sw)
-        val deepFootPaint = strokePaint(emblem.deepFoot, sw)
-        val leftUPaint = strokePaint(emblem.leftU, sw)
-        val rightUPaint = strokePaint(emblem.rightU, sw)
-        val shadowPaint = strokePaint(emblem.shadow, sw)
+        val curveUPaint = strokePaint(emblem.curveU, sw)
 
         val leftLeg = Path().apply {
             moveTo(37.39f, 71.09f)
-            lineTo(52.56f, 36.91f)
-        }
-        val leftLegTop = Path().apply {
-            moveTo(40.94f, 63.12f)
             lineTo(52.56f, 36.91f)
         }
         val rightLeg = Path().apply {
             moveTo(52.56f, 36.91f)
             lineTo(67.34f, 71.09f)
         }
-        val rightShadow = Path().apply {
-            moveTo(50.40f, 37.85f)
-            lineTo(65.19f, 72.02f)
-        }
         val uFull = Path().apply {
             moveTo(32.78f, 51.89f)
             cubicTo(40.46f, 72.43f, 65.90f, 73.01f, 75.22f, 44.78f)
         }
-        val uLeft = Path().apply {
-            moveTo(32.78f, 51.89f)
-            cubicTo(38.19f, 66.36f, 52.42f, 70.92f, 63.61f, 62.49f)
-        }
-        val uRight = Path().apply {
-            moveTo(63.61f, 62.49f)
-            cubicTo(68.30f, 58.95f, 72.46f, 53.12f, 75.22f, 44.78f)
-        }
-        val uShadow = Path().apply {
-            moveTo(32.78f, 54.04f)
-            cubicTo(40.46f, 74.58f, 65.90f, 75.16f, 75.22f, 46.93f)
-        }
-        val leftClip = Path().apply {
-            shadowPaint.getFillPath(leftLeg, this)
-        }
-        val uClip = Path().apply {
-            shadowPaint.getFillPath(uFull, this)
-        }
 
-        // 1. Subtle outer hairline rim so the creamy white sticker border pops cleanly on light themes.
-        canvas.drawPath(leftLeg, rimPaint)
-        canvas.drawPath(uFull, rimPaint)
-        canvas.drawPath(rightLeg, rimPaint)
-
-        // 2. Unified creamy warm-white sticker border.
-        canvas.drawPath(leftLeg, creamPaint)
-        canvas.drawPath(uFull, creamPaint)
-        canvas.drawPath(rightLeg, creamPaint)
-
-        // 3. Left leg: deep contrast foot below U-curve, hero theme A seamlessly above U-curve.
-        canvas.drawPath(leftLeg, deepFootPaint)
-        canvas.drawPath(leftLegTop, heroPaint)
-
-        // 4. U-curve contact shadow clipped to left leg.
+        // 1. Subtle bottom-only dual shadow strictly beneath the white sticker border (zero shadow on top).
         canvas.save()
-        canvas.clipPath(leftClip)
-        canvas.drawPath(uShadow, shadowPaint)
-        canvas.restore()
-
-        // 5. Restored longer sweeping U-curve: vivid companion left side + soft pastel right side.
-        canvas.drawPath(uRight, rightUPaint)
-        canvas.drawPath(uLeft, leftUPaint)
-
-        // 6. Right-leg contact shadow strictly on the LEFT side.
-        canvas.save()
-        canvas.clipPath(leftClip)
-        canvas.drawPath(rightShadow, shadowPaint)
+        canvas.translate(0f, 2.8f)
+        canvas.drawPath(leftLeg, shadowFarPaint)
+        canvas.drawPath(uFull, shadowFarPaint)
+        canvas.drawPath(rightLeg, shadowFarPaint)
         canvas.restore()
 
         canvas.save()
-        canvas.clipPath(uClip)
-        canvas.drawPath(rightShadow, shadowPaint)
+        canvas.translate(0f, 1.6f)
+        canvas.drawPath(leftLeg, shadowNearPaint)
+        canvas.drawPath(uFull, shadowNearPaint)
+        canvas.drawPath(rightLeg, shadowNearPaint)
         canvas.restore()
 
-        // 7. Solid opaque front right leg uniting into one bold hero "A".
+        // 2. Unified pure white sticker border.
+        canvas.drawPath(leftLeg, whitePaint)
+        canvas.drawPath(uFull, whitePaint)
+        canvas.drawPath(rightLeg, whitePaint)
+
+        // 3. Flat left leg in one unified hero color.
+        canvas.drawPath(leftLeg, heroPaint)
+
+        // 4. Flat longer sweeping U-curve in one unified separate color.
+        canvas.drawPath(uFull, curveUPaint)
+
+        // 5. Flat solid opaque front right leg in the exact same hero color.
         canvas.drawPath(rightLeg, heroPaint)
 
         canvas.restore()
     }
 
-    /** Resolves the exact 4-tone Arc-style emblem palette matching the app's active theme & mode. */
+    /** Resolves the exact 2-tone Arc-style emblem palette matching the app's active theme & mode. */
     fun resolveEmblemPalette(palette: WidgetPalette, dark: Boolean): ArkEmblemPalette {
         val source = colorSource()
         val accentPref = currentAccentForIcons()
@@ -256,7 +220,7 @@ internal object WidgetTheme {
         val stylePref = Prefs.paletteStyle
         val usePreset = stylePref == 0 && (
             source == 0 ||
-                (source == 2 && (accentPref == ARK_DEFAULT_RED || accentPref in dev.vis.ark.ui.ACCENTS))
+                (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
             )
         return if (usePreset) {
             presetArkEmblemPalette(

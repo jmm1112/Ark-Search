@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg">#F9F2F1</color>
+    <color name="widget_bg">#F9F2EE</color>
     <color name="widget_pill">#FFFFFF</color>
-    <color name="widget_fg">#231918</color>
-    <color name="widget_hint">#534341</color>
-    <color name="widget_accent">#B3261E</color>
-    <color name="widget_tile">#FFDAD6</color>
-    <color name="widget_on_tile">#410002</color>
-    <color name="widget_stroke">#40857370</color>
+    <color name="widget_fg">#201A17</color>
+    <color name="widget_hint">#52443C</color>
+    <color name="widget_accent">#EF6C00</color>
+    <color name="widget_tile">#FFDBCA</color>
+    <color name="widget_on_tile">#341100</color>
+    <color name="widget_stroke">#4085736B</color>
 </resources>
