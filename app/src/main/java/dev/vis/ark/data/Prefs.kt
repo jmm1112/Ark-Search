@@ -42,7 +42,7 @@ object Prefs {
             val accent = sp.getInt("accent", 0)
             val dyn = sp.getBoolean("dynamicColor", false)
             when {
-                accent != 0 && accent != 0xFFEF6C00.toInt() -> {
+                accent != 0 && accent != 0xFFE53935.toInt() -> {
                     putInt("colorSource", 2)
                     putInt("customSeed", accent or 0xFF000000.toInt())
                 }
@@ -130,10 +130,10 @@ object Prefs {
     var menuGrid by Pref("menuGrid", "")           // ids of the menu's tools under More, "" = default, "-" = none
     var language by Pref("language", "")           // "" follows the phone; otherwise a code from Lang.NAMES
     var oled by Pref("oled", true)
-    var colorSource by Pref("colorSource", 0)      // colours: 0 Ark's orange default, 1 wallpaper (Android 12+, else Ark's), 2 customSeed
-    var customSeed by Pref("customSeed", 0xFFEF6C00.toInt()) // ARGB colour the custom theme is built from (defaults to Ark Orange)
+    var colorSource by Pref("colorSource", 0)      // colours: 0 Ark's red default, 1 wallpaper (Android 12+, else Ark's), 2 customSeed
+    var customSeed by Pref("customSeed", 0xFFE53935.toInt()) // ARGB colour the custom theme is built from (defaults to Ark Red)
     var paletteStyle by Pref("paletteStyle", 0)    // how colourful: 0 balanced, 1 vibrant, 2 expressive
-    var appIcon by Pref("appIcon", 0)              // launcher icon: 0 Theme (follows colour & mode), 1 Original (Orange), 2..8 static styles
+    var appIcon by Pref("appIcon", 0)              // launcher icon: 0 Theme (follows colour & mode), 1 Original (Red), 2..8 static styles
     var fontStyle by Pref("fontStyle", 0)          // 0 system font, then Google Sans Flex: 1 as it is, 2 chunky, 3 tall
     var fontRounded by Pref("fontRounded", true)   // Google Sans Flex with rounded ends
     var readingFont by Pref("readingFont", 0)      // replaces the font: 0 none, 1 Lexend, 2 OpenDyslexic
@@ -658,7 +658,7 @@ object Prefs {
                 val accent = o.optJSONObject("accent")?.optInt("v") ?: 0
                 val dyn = o.optJSONObject("dynamicColor")?.optBoolean("v", false) == true
                 when {
-                    accent != 0 && accent != 0xFFEF6C00.toInt() -> {
+                    accent != 0 && accent != 0xFFE53935.toInt() -> {
                         putInt("colorSource", 2)
                         putInt("customSeed", accent or 0xFF000000.toInt())
                     }

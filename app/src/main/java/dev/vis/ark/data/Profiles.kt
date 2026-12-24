@@ -62,7 +62,7 @@ object Profiles {
             )
         }
         if (list.none { it.id == 0 }) {
-            list.add(0, Profile(0, "Personal".t, 0xFFEF6C00.toInt(), uuid = DEFAULT_UUID, updatedAt = 1L))
+            list.add(0, Profile(0, "Personal".t, 0xFFE53935.toInt(), uuid = DEFAULT_UUID, updatedAt = 1L))
             migrated = true
         }
         if (list.none { it.id == Prefs.profile }) Prefs.profile = 0

@@ -5,13 +5,13 @@
     <path android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="62" android:startY="35" android:endX="72" android:endY="69"
-                android:startColor="#F9A76C" android:endColor="#E2A264" />
+                android:startColor="#F48986" android:endColor="#DC857B" />
         </aapt:attr>
     </path>
     <path android:pathData="M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="75" android:startY="40" android:endX="74" android:endY="67"
-                android:startColor="#FAB27D" android:endColor="#E6AE73" />
+                android:startColor="#F69895" android:endColor="#E19489" />
         </aapt:attr>
     </path>
     <path
@@ -21,12 +21,12 @@
         android:strokeWidth="12.38">
         <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="49.61" android:startY="36.86" android:endX="35.02" android:endY="71.06"
-                android:startColor="#994100" android:endColor="#E46C15" />
+                android:startColor="#901D1B" android:endColor="#DA3D39" />
         </aapt:attr>
     </path>
     <path
         android:pathData="M49.11,37.86 L64.37,72.06"
-        android:strokeColor="#244D1F00"
+        android:strokeColor="#244D0B0A"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:strokeWidth="12.60" />
@@ -37,7 +37,7 @@
         android:strokeWidth="12.38">
         <aapt:attr name="android:strokeColor">
             <gradient android:type="linear" android:startX="49.61" android:startY="33" android:endX="64.87" android:endY="74"
-                android:startColor="#F57A20" android:endColor="#C45300" />
+                android:startColor="#EC4A46" android:endColor="#B82522" />
         </aapt:attr>
     </path>
 </vector>

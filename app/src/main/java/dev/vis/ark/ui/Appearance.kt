@@ -170,7 +170,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     sources.map { when (it) { 0 -> "Ark"; 1 -> "Wallpaper".t; else -> "Custom".t } },
                     sources.indexOf(source).coerceAtLeast(0),
                     subtitle = when (source) {
-                        0 -> "Ark orange".t
+                        0 -> "Ark red".t
                         1 -> "Material You: colours from your wallpaper".t
                         else -> "Your own colour, below".t
                     },
@@ -181,14 +181,14 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             }
             item(key = "app_preset_colors") {
                 val picked = when (source) {
-                    0 -> ARK_DEFAULT_ORANGE
+                    0 -> ARK_DEFAULT_RED
                     2 -> Prefs.customSeed
                     else -> null
                 }
                 PresetRow(picked, 1, 4) { argb ->
                     tick()
-                    if (argb == ARK_DEFAULT_ORANGE) {
-                        Prefs.customSeed = ARK_DEFAULT_ORANGE
+                    if (argb == ARK_DEFAULT_RED) {
+                        Prefs.customSeed = ARK_DEFAULT_RED
                         Prefs.colorSource = 0
                     } else {
                         Prefs.customSeed = argb
@@ -662,7 +662,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             customOpen = false
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             Prefs.customSeed = c
-            Prefs.colorSource = if (c == ARK_DEFAULT_ORANGE) 0 else 2
+            Prefs.colorSource = if (c == ARK_DEFAULT_RED) 0 else 2
         }
     }
 }

@@ -16,7 +16,7 @@ import kotlin.math.min
 /**
  * Dynamic launcher icon & OS night-mode manager.
  *
- * Maps Ark's selected theme colour (Ark orange default, preset accents, Material You wallpaper
+ * Maps Ark's selected theme colour (Ark red default, preset accents, Material You wallpaper
  * colour, or any custom hue) and theme mode (System / Light / Dark) to a matching adaptive launcher
  * `<activity-alias>` and persists the app night mode with [UiModeManager] (Android 12+) so both the
  * app drawer icon and the cold-start system splash screen immediately reflect the user's selected
@@ -49,7 +49,7 @@ object AppIcons {
 
     const val STYLE_COUNT = 9
 
-    const val DEFAULT_ALIAS = "dev.vis.ark.LauncherOrangeSystem"
+    const val DEFAULT_ALIAS = "dev.vis.ark.LauncherRedSystem"
 
     private val modeSuffixes = listOf("System", "Light", "Dark")
 
@@ -95,7 +95,7 @@ object AppIcons {
     /**
      * Persists the colour-matched animated splash theme with Android 13+ (API 33+) so every cold
      * launch plays the native self-drawing splash in the user's selected accent colour and
-     * Light/Dark/System mode. Android 12 gracefully uses the default Orange animated splash.
+     * Light/Dark/System mode. Android 12 gracefully uses the default Red animated splash.
      */
     fun syncSplashScreenTheme(
         context: Context,
@@ -120,7 +120,7 @@ object AppIcons {
         else -> null
     }
 
-    /** Resolves the closest icon colour family for the active Ark theme settings (default: Orange). */
+    /** Resolves the closest icon colour family for the active Ark theme settings (default: Red). */
     fun resolveIconColor(accent: Int, dynamicColor: Boolean, primaryArgb: Int = 0): IconColor {
         if (accent != 0) {
             return when (accent) {
@@ -138,7 +138,7 @@ object AppIcons {
         if (dynamicColor && primaryArgb != 0) {
             return nearestColorByHue(primaryArgb)
         }
-        return IconColor.ORANGE
+        return IconColor.RED
     }
 
     /** Returns the fully qualified `<activity-alias>` class name for [color] and [themeMode] (0=System, 1=Light, 2=Dark). */
@@ -192,7 +192,7 @@ object AppIcons {
         IconColor.ORANGE -> when (themeMode) {
             1 -> R.mipmap.ic_launcher_orange_light
             2 -> R.mipmap.ic_launcher_orange_dark
-            else -> R.mipmap.ic_launcher
+            else -> R.mipmap.ic_launcher_orange
         }
         IconColor.ROSE -> when (themeMode) {
             1 -> R.mipmap.ic_launcher_rose_light
@@ -222,7 +222,7 @@ object AppIcons {
         IconColor.RED -> when (themeMode) {
             1 -> R.mipmap.ic_launcher_red_light
             2 -> R.mipmap.ic_launcher_red_dark
-            else -> R.mipmap.ic_launcher_red
+            else -> R.mipmap.ic_launcher
         }
         IconColor.PURPLE -> when (themeMode) {
             1 -> R.mipmap.ic_launcher_purple_light
@@ -423,7 +423,7 @@ object AppIcons {
         val maxC = max(r, max(g, b))
         val minC = min(r, min(g, b))
         val delta = maxC - minC
-        if (delta < 0.04f) return IconColor.ORANGE
+        if (delta < 0.04f) return IconColor.RED
         var hue = when (maxC) {
             r -> 60f * (((g - b) / delta) % 6f)
             g -> 60f * (((b - r) / delta) + 2f)

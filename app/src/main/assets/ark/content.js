@@ -442,7 +442,7 @@
     const L = (m && m.labels) || {};  // the bar's texts in Ark's language
     const focus = m && m.mode === "focus";
     // Colours come from the app's scheme (the bar is an inverse surface, like a snackbar).
-    const ACCENT = (m && m.accent) || "#ef6c00", ON_ACCENT = (m && m.onAccent) || "#ffffff";
+    const ACCENT = (m && m.accent) || "#e53935", ON_ACCENT = (m && m.onAccent) || "#ffffff";
     const BAR = (m && m.bar) || "#372e31", ON_BAR = (m && m.onBar) || "#fdedef";
     const outline = () => make("div", {
       position: "fixed", "z-index": TOP, "pointer-events": "none", display: "none", "box-sizing": "border-box",
@@ -643,7 +643,7 @@
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     clearAgentRing();
-    const color = accent || "#EF6C00";
+    const color = accent || "#E53935";
     agentRing = make("div", {
       position: "fixed",
       "z-index": TOP,

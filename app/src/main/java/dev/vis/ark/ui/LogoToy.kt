@@ -646,7 +646,7 @@ internal fun ThemedArkLogo(
     val stylePref = dev.vis.ark.data.Prefs.paletteStyle
     val useSplashPreset = stylePref == 0 && (
         source == 0 ||
-            (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
+            (source == 2 && (accentPref == ARK_DEFAULT_RED || accentPref in ACCENTS))
         )
     val palette = remember(cs, dark, source, accentPref, dynamicPref, stylePref, useSplashPreset) {
         if (useSplashPreset) {
