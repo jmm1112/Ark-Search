@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ark_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- True single-screen native Android 12+ animated splash: Ark's back card unfolds, the
+             front card lands smoothly on top, then the pill-rounded "A" draws itself with a soft
+             halo and specular sheen directly inside the system starting window. -->
+        <item name="android:windowSplashScreenBackground">@color/ark_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_orange_dark</item>
+        <item name="android:windowSplashScreenAnimationDuration">980</item>
+    </style>
+
+    <!-- Orange -->
+    <style name="Theme.Ark.Splash.Orange" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_orange_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Orange.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_orange_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Orange.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_orange_dark</item>
+    </style>
+
+    <!-- Blue -->
+    <style name="Theme.Ark.Splash.Blue" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_blue_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Blue.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_blue_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Blue.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_blue_dark</item>
+    </style>
+
+    <!-- Teal -->
+    <style name="Theme.Ark.Splash.Teal" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_teal_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Teal.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_teal_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Teal.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_teal_dark</item>
+    </style>
+
+    <!-- Green -->
+    <style name="Theme.Ark.Splash.Green" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_green_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Green.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_green_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Green.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_green_dark</item>
+    </style>
+
+    <!-- Amber -->
+    <style name="Theme.Ark.Splash.Amber" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_amber_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Amber.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_amber_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Amber.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_amber_dark</item>
+    </style>
+
+    <!-- Red -->
+    <style name="Theme.Ark.Splash.Red" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_red_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Red.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_red_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Red.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_red_dark</item>
+    </style>
+
+    <!-- Purple -->
+    <style name="Theme.Ark.Splash.Purple" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_purple_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Purple.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_purple_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Purple.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_purple_dark</item>
+    </style>
+
+    <!-- Rose -->
+    <style name="Theme.Ark.Splash.Rose" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_rose_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Rose.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_rose_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Rose.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_rose_dark</item>
+    </style>
+</resources>

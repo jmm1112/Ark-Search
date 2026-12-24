@@ -1,0 +1,127 @@
+package dev.vis.ark.browser
+
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+
+/**
+ * Keeps active & queued downloads running reliably when Ark is backgrounded.
+ * Automatically stops itself once no downloads remain Running or Queued.
+ */
+class DownloadService : Service() {
+    internal enum class SyncAction {
+        START_FOREGROUND,
+        UPDATE_NOTIFICATION,
+        STOP_SERVICE,
+        NOOP,
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startPending = false
+        Notifier.ensureChannels(this)
+        // Always satisfy startForegroundService()'s contract before deciding to stop self,
+        // otherwise quick failures or cancellations trigger ForegroundServiceDidNotStartInTimeException.
+        val n = Notifier.serviceNotification(this)
+        val foregroundActive = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    n,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, n)
+            }
+            true
+        }.getOrDefault(false)
+
+        val count = Downloads.runningOrQueuedCount()
+        if (count <= 0) {
+            serviceRunning = false
+            if (foregroundActive) stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        serviceRunning = foregroundActive
+        if (!foregroundActive) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        startPending = false
+        serviceRunning = false
+        super.onDestroy()
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+    }
+
+    companion object {
+        const val NOTIFICATION_ID = 20_999
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+        @Volatile
+        private var startPending = false
+
+        @Volatile
+        var serviceRunning = false
+            private set
+
+        internal fun decideSyncAction(
+            activeCount: Int,
+            serviceRunning: Boolean,
+            startPending: Boolean,
+        ): SyncAction = when {
+            activeCount > 0 && serviceRunning -> SyncAction.UPDATE_NOTIFICATION
+            activeCount > 0 && !startPending -> SyncAction.START_FOREGROUND
+            activeCount > 0 -> SyncAction.NOOP
+            serviceRunning || !startPending -> SyncAction.STOP_SERVICE
+            // Let the pending onStartCommand() run startForeground() first, then stop cleanly.
+            else -> SyncAction.NOOP
+        }
+
+        fun sync(ctx: Context) {
+            val app = ctx.applicationContext
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                mainHandler.post { sync(app) }
+                return
+            }
+            val activeCount = Downloads.runningOrQueuedCount()
+            when (decideSyncAction(activeCount, serviceRunning, startPending)) {
+                SyncAction.UPDATE_NOTIFICATION -> {
+                    runCatching {
+                        app.getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, Notifier.serviceNotification(app))
+                    }
+                }
+                SyncAction.START_FOREGROUND -> {
+                    val intent = Intent(app, DownloadService::class.java)
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent)
+                        else app.startService(intent)
+                    }.onSuccess {
+                        if (Build.VERSION.SDK_INT >= 26) startPending = true
+                    }
+                }
+                SyncAction.STOP_SERVICE -> {
+                    serviceRunning = false
+                    runCatching { app.stopService(Intent(app, DownloadService::class.java)) }
+                    runCatching {
+                        app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+                    }
+                }
+                SyncAction.NOOP -> Unit
+            }
+        }
+    }
+}

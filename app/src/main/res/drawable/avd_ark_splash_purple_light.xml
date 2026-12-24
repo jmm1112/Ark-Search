@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group
+                android:name="root_group"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.95"
+                android:scaleY="0.95">
+                <group
+                    android:name="halo_group"
+                    android:pivotX="54"
+                    android:pivotY="54"
+                    android:scaleX="0.60"
+                    android:scaleY="0.60">
+                    <path
+                        android:name="halo_path"
+                        android:fillAlpha="0"
+                        android:pathData="M54,20a34,34 0 1,0 0,68a34,34 0 1,0 0,-68z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:centerX="54"
+                                android:centerY="54"
+                                android:gradientRadius="34"
+                                android:type="radial">
+                                <item android:color="#40A73EC2" android:offset="0.0" />
+                                <item android:color="#1BA73EC2" android:offset="0.55" />
+                                <item android:color="#00A73EC2" android:offset="1.0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group
+                    android:name="wedge1_group"
+                    android:pivotX="72.41"
+                    android:pivotY="69.17"
+                    android:rotation="-18"
+                    android:scaleX="0.72"
+                    android:scaleY="0.72">
+                    <path
+                        android:name="wedge1_path"
+                        android:fillAlpha="0"
+                        android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:endColor="#B97ABA"
+                                android:endX="72"
+                                android:endY="69"
+                                android:startColor="#C881DC"
+                                android:startX="62"
+                                android:startY="35"
+                                android:type="linear" />
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group
+                    android:name="wedge2_group"
+                    android:pivotX="73.72"
+                    android:pivotY="67.37"
+                    android:rotation="-26"
+                    android:scaleX="0.68"
+                    android:scaleY="0.68">
+                    <path
+                        android:name="wedge2_path"
+                        android:fillAlpha="0"
+                        android:pathData="M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:endColor="#C489C2"
+                                android:endX="74"
+                                android:endY="67"
+                                android:startColor="#D090E1"
+                                android:startX="75"
+                                android:startY="40"
+                                android:type="linear" />
+                        </aapt:attr>
+                    </path>
+                </group>
+                <path
+                    android:name="left_leg_path"
+                    android:pathData="M35.02,71.06 L49.61,36.86"
+                    android:strokeAlpha="0"
+                    android:strokeLineCap="round"
+                    android:strokeLineJoin="round"
+                    android:strokeWidth="12.38"
+                    android:trimPathEnd="0">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:endColor="#9532AE"
+                            android:endX="35.02"
+                            android:endY="71.06"
+                            android:startColor="#5A156C"
+                            android:startX="49.61"
+                            android:startY="36.86"
+                            android:type="linear" />
+                    </aapt:attr>
+                </path>
+                <path
+                    android:name="right_shadow_path"
+                    android:pathData="M49.11,37.86 L64.37,72.06"
+                    android:strokeAlpha="0"
+                    android:strokeColor="#24330542"
+                    android:strokeLineCap="round"
+                    android:strokeLineJoin="round"
+                    android:strokeWidth="12.60"
+                    android:trimPathEnd="0" />
+                <path
+                    android:name="right_leg_path"
+                    android:pathData="M49.61,36.86 L64.87,71.06"
+                    android:strokeAlpha="0"
+                    android:strokeLineCap="round"
+                    android:strokeLineJoin="round"
+                    android:strokeWidth="12.38"
+                    android:trimPathEnd="0">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:endColor="#731B8A"
+                            android:endX="64.87"
+                            android:endY="74"
+                            android:startColor="#A73EC2"
+                            android:startX="49.61"
+                            android:startY="33"
+                            android:type="linear" />
+                    </aapt:attr>
+                </path>
+                <group>
+                    <clip-path android:pathData="M72.41,69.17 L58.31,37.05 Q62.80,33.40 66.85,36.40 Q68.30,37.60 68.90,40.60 Q70.75,53.00 72.41,69.17 Z M73.72,67.37 L69.95,40.63 L74.80,40.63 Q79.55,40.63 79.00,45.40 Q77.40,56.20 73.72,67.37 Z M40.71,73.49 L55.30,39.29 A6.19,6.19 0 0 0 43.92,34.43 L29.33,68.63 A6.19,6.19 0 0 0 40.71,73.49 Z M43.96,39.38 L59.22,73.58 A6.19,6.19 0 0 0 70.52,68.54 L55.26,34.34 A6.19,6.19 0 0 0 43.96,39.38 Z" />
+                    <group
+                        android:name="sheen_group"
+                        android:translateX="-56">
+                        <path
+                            android:fillAlpha="0.52"
+                            android:fillColor="#FFFFFF"
+                            android:pathData="M46,24 L60,24 L46,84 L32,84 Z" />
+                    </group>
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="root_group" android:animation="@animator/splash_root_lift" />
+    <target android:name="halo_group" android:animation="@animator/splash_halo_scale" />
+    <target android:name="halo_path" android:animation="@animator/splash_halo_alpha" />
+    <target android:name="left_leg_path" android:animation="@animator/splash_left_leg_draw" />
+    <target android:name="right_shadow_path" android:animation="@animator/splash_right_shadow_draw" />
+    <target android:name="right_leg_path" android:animation="@animator/splash_right_leg_draw" />
+    <target android:name="wedge1_group" android:animation="@animator/splash_wedge1_fan" />
+    <target android:name="wedge1_path" android:animation="@animator/splash_wedge1_alpha" />
+    <target android:name="wedge2_group" android:animation="@animator/splash_wedge2_fan" />
+    <target android:name="wedge2_path" android:animation="@animator/splash_wedge2_alpha" />
+    <target android:name="sheen_group" android:animation="@animator/splash_sheen_sweep" />
+</animated-vector>

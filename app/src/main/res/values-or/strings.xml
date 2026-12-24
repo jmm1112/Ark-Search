@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_search_desc">Ark ରେ ୱେବ୍ ସନ୍ଧାନ କରନ୍ତୁ</string>
+    <string name="widget_pins_desc">ଆପଣଙ୍କ ପିନ୍ ହୋଇଥିବା ସାଇଟ୍‌ଗୁଡ଼ିକ, ଗୋଟିଏ ଟ୍ୟାପ୍ ଦୂରରେ</string>
+    <string name="widget_search_name">Ark ସନ୍ଧାନ</string>
+    <string name="widget_pins_name">Ark ପିନ୍ ହୋଇଥିବା ସାଇଟ୍‌ଗୁଡ଼ିକ</string>
+    <string name="widget_pinned">ପିନ୍ ହୋଇଥିବା</string>
+    <string name="widget_pins_empty">ଏଠାରେ ଦେଖିବା ପାଇଁ Ark ମେନୁରୁ ସାଇଟ୍ ପିନ୍ କରନ୍ତୁ</string>
+    <string name="widget_search_hint">ସନ୍ଧାନ କରନ୍ତୁ କିମ୍ବା ଠିକଣା ଲେଖନ୍ତୁ</string>
+    <string name="widget_private">ନୂଆ ବ୍ୟକ୍ତିଗତ ଟ୍ୟାବ୍</string>
+    <string name="search_in_ark">Ark ରେ ସନ୍ଧାନ କରନ୍ତୁ</string>
+    <string name="web_app">ୱେବ୍ ଆପ୍</string>
+</resources>

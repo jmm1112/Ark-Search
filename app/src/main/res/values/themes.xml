@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ark" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ark_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Base declarations for the 8-colour × System/Light/Dark splash themes (Android 13+ uses
+         values-v31 / values-night-v31 overrides via SplashScreen.setSplashScreenTheme). -->
+    <style name="Theme.Ark.Splash.Orange" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Orange.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Orange.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Blue" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Blue.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Blue.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Teal" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Teal.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Teal.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Green" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Green.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Green.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Amber" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Amber.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Amber.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Red" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Red.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Red.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Purple" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Purple.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Purple.Dark" parent="Theme.Ark" />
+
+    <style name="Theme.Ark.Splash.Rose" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Rose.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Rose.Dark" parent="Theme.Ark" />
+
+    <color name="ark_bg">#FFFFFF</color>
+    <color name="ic_bg">#FFFFFF</color>
+    <color name="ic_bg_light">#FFFFFF</color>
+    <color name="ic_bg_dark">#000000</color>
+</resources>

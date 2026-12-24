@@ -1,0 +1,876 @@
+package dev.vis.ark.ui
+
+import android.os.Build
+import dev.vis.ark.MainActivity
+import dev.vis.ark.browser.Ai
+import dev.vis.ark.browser.Browser
+import dev.vis.ark.browser.Engine
+import dev.vis.ark.browser.Search
+import dev.vis.ark.data.Prefs
+import dev.vis.ark.security.AutoLockTimeout
+import dev.vis.ark.security.WindowSecurityPolicy
+import dev.vis.ark.sync.LocalSync
+import dev.vis.ark.sync.SyncPolicy
+import dev.vis.ark.t
+import java.text.Normalizer
+
+/** A searchable item in Settings that routes to a category page or Screen, optionally with scroll-highlight and inline toggle. */
+internal data class SettingsSearchEntry(
+    val title: String,
+    val subtitle: String,
+    val category: SettingsCategory,
+    val keywords: String = "",
+    val directScreen: Screen? = null,
+    val targetKey: String? = null,
+    val englishTitle: String = "",
+    val status: (() -> String?)? = null,
+    val toggle: (() -> Boolean)? = null,
+    val onToggle: ((Boolean, MainActivity) -> Unit)? = null,
+)
+
+private fun onOff(v: Boolean): String = if (v) "On".t else "Off".t
+
+private fun safePct(v: Float): String = "${Math.round(v * 100)}%"
+
+private fun syncEngineOn(key: String): Boolean = key in SyncPolicy.parseEngines(Prefs.syncEngines)
+
+private fun setSyncEngine(key: String, on: Boolean) {
+    Prefs.syncEngines = SyncPolicy.toggleEngine(Prefs.syncEngines, key, on)
+    if (on && Prefs.syncEnabled && LocalSync.pairedDevices.isNotEmpty()) {
+        LocalSync.syncNow()
+    }
+}
+
+/** Returns the complete deep searchable index across all 9 categories and sub-screens. */
+internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
+    val apply = { Engine.applySettings() }
+
+    // Appearance & Customisation
+    add(SettingsSearchEntry(
+        title = "Customisation".t, subtitle = "Appearance".t, category = SettingsCategory.APPEARANCE,
+        keywords = "theme colour color oled font corners size ui icon home",
+        directScreen = Screen.Appearance, englishTitle = "Customisation",
+    ))
+    add(SettingsSearchEntry(
+        title = "Theme".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "system light dark night mode appearance theme",
+        directScreen = Screen.Appearance, targetKey = "app_theme_mode", englishTitle = "Theme",
+        status = { when (Prefs.themeMode) { 1 -> "Light".t; 2 -> "Dark".t; else -> "System".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "OLED black".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "pure black dark mode amoled battery night",
+        directScreen = Screen.Appearance, targetKey = "app_oled", englishTitle = "OLED black",
+        toggle = { Prefs.oled },
+        onToggle = { on, _ -> Prefs.oled = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Colour source".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "color colour accent wallpaper material you dynamic custom seed hex preset",
+        directScreen = Screen.Appearance, targetKey = "app_color_source", englishTitle = "Colour source",
+        status = { when (Prefs.colorSource) { 1 -> "Wallpaper".t; 2 -> "Custom".t; else -> "Ark" } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Palette style".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "color colour vibrancy balanced vibrant expressive theme",
+        directScreen = Screen.Appearance, targetKey = "app_palette_style", englishTitle = "Palette style",
+        status = { when (Prefs.paletteStyle) { 1 -> "Vibrant".t; 2 -> "Expressive".t; else -> "Balanced".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "App icon".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "launcher icon logo original light dark pride blossom sunset aurora gold",
+        directScreen = Screen.Appearance, targetKey = "app_icon_picker", englishTitle = "App icon",
+    ))
+    add(SettingsSearchEntry(
+        title = "Font style".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "text typeface google sans flex chunky tall rounded sharp",
+        directScreen = Screen.Appearance, targetKey = "app_font_style", englishTitle = "Font style",
+        status = { when (Prefs.fontStyle) { 1 -> "Flex"; 2 -> "Chunky".t; 3 -> "Tall".t; else -> "System".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Edges".t, subtitle = "Font style".t, category = SettingsCategory.APPEARANCE,
+        keywords = "sharp rounded font google sans flex letters",
+        directScreen = Screen.Appearance, targetKey = "app_font_edges", englishTitle = "Edges",
+        status = { if (Prefs.fontRounded) "Rounded".t else "Sharp".t },
+    ))
+    add(SettingsSearchEntry(
+        title = "Reading font".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "accessibility lexend opendyslexic dyslexic font text easier reading",
+        directScreen = Screen.Appearance, targetKey = "app_reading_font", englishTitle = "Reading font",
+        status = { when (Prefs.readingFont) { 1 -> "Lexend"; 2 -> "Dyslexic".t; else -> "None".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Card style".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "filled outlined plain home layout cards",
+        directScreen = Screen.Appearance, targetKey = "app_card_style", englishTitle = "Card style",
+        status = { when (Prefs.cardStyle) { 1 -> "Outlined".t; 2 -> "Plain".t; else -> "Filled".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Corners".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "roundness radius pill square layout slider",
+        directScreen = Screen.Appearance, targetKey = "app_corners", englishTitle = "Corners",
+        status = { safePct(Prefs.roundness) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Interface size".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "ui scale dpi zoom compact large bars menus",
+        directScreen = Screen.Appearance, targetKey = "app_ui_scale", englishTitle = "Interface size",
+        status = { safePct(Prefs.uiScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Interface text size".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "ui font size text scale accessibility larger smaller",
+        directScreen = Screen.Appearance, targetKey = "app_ui_text_scale", englishTitle = "Interface text size",
+        status = { safePct(Prefs.uiTextScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Bouncy animations".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "spring motion playful calm animations effects",
+        directScreen = Screen.Appearance, targetKey = "app_bouncy", englishTitle = "Bouncy animations",
+        toggle = { Prefs.bouncy },
+        onToggle = { on, _ -> Prefs.bouncy = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Haptic feedback".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "haptics vibration buzz touch feedback effects",
+        directScreen = Screen.Appearance, targetKey = "app_haptics", englishTitle = "Haptic feedback",
+        toggle = { Prefs.haptics },
+        onToggle = { on, _ -> Prefs.haptics = on },
+    ))
+    if (Build.VERSION.SDK_INT >= 31) {
+        add(SettingsSearchEntry(
+            title = "Frosted glass".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+            keywords = "blur translucent glass experimental bar menu effects",
+            directScreen = Screen.Appearance, targetKey = "app_frosted_glass", englishTitle = "Frosted glass",
+            toggle = { Prefs.glass },
+            onToggle = { on, _ -> Prefs.glass = on },
+        ))
+        add(SettingsSearchEntry(
+            title = "Gradient glass".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+            keywords = "fade frosted glass blur bar top effects",
+            directScreen = Screen.Appearance, targetKey = "app_gradient_glass", englishTitle = "Gradient glass",
+            toggle = { Prefs.glassFade },
+            onToggle = { on, _ -> Prefs.glassFade = on },
+        ))
+        add(SettingsSearchEntry(
+            title = "Glass strength".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+            keywords = "blur intensity opacity frosted glass slider effects",
+            directScreen = Screen.Appearance, targetKey = "app_glass_strength", englishTitle = "Glass strength",
+            status = { safePct(Prefs.glassStrength) },
+        ))
+    }
+    add(SettingsSearchEntry(
+        title = "Homepage".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "home mode ark home blank custom page start page",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Homepage",
+        status = { when (Prefs.homeMode) { 1 -> "Blank".t; 2 -> "A page".t; else -> "Ark home".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Logo mode".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark fling ark spin ark drift logo toy interactive",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Logo mode",
+        status = {
+            when (Prefs.blankLogoMode) {
+                1 -> "Ark Spin".t
+                2 -> "Ark Drift".t
+                else -> "Ark Fling".t
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ark Fling size".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home fling logo scale slider size",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Ark Fling size",
+        status = { safePct(Prefs.blankFlingScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ark Spin size".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home spin logo fidget scale slider size",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Ark Spin size",
+        status = { safePct(Prefs.blankSpinScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ark Drift size".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home drift fling spin logo scale slider size",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Ark Drift size",
+        status = { safePct(Prefs.blankDriftScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Outer glow".t, subtitle = "Ark Fling".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark fling logo outer glow halo aura soft",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Outer glow",
+        toggle = { Prefs.blankFlingGlow },
+        onToggle = { on, _ -> Prefs.blankFlingGlow = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Outer glow".t, subtitle = "Ark Spin".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark spin logo outer glow halo aura soft",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Outer glow",
+        toggle = { Prefs.blankSpinGlow },
+        onToggle = { on, _ -> Prefs.blankSpinGlow = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Outer ring".t, subtitle = "Ark Spin".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark spin logo outer ring arc circle",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Outer ring",
+        toggle = { Prefs.blankSpinOuterRing },
+        onToggle = { on, _ -> Prefs.blankSpinOuterRing = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Inner ring".t, subtitle = "Ark Spin".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark spin logo inner ring arc circle",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Inner ring",
+        toggle = { Prefs.blankSpinInnerRing },
+        onToggle = { on, _ -> Prefs.blankSpinInnerRing = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Outer glow".t, subtitle = "Ark Drift".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark drift logo outer glow halo aura soft",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Outer glow",
+        toggle = { Prefs.blankDriftGlow },
+        onToggle = { on, _ -> Prefs.blankDriftGlow = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Outer ring".t, subtitle = "Ark Drift".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark drift logo outer ring arc circle",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Outer ring",
+        toggle = { Prefs.blankDriftOuterRing },
+        onToggle = { on, _ -> Prefs.blankDriftOuterRing = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Inner ring".t, subtitle = "Ark Drift".t, category = SettingsCategory.APPEARANCE,
+        keywords = "blank home ark drift logo inner ring arc circle",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Inner ring",
+        toggle = { Prefs.blankDriftInnerRing },
+        onToggle = { on, _ -> Prefs.blankDriftInnerRing = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Clock".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "12-hour 24-hour time ark home",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Clock",
+        status = { when (Prefs.clock) { 1 -> "12-hour".t; 2 -> "24-hour".t; else -> "System".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Weather".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "open-meteo forecast city temperature fahrenheit ark home",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Weather",
+        toggle = { Prefs.homeWeather },
+        onToggle = { on, _ -> Prefs.homeWeather = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Wikipedia".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "featured article news on this day ark home",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Wikipedia",
+        toggle = { Prefs.homeWiki },
+        onToggle = { on, _ -> Prefs.homeWiki = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Hacker News".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "hn tech stories feed ark home",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Hacker News",
+        toggle = { Prefs.homeHN },
+        onToggle = { on, _ -> Prefs.homeHN = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Recently visited".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "recent history sites ark home",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Recently visited",
+        toggle = { Prefs.homeRecent },
+        onToggle = { on, _ -> Prefs.homeRecent = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Pinned sites and search at the bottom".t, subtitle = "Home".t, category = SettingsCategory.APPEARANCE,
+        keywords = "home bottom thumb reach pins search bar",
+        directScreen = Screen.Appearance, targetKey = "home_section_controls", englishTitle = "Pinned sites and search at the bottom",
+        toggle = { Prefs.homeBottom },
+        onToggle = { on, _ -> Prefs.homeBottom = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Colours of every website".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "website theme tint match ark colours colors look",
+        directScreen = Screen.Appearance, targetKey = "app_web_look", englishTitle = "Colours of every website",
+        status = { when (Prefs.webLook) { 1 -> "Match Ark".t; 2 -> "Tint".t; else -> "Their own".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Darken every site".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "dark reader dark mode websites force dark night",
+        directScreen = Screen.Appearance, targetKey = "app_darken_sites", englishTitle = "Darken every site",
+        toggle = { Prefs.darkenSites },
+        onToggle = { on, _ -> Prefs.darkenSites = on; Engine.applyDarkReader() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Website text size".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "page font scale zoom text size websites slider",
+        directScreen = Screen.Appearance, targetKey = "app_web_text_size", englishTitle = "Website text size",
+        status = { safePct(Prefs.fontScale) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Customized sites".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "site look rules per site theme colors",
+        directScreen = Screen.Sites, englishTitle = "Customized sites",
+    ))
+    add(SettingsSearchEntry(
+        title = "Hide bar & toggle while scrolling".t, subtitle = "Appearance".t, category = SettingsCategory.APPEARANCE,
+        keywords = "auto hide scroll bar toolbar address",
+        targetKey = "appearance_hide_bar", englishTitle = "Hide bar & toggle while scrolling",
+        toggle = { Prefs.autoHideBar },
+        onToggle = { on, _ -> Prefs.autoHideBar = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Language".t, subtitle = "Appearance".t, category = SettingsCategory.APPEARANCE,
+        keywords = "locale translation english hindi spanish german french",
+        directScreen = Screen.Language, englishTitle = "Language",
+        status = { dev.vis.ark.Lang.NAMES[Prefs.language] ?: "System".t },
+    ))
+
+    // Menu & gestures
+    add(SettingsSearchEntry(
+        title = "Customise menu".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "menu items actions quick tiles list under more order",
+        directScreen = Screen.CustomiseMenu, englishTitle = "Customise menu",
+    ))
+    add(SettingsSearchEntry(
+        title = "Gestures".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "bottom bar swipe long press actions shortcuts",
+        directScreen = Screen.Gestures, englishTitle = "Gestures",
+    ))
+    add(SettingsSearchEntry(
+        title = "Swipe tabs sideways to close".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "switcher gesture private close swipe",
+        targetKey = "menu_tab_swipe", englishTitle = "Swipe tabs sideways to close",
+        toggle = { Prefs.tabSwipe == 0 },
+        onToggle = { on, _ -> Prefs.tabSwipe = if (on) 0 else 1 },
+    ))
+    add(SettingsSearchEntry(
+        title = "Tab switcher controls at the bottom".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "thumb reach tabs private spaces search bottom",
+        targetKey = "menu_switcher_bottom", englishTitle = "Tab switcher controls at the bottom",
+        toggle = { Prefs.switcherBottom },
+        onToggle = { on, _ -> Prefs.switcherBottom = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Recent tabs at the bottom".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "list view order newest bottom thumb switcher",
+        targetKey = "menu_recent_bottom", englishTitle = "Recent tabs at the bottom",
+        toggle = { Prefs.tabListBottom },
+        onToggle = { on, _ -> Prefs.tabListBottom = on },
+    ))
+
+    // Search
+    add(SettingsSearchEntry(
+        title = "Search engine".t, subtitle = "Search".t, category = SettingsCategory.SEARCH,
+        keywords = "google duckduckgo bing brave kagi custom engine",
+        directScreen = Screen.SearchEngine, englishTitle = "Search engine",
+        status = { Search.engine.name },
+    ))
+    add(SettingsSearchEntry(
+        title = "Search suggestions".t, subtitle = "Search".t, category = SettingsCategory.SEARCH,
+        keywords = "autocomplete typing suggestions",
+        targetKey = "search_suggestions", englishTitle = "Search suggestions",
+        toggle = { Prefs.suggestions },
+        onToggle = { on, _ -> Prefs.suggestions = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Auto-open keyboard".t, subtitle = "Search".t, category = SettingsCategory.SEARCH,
+        keywords = "launch keyboard search bar typing startup",
+        targetKey = "search_auto_keyboard", englishTitle = "Auto-open keyboard",
+        toggle = { Prefs.autoOpenKeyboard },
+        onToggle = { on, _ -> Prefs.autoOpenKeyboard = on },
+    ))
+
+    // Ad blocker
+    add(SettingsSearchEntry(
+        title = "Block ads".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
+        keywords = "ublock origin adblock trackers malware annoyances",
+        targetKey = "ad_block_section_controls", englishTitle = "Block ads",
+        status = { onOff(Prefs.adBlock && Engine.adBlocker?.metaData?.enabled != false) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Filters".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
+        keywords = "filter lists custom blocking rules ublock",
+        targetKey = "ad_block_section_controls", englishTitle = "Filters",
+    ))
+    add(SettingsSearchEntry(
+        title = "Allowed sites".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
+        keywords = "whitelist allowlist exceptions support",
+        targetKey = "ad_block_section_controls", englishTitle = "Allowed sites",
+    ))
+    add(SettingsSearchEntry(
+        title = "Block cookie banners".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
+        keywords = "easylist cookie notices popups banners",
+        targetKey = "ad_block_section_controls", englishTitle = "Block cookie banners",
+    ))
+
+    // AI
+    add(SettingsSearchEntry(
+        title = "Show AI features".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "hide summarize browse for me pinch ai llm assistant",
+        targetKey = "ai_section_controls", englishTitle = "Show AI features",
+        toggle = { !Prefs.aiHidden },
+        onToggle = { show, _ ->
+            Prefs.aiHidden = !show
+            if (!show) {
+                dev.vis.ark.browser.SummaryChat.cancelActiveAiRequests()
+                dev.vis.ark.browser.BrowseForMe.cancelAllActive()
+                dev.vis.ark.browser.AgentRunner.cancelAll()
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ark AI".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "assistant master toggle guided autopilot llm",
+        targetKey = "ai_section_controls", englishTitle = "Ark AI",
+        toggle = { Prefs.aiSummary != 0 },
+        onToggle = { on, _ ->
+            Prefs.aiSummary = if (on) 1 else 0
+            if (!on) {
+                dev.vis.ark.browser.SummaryChat.cancelActiveAiRequests()
+                dev.vis.ark.browser.BrowseForMe.cancelAllActive()
+                dev.vis.ark.browser.AgentRunner.cancelAll()
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "AI provider".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "kilo horde openai gemini anthropic model api key llm",
+        directScreen = Screen.Ai, englishTitle = "AI provider",
+        status = { Ai.provider.name },
+    ))
+    add(SettingsSearchEntry(
+        title = "Default summary mode".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "quick balanced deep summarize summary",
+        targetKey = "ai_section_controls", englishTitle = "Default summary mode",
+        status = { when (Prefs.summaryDepth) { 0 -> "Quick".t; 2 -> "Deep".t; else -> "Balanced".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Browse for me".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "research answers sources mode ai",
+        targetKey = "ai_section_controls", englishTitle = "Browse for me",
+        toggle = { Prefs.browseForMe },
+        onToggle = { on, _ -> Prefs.browseForMe = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Pinch to summarize".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "gesture two fingers summarize ai",
+        targetKey = "ai_section_controls", englishTitle = "Pinch to summarize",
+        toggle = { Prefs.pinchToSummarize },
+        onToggle = { on, _ -> Prefs.pinchToSummarize = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Browser agent".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "autopilot guided act commands private tabs speak voice tts",
+        targetKey = "ai_section_controls", englishTitle = "Browser agent",
+        toggle = { Prefs.agentEnabled },
+        onToggle = { on, _ ->
+            Prefs.agentEnabled = on
+            if (!on) dev.vis.ark.browser.AgentRunner.cancelAll()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Speak agent updates".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "voice tts audio read aloud agent",
+        targetKey = "ai_section_controls", englishTitle = "Speak agent updates",
+        toggle = { Prefs.agentVoiceFeedback },
+        onToggle = { on, _ ->
+            Prefs.agentVoiceFeedback = on
+            if (!on) dev.vis.ark.browser.Listen.stopBrief()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Hide agent icon in search bar".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "agent bolt icon search bar home hide button",
+        targetKey = "ai_section_controls", englishTitle = "Hide agent icon in search bar",
+        toggle = { Prefs.agentHideSearchIcon },
+        onToggle = { on, _ -> Prefs.agentHideSearchIcon = on },
+    ))
+
+    // Privacy & security
+    add(SettingsSearchEntry(
+        title = "Tracking protection".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "etp standard strict off cookies privacy trackers",
+        targetKey = "priv_etp", englishTitle = "Tracking protection",
+        status = { when (Prefs.etp) { 0 -> "Off".t; 2 -> "Strict".t; else -> "Standard".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "HTTPS-only mode".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "ssl tls upgrade secure https",
+        targetKey = "priv_https", englishTitle = "HTTPS-only mode",
+        toggle = { Prefs.httpsOnly },
+        onToggle = { on, _ -> Prefs.httpsOnly = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Global Privacy Control".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "gpc do not sell share privacy",
+        targetKey = "priv_gpc", englishTitle = "Global Privacy Control",
+        toggle = { Prefs.gpc },
+        onToggle = { on, _ -> Prefs.gpc = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Safe Browsing".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "phishing malware warnings security",
+        targetKey = "priv_safe_browsing", englishTitle = "Safe Browsing",
+        toggle = { Prefs.safeBrowsing },
+        onToggle = { on, _ -> Prefs.safeBrowsing = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Secure DNS (DNS over HTTPS)".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "doh cloudflare quad9 dns encrypted",
+        directScreen = Screen.SecureDns, englishTitle = "Secure DNS (DNS over HTTPS)",
+        status = { Engine.dohName() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Screenshot restriction".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "block screen recording sharing recents security",
+        targetKey = "priv_screenshots", englishTitle = "Screenshot restriction",
+        toggle = { Prefs.blockScreenshots },
+        onToggle = { on, act ->
+            Prefs.blockScreenshots = on
+            act.applyWindowSecurity()
+            WindowSecurityPolicy.reapplyAllActiveActivities(isPrivateTabActive = Browser.current?.private == true)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Forget everything when closed".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "fire erase burn fireproof clear exit duckduckgo",
+        targetKey = "priv_forget", englishTitle = "Forget everything when closed",
+        status = { onOff(Prefs.forget) },
+    ))
+    add(SettingsSearchEntry(
+        title = "App lock".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "fingerprint face biometric pin screen lock security",
+        targetKey = "app_lock_group", englishTitle = "App lock",
+        status = { onOff(Prefs.appLock) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Auto-lock timeout".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "app lock timer delay background timeout",
+        targetKey = "app_lock_group", englishTitle = "Auto-lock timeout",
+        status = { AutoLockTimeout.fromId(Prefs.appLockTimeout).label.t },
+    ))
+    add(SettingsSearchEntry(
+        title = "Lock private tabs".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "private incognito tab lock password fingerprint face biometric pin security",
+        targetKey = "app_lock_group", englishTitle = "Lock private tabs",
+        status = { onOff(Prefs.privateLock) },
+    ))
+
+    // Tabs & sites
+    add(SettingsSearchEntry(
+        title = "Put idle tabs to sleep".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "memory battery hibernate sleep tabs",
+        targetKey = "tabs_sleep", englishTitle = "Put idle tabs to sleep",
+        status = { when (Prefs.sleepAfter) { 0 -> "5 min".t; 1 -> "30 min".t; 2 -> "2 hours".t; else -> "Never".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Close tabs you haven't used for".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "auto close old tabs day week month",
+        targetKey = "tabs_close_after", englishTitle = "Close tabs you haven't used for",
+        status = { when (Prefs.closeAfter) { 1 -> "A day".t; 2 -> "A week".t; 3 -> "A month".t; else -> "Never".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Connect ahead while typing".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "preconnect prefetch speed network",
+        targetKey = "tabs_preconnect", englishTitle = "Connect ahead while typing",
+        toggle = { Prefs.preconnect },
+        onToggle = { on, _ -> Prefs.preconnect = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Keep switcher position".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "closing tab stay card scroll position",
+        targetKey = "tabs_keep_position", englishTitle = "Keep switcher position",
+        toggle = { Prefs.keepSwitcherPosition },
+        onToggle = { on, _ -> Prefs.keepSwitcherPosition = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "JavaScript".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "scripts js sites disable",
+        targetKey = "sites_js", englishTitle = "JavaScript",
+        toggle = { Prefs.javascript },
+        onToggle = { on, _ -> Prefs.javascript = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Always allow zoom".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "force pinch zoom accessibility",
+        targetKey = "sites_zoom", englishTitle = "Always allow zoom",
+        toggle = { Prefs.forceZoom },
+        onToggle = { on, _ -> Prefs.forceZoom = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Autoplay".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "video audio sound mute block",
+        targetKey = "sites_autoplay", englishTitle = "Autoplay",
+        status = { when (Prefs.autoplay) { 0 -> "Allow".t; 2 -> "Block".t; else -> "No sound".t } },
+    ))
+    add(SettingsSearchEntry(
+        title = "Desktop site by default".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "user agent desktop mode pc",
+        targetKey = "sites_desktop", englishTitle = "Desktop site by default",
+        toggle = { Prefs.desktopDefault },
+        onToggle = { on, _ -> Prefs.desktopDefault = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Restore tabs on launch".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "reopen session startup launch tabs",
+        targetKey = "sites_restore", englishTitle = "Restore tabs on launch",
+        status = { onOff(Prefs.restoreTabs && !Prefs.forget) },
+    ))
+
+    // Data & sync
+    add(SettingsSearchEntry(
+        title = "Profiles".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "work home switch lock avatar",
+        directScreen = Screen.Profiles, englishTitle = "Profiles",
+    ))
+    add(SettingsSearchEntry(
+        title = "Bookmarks & reading list".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "saved folders import html bookmarks",
+        directScreen = Screen.Saved, englishTitle = "Bookmarks & reading list",
+    ))
+    add(SettingsSearchEntry(
+        title = "Passwords, passkeys & autofill".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "vault logins cards addresses passkeys",
+        directScreen = Screen.Passwords, englishTitle = "Passwords, passkeys & autofill",
+    ))
+    add(SettingsSearchEntry(
+        title = "History".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "visited pages clear browsing data",
+        directScreen = Screen.History, englishTitle = "History",
+    ))
+    add(SettingsSearchEntry(
+        title = "Downloads".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "files saved downloads",
+        directScreen = Screen.Downloads, englishTitle = "Downloads",
+    ))
+    add(SettingsSearchEntry(
+        title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "extensions ublock dark reader addons",
+        directScreen = Screen.Extensions, englishTitle = "Add-ons",
+    ))
+    add(SettingsSearchEntry(
+        title = "Installed web apps".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "pwa shortcuts webapps web app",
+        targetKey = "data_webapps", englishTitle = "Installed web apps",
+    ))
+    add(SettingsSearchEntry(
+        title = "Local Sync".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "wifi transfer pair devices synced tabs sync",
+        directScreen = Screen.Sync, englishTitle = "Local Sync",
+        status = {
+            val n = LocalSync.pairedDevices.size
+            if (n == 0) onOff(Prefs.syncEnabled) else "$n"
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Auto-sync on Wi-Fi".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "wifi automatic sync devices",
+        directScreen = Screen.Sync, targetKey = "sync_hero", englishTitle = "Auto-sync on Wi-Fi",
+        toggle = { Prefs.syncEnabled },
+        onToggle = { on, _ ->
+            Prefs.syncEnabled = on
+            if (on && LocalSync.pairedDevices.isNotEmpty()) LocalSync.syncNow()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Open tabs".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "sync open tabs devices",
+        directScreen = Screen.Sync, targetKey = "sync_engines", englishTitle = "Open tabs",
+        toggle = { syncEngineOn("tabs") },
+        onToggle = { on, _ -> setSyncEngine("tabs", on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Pins, bookmarks & reading list".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "sync bookmarks pins reading list",
+        directScreen = Screen.Sync, targetKey = "sync_engines", englishTitle = "Pins, bookmarks & reading list",
+        toggle = { syncEngineOn("bookmarks") },
+        onToggle = { on, _ -> setSyncEngine("bookmarks", on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Settings & appearance".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "sync theme layout site rules customisation",
+        directScreen = Screen.Sync, targetKey = "sync_engines", englishTitle = "Settings & appearance",
+        toggle = { syncEngineOn("settings") },
+        onToggle = { on, _ -> setSyncEngine("settings", on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Add-ons & extensions".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "sync extensions web apps pwa addons",
+        directScreen = Screen.Sync, targetKey = "sync_engines", englishTitle = "Add-ons & extensions",
+        toggle = { syncEngineOn("addons") },
+        onToggle = { on, _ -> setSyncEngine("addons", on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Profiles & spaces".t, subtitle = "Local Sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "sync profiles avatars spaces",
+        directScreen = Screen.Sync, targetKey = "sync_engines", englishTitle = "Profiles & spaces",
+        toggle = { syncEngineOn("profiles") },
+        onToggle = { on, _ -> setSyncEngine("profiles", on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Encrypted backup".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "export import restore password file arkbackup backup",
+        directScreen = Screen.Backup, englishTitle = "Encrypted backup",
+    ))
+
+    // Advanced & about
+    add(SettingsSearchEntry(
+        title = "Experimental web features".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "webgpu masonry view transitions midi flags",
+        targetKey = "adv_experimental", englishTitle = "Experimental web features",
+        toggle = { Prefs.experimentalWeb },
+        onToggle = { on, _ -> Prefs.experimentalWeb = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Show Ark in user agent".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "ua firefox compatibility user agent",
+        targetKey = "adv_ua", englishTitle = "Show Ark in user agent",
+        toggle = { Prefs.uaArk },
+        onToggle = { on, _ -> Prefs.uaArk = on; Browser.applyUserAgent() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Remote debugging".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "usb desktop firefox devtools inspect",
+        targetKey = "adv_debug", englishTitle = "Remote debugging",
+        toggle = { Prefs.remoteDebugging },
+        onToggle = { on, _ -> Prefs.remoteDebugging = on; apply() },
+    ))
+    add(SettingsSearchEntry(
+        title = "about:config", subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "gecko preferences experts flags",
+        targetKey = "adv_about_config", englishTitle = "about:config",
+    ))
+    add(SettingsSearchEntry(
+        title = "Updates".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "new version check github release",
+        targetKey = "adv_updates", englishTitle = "Updates",
+    ))
+    add(SettingsSearchEntry(
+        title = "About Ark".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "version license creator geckoview",
+        targetKey = "adv_about", englishTitle = "About Ark",
+    ))
+}
+
+private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
+private val NON_ALNUM_SEP = Regex("[^\\p{L}\\p{N}]+")
+
+private val SEARCH_SYNONYMS: Map<String, Set<String>> = buildMap {
+    val groups = listOf(
+        setOf("color", "colour", "accent", "tint"),
+        setOf("dark", "night", "oled", "amoled", "black"),
+        setOf("font", "text", "typeface"),
+        setOf("adblock", "ads", "ublock", "blocker"),
+        setOf("sync", "wifi", "pair", "devices"),
+        setOf("backup", "export", "restore", "arkbackup"),
+        setOf("wallpaper", "material", "dynamic"),
+        setOf("haptic", "haptics", "vibration", "buzz"),
+        setOf("gesture", "gestures", "swipe", "swipes"),
+        setOf("icon", "logo"),
+        setOf("pwa", "webapp", "webapps"),
+        setOf("lock", "biometric", "fingerprint", "face", "pin"),
+        setOf("dns", "doh"),
+        setOf("ai", "llm", "assistant", "summarize", "summary"),
+        setOf("privacy", "private", "tracking", "etp"),
+        setOf("glass", "blur", "frosted"),
+    )
+    for (g in groups) {
+        for (term in g) put(term, g)
+    }
+}
+
+internal fun normalizeCharForMatch(ch: Char): Char? {
+    val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
+    val base = decomposed.firstOrNull { !COMBINING_MARKS.matches(it.toString()) } ?: return null
+    val lower = base.lowercaseChar()
+    return if (lower.isLetterOrDigit()) lower else ' '
+}
+
+internal fun normalizeSearchText(raw: String): String {
+    if (raw.isEmpty()) return ""
+    val nfd = Normalizer.normalize(raw, Normalizer.Form.NFD)
+    val stripped = COMBINING_MARKS.replace(nfd, "").lowercase()
+    return NON_ALNUM_SEP.replace(stripped, " ").trim()
+}
+
+internal fun damerauLevenshtein(a: String, b: String, maxDist: Int): Int {
+    if (a == b) return 0
+    if (kotlin.math.abs(a.length - b.length) > maxDist) return maxDist + 1
+    val n = a.length
+    val m = b.length
+    val dp = Array(n + 1) { IntArray(m + 1) }
+    for (i in 0..n) dp[i][0] = i
+    for (j in 0..m) dp[0][j] = j
+    for (i in 1..n) {
+        var rowMin = Int.MAX_VALUE
+        for (j in 1..m) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            var v = minOf(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + cost,
+            )
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                v = minOf(v, dp[i - 2][j - 2] + 1)
+            }
+            dp[i][j] = v
+            if (v < rowMin) rowMin = v
+        }
+        if (rowMin > maxDist) return maxDist + 1
+    }
+    return dp[n][m]
+}
+
+private fun maxAllowedTypos(len: Int): Int = when {
+    len >= 7 -> 2
+    len >= 4 -> 1
+    else -> 0
+}
+
+private fun tokenMatchesField(token: String, field: String, words: List<String>): Boolean {
+    if (field.contains(token)) return true
+    val synonyms = SEARCH_SYNONYMS[token]
+    if (synonyms != null && synonyms.any { syn -> words.any { it.startsWith(syn) || it == syn } || field.contains(syn) }) {
+        return true
+    }
+    val maxDist = maxAllowedTypos(token.length)
+    if (maxDist > 0) {
+        for (w in words) {
+            if (w.length < 4) continue
+            if (damerauLevenshtein(token, w, maxDist) <= maxDist) return true
+        }
+    }
+    return false
+}
+
+internal fun filterSettingsSearch(
+    entries: List<SettingsSearchEntry>,
+    rawQuery: String,
+): List<SettingsSearchEntry> {
+    val q = normalizeSearchText(rawQuery)
+    if (q.isEmpty()) return emptyList()
+    val tokens = q.split(' ').filter { it.isNotEmpty() }
+    return entries.mapNotNull { entry ->
+        val titleN = normalizeSearchText(entry.title)
+        val engTitleN = normalizeSearchText(entry.englishTitle)
+        val subN = normalizeSearchText(entry.subtitle)
+        val catN = normalizeSearchText(entry.category.titleKey.t)
+        val kwN = normalizeSearchText(entry.keywords)
+        val combined = "$titleN $engTitleN $subN $catN $kwN"
+        val words = combined.split(' ').filter { it.isNotEmpty() }.distinct()
+        val titleWords = "$titleN $engTitleN".split(' ').filter { it.isNotEmpty() }.distinct()
+
+        val allMatch = tokens.all { tok -> tokenMatchesField(tok, combined, words) }
+        if (!allMatch) return@mapNotNull null
+
+        val score = when {
+            titleN == q || engTitleN == q -> 0
+            titleN.startsWith(q) || engTitleN.startsWith(q) -> 1
+            titleN.contains(q) || engTitleN.contains(q) -> 2
+            tokens.all { titleN.contains(it) || engTitleN.contains(it) } -> 3
+            tokens.all { tokenMatchesField(it, "$titleN $engTitleN", titleWords) } -> 4
+            subN.contains(q) || catN.contains(q) -> 5
+            kwN.contains(q) -> 6
+            else -> 7
+        }
+        score to entry
+    }.sortedWith(compareBy({ it.first }, { it.second.title.lowercase() })).map { it.second }
+}

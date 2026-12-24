@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="together">
+    <!-- Beat 4 (450..820ms): Outer wedge fans smoothly open behind the inner wedge -->
+    <objectAnimator
+        android:duration="370"
+        android:interpolator="@interpolator/splash_fan"
+        android:propertyName="rotation"
+        android:startOffset="450"
+        android:valueFrom="-26"
+        android:valueTo="0"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="370"
+        android:interpolator="@interpolator/splash_fan"
+        android:propertyName="scaleX"
+        android:startOffset="450"
+        android:valueFrom="0.68"
+        android:valueTo="1.0"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="370"
+        android:interpolator="@interpolator/splash_fan"
+        android:propertyName="scaleY"
+        android:startOffset="450"
+        android:valueFrom="0.68"
+        android:valueTo="1.0"
+        android:valueType="floatType" />
+</set>

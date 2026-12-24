@@ -1,0 +1,161 @@
+package dev.vis.ark
+
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.vis.ark.ui.InterfaceDensity
+import dev.vis.ark.ui.UI_SCALE_MAX
+import dev.vis.ark.ui.UI_SCALE_MIN
+import dev.vis.ark.ui.computeDeckCardTransform
+import dev.vis.ark.ui.tabCardWidthDp
+import dev.vis.ark.update.Release
+import dev.vis.ark.update.Updater
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UpdatesAndUiImprovementsTest {
+
+    // ------------------------------------------------------------------ Tablet Card Sizing & 120-144 Hz Deck
+
+    @Test
+    fun tabCardWidthDpStaysProportionalOnPhonesAndCapsCleanlyOnTabletsAndLandscape() {
+        // Compact phone (360 x 720)
+        val compact = tabCardWidthDp(availableWidthDp = 360f, availableHeightDp = 720f)
+        assertTrue("Expected ~266dp on 360dp phone, got $compact", compact in 250f..280f)
+
+        // Standard phone (412 x 860)
+        val phone = tabCardWidthDp(availableWidthDp = 412f, availableHeightDp = 860f)
+        assertTrue("Expected ~305dp on 412dp phone, got $phone", phone in 290f..320f)
+
+        // Foldable / tablet portrait (600+ dp wide): capped so card doesn't span whole screen
+        val tablet600 = tabCardWidthDp(availableWidthDp = 600f, availableHeightDp = 960f)
+        val tablet900 = tabCardWidthDp(availableWidthDp = 900f, availableHeightDp = 1200f)
+        assertEquals(380f, tablet600, 0.01f)
+        assertEquals(380f, tablet900, 0.01f)
+
+        // Short landscape / split-screen (800 x 360): height-safe so card + header never clip
+        val landscape = tabCardWidthDp(availableWidthDp = 800f, availableHeightDp = 360f)
+        assertTrue("Expected <= 195dp on 360dp tall landscape, got $landscape", landscape <= 195f)
+        assertTrue(landscape >= 180f)
+    }
+
+    @Test
+    fun computeDeckCardTransformLayersCardsCleanlyWithMonotonicOverlapAndDepth() {
+        val cardW = 1000f
+        val cascadePx = 12f
+
+        val center = computeDeckCardTransform(signedDistance = 0f, cardWidthPx = cardW, cascadeStepPx = cascadePx)
+        assertEquals(1f, center.scale, 0.0001f)
+        assertEquals(1f, center.alpha, 0.0001f)
+        assertEquals(0f, center.translationX, 0.0001f)
+        assertEquals(0f, center.translationY, 0.0001f)
+        assertEquals(0f, center.zIndex, 0.0001f)
+
+        val right1 = computeDeckCardTransform(signedDistance = 1f, cardWidthPx = cardW, cascadeStepPx = cascadePx)
+        val left1 = computeDeckCardTransform(signedDistance = -1f, cardWidthPx = cardW, cascadeStepPx = cascadePx)
+        val right2 = computeDeckCardTransform(signedDistance = 2f, cardWidthPx = cardW, cascadeStepPx = cascadePx)
+
+        // Neighboring cards tuck inward toward center and step back in scale, alpha, and z-order.
+        assertTrue(right1.translationX < 0f)
+        assertTrue(left1.translationX > 0f)
+        assertEquals(-right1.translationX, left1.translationX, 0.001f)
+        assertEquals(right1.scale, left1.scale, 0.001f)
+        assertTrue(center.zIndex > right1.zIndex && right1.zIndex > right2.zIndex)
+        assertTrue(center.scale > right1.scale && right1.scale > right2.scale)
+        assertTrue(center.alpha > right1.alpha && right1.alpha > right2.alpha)
+
+        // Visual horizontal centers remain strictly ordered (slot offset + tuck).
+        val visualX0 = 0f * cardW + center.translationX
+        val visualX1 = 1f * cardW + right1.translationX
+        val visualX2 = 2f * cardW + right2.translationX
+        assertTrue(visualX0 < visualX1 && visualX1 < visualX2)
+    }
+
+    // ------------------------------------------------------------------ Updater Fallback & Repo Pinning
+
+    @Test
+    fun updaterRemainsPinnedToForkRepoAndSupportsWebRedirectFallback() {
+        assertEquals("jmm1112/ark-browser", BuildConfig.UPDATE_REPO)
+        assertEquals("https://github.com/jmm1112/ark-browser/releases/latest", Updater.LATEST_PAGE)
+
+        val apiRel = Release("2.1.0", "notes", "https://github.com/jmm1112/ark-browser/releases/download/v2.1.0/app-release.apk", 10L, "https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
+        val webRel = Release("2.1.0", "", "https://github.com/jmm1112/ark-browser/releases/download/v2.1.0/Ark.apk", 10L, "https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
+
+        // Uses API when available
+        assertEquals(apiRel, Updater.fetchLatest(api = { apiRel }, web = { webRel }))
+        // Falls back to GitHub Releases web redirect when API fails
+        assertEquals(webRel, Updater.fetchLatest(api = { error("HTTP 403") }, web = { webRel }))
+    }
+
+    @Test
+    fun parseReleaseFromRedirectValidatesForkRepoHostAndStableTag() {
+        val valid = Updater.parseReleaseFromRedirect("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0")
+        assertNotNull(valid)
+        assertEquals("2.1.0", valid!!.first)
+        assertEquals("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0", valid.second)
+
+        val validRelative = Updater.parseReleaseFromRedirect("/jmm1112/ark-browser/releases/tag/v2.1.3?foo=bar")
+        assertNotNull(validRelative)
+        assertEquals("2.1.3", validRelative!!.first)
+        assertEquals("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.3", validRelative.second)
+
+        // Rejects upstream/other repos, non-HTTPS, external hosts, and pre-release tags
+        assertNull(Updater.parseReleaseFromRedirect("https://github.com/visiuun/ark-browser/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("https://github.com/other/ark-browser/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("http://github.com/jmm1112/ark-browser/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("https://evil.example/jmm1112/ark-browser/releases/tag/v2.1.0"))
+        assertNull(Updater.parseReleaseFromRedirect("https://github.com/jmm1112/ark-browser/releases/tag/v2.1.0-rc1"))
+    }
+
+    @Test
+    fun updaterCandidatesCoverBothAbiAndUniversalApksAndRetryFailureAfter15Minutes() {
+        val candidates = Updater.apkCandidateNames(arrayOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("Ark-arm64-v8a.apk", candidates.first())
+        assertTrue("Ark.apk" in candidates)
+        assertTrue("Ark-universal.apk" in candidates)
+        assertTrue("app-release.apk" in candidates)
+
+        val now = 1_700_000_000_000L
+        val min = 60_000L
+        val hour = 60 * min
+
+        // Failed check waits 15 minutes, not 24 hours
+        assertFalse(Updater.isDue(now, lastSuccess = now - 2 * hour, lastFailure = now - 14 * min))
+        assertTrue(Updater.isDue(now, lastSuccess = now - 2 * hour, lastFailure = now - 15 * min))
+
+        // Successful check waits 24 hours
+        assertFalse(Updater.isDue(now, lastSuccess = now - 23 * hour, lastFailure = 0L))
+        assertTrue(Updater.isDue(now, lastSuccess = now - 24 * hour, lastFailure = 0L))
+    }
+
+    // ------------------------------------------------------------------ Independent Interface Text Scaling
+
+    @Test
+    fun interfaceDensityScalesLayoutAndTextIndependentlyWithoutDrifting() {
+        val system = Density(density = 3f, fontScale = 1f)
+        val compactUiFullText = InterfaceDensity(system, layout = 0.75f, text = 1.0f)
+        with(compactUiFullText) {
+            // Layout dp shrinks to 75%: 16 * 3 * 0.75 = 36 px
+            assertEquals(36f, 16.dp.toPx(), 0.01f)
+            // Interface sp stays at 100%: 16 * 3 * 1.0 = 48 px
+            assertEquals(48f, 16.sp.toPx(), 0.01f)
+        }
+
+        val systemLargeFont = Density(density = 3f, fontScale = 1.2f)
+        val expectedBaseTextPx = with(systemLargeFont) { 16.sp.toPx() }
+        val compactUiLargeText = InterfaceDensity(systemLargeFont, layout = 0.75f, text = 1.25f)
+        with(compactUiLargeText) {
+            assertEquals(36f, 16.dp.toPx(), 0.01f)
+            assertEquals(expectedBaseTextPx * 1.25f, 16.sp.toPx(), 0.01f)
+            assertEquals(16f, 16.sp.toDp().toSp().value, 0.01f)
+        }
+
+        val clamped = InterfaceDensity(system, layout = 0.1f, text = 9f)
+        assertEquals(UI_SCALE_MIN, clamped.layoutScale, 0.0001f)
+        assertEquals(UI_SCALE_MAX, clamped.textScale, 0.0001f)
+    }
+}

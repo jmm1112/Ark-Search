@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="18 18 72 72">
+  <!-- Same artwork as the app's adaptive icon (res/drawable/ic_launcher_fg.xml), cropped to the visible 72dp area. -->
+  <defs>
+    <clipPath id="r"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect x="18" y="18" width="72" height="72" fill="#1B1018"/>
+    <g transform="rotate(-14 54 54)">
+      <path fill="#FF5DA2" fill-opacity="0.6"
+        d="M38,34h30a8,8 0 0 1 8,8v24a8,8 0 0 1 -8,8h-30a8,8 0 0 1 -8,-8v-24a8,8 0 0 1 8,-8z"/>
+    </g>
+    <g transform="rotate(9 54 54)">
+      <path fill="#FFD3E6"
+        d="M42,38h28a8,8 0 0 1 8,8v22a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-22a8,8 0 0 1 8,-8z"/>
+      <path fill="#7A1F4C" d="M43,67 L54,47 L58,47 L69,67 L64.5,67 L56,51 L47.5,67 Z"/>
+    </g>
+  </g>
+</svg>
