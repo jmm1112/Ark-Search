@@ -41,7 +41,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // -ParkIdSuffix=.base installs a second copy next to the normal one (side-by-side benchmarking).
         providers.gradleProperty("arkIdSuffix").orNull?.let { applicationIdSuffix = it }
-        ndk { abiFilters += "x86_64" }
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     val debugSigning = if (file("$rootDir/debug.keystore").exists()) {
@@ -98,7 +98,7 @@ android {
 
 dependencies {
     val gecko = "162.0.20261204170453"
-    implementation("org.mozilla.geckoview:geckoview-x86_64:$gecko")
+    implementation("org.mozilla.geckoview:geckoview-arm64-v8a:$gecko")
 
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3:1.5.0-rc01")
