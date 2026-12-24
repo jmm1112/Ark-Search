@@ -23,10 +23,16 @@ import androidx.core.content.ContextCompat
 import dev.vis.ark.MainActivity
 import dev.vis.ark.R
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.ui.ACCENTS
+import dev.vis.ark.ui.ARK_DEFAULT_RED
 import dev.vis.ark.ui.AppIcons
+import dev.vis.ark.ui.ArkEmblemPalette
+import dev.vis.ark.ui.colorSource
 import dev.vis.ark.ui.currentAccentForIcons
 import dev.vis.ark.ui.currentDynamicForIcons
+import dev.vis.ark.ui.deriveArkEmblemPalette
 import dev.vis.ark.ui.isAppDark
+import dev.vis.ark.ui.presetArkEmblemPalette
 import dev.vis.ark.ui.resolveArkColorScheme
 
 internal data class WidgetPalette(
@@ -112,106 +118,120 @@ internal object WidgetTheme {
         bmp
     }.getOrNull()
 
-    /** Renders Ark Search's exact 5-layer woven "A" + U-curve logo into a transparent square bitmap. */
+    /** Renders Ark Search's Arc-style 4-tone woven emblem with creamy white sticker border into a transparent square bitmap. */
     fun renderWovenLogoMark(
-        heroColor: Int,
-        backLegColor: Int,
-        shadowColor: Int,
+        emblem: ArkEmblemPalette,
         sizePx: Int = 96,
-        scaleFraction: Float = 0.90f,
+        scaleFraction: Float = 0.94f,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        drawWovenLogo(canvas, heroColor, backLegColor, shadowColor, 0f, 0f, sizePx.toFloat(), scaleFraction)
+        drawWovenLogo(canvas, emblem, 0f, 0f, sizePx.toFloat(), scaleFraction)
         return bmp
     }
 
     private fun drawWovenLogo(
         canvas: Canvas,
-        heroColor: Int,
-        backLegColor: Int,
-        shadowColor: Int,
+        emblem: ArkEmblemPalette,
         originX: Float,
         originY: Float,
         boxSize: Float,
         scaleFraction: Float,
     ) {
-        val unit = (boxSize * scaleFraction) / 60f
-        val centerOffX = originX + (boxSize - 60f * unit) / 2f
-        val centerOffY = originY + (boxSize - 60f * unit) / 2f
-        val tx = -24.00f
-        val ty = -24.00f
-        val sw = 12.38f
+        val unit = (boxSize * scaleFraction) / 64f
+        val centerOffX = originX + (boxSize - 64f * unit) / 2f
+        val centerOffY = originY + (boxSize - 64f * unit) / 2f
+        val tx = -22.00f
+        val ty = -22.00f
+        val sw = 11.40f
+        val creamSw = 15.80f
+        val rimSw = 17.40f
 
         canvas.save()
         canvas.translate(centerOffX, centerOffY)
         canvas.scale(unit, unit)
         canvas.translate(tx, ty)
 
-        val sharedShader = android.graphics.LinearGradient(
-            34f,
-            34f,
-            74f,
-            74f,
-            heroColor,
-            backLegColor,
-            android.graphics.Shader.TileMode.CLAMP,
-        )
-        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        fun strokePaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = sw
+            strokeWidth = width
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            shader = sharedShader
-        }
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = sw
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            color = shadowColor
+            this.color = color
         }
 
+        val rimPaint = strokePaint(emblem.outerRim, rimSw)
+        val creamPaint = strokePaint(emblem.creamStroke, creamSw)
+        val heroPaint = strokePaint(emblem.heroA, sw)
+        val deepFootPaint = strokePaint(emblem.deepFoot, sw)
+        val leftUPaint = strokePaint(emblem.leftU, sw)
+        val rightUPaint = strokePaint(emblem.rightU, sw)
+        val shadowPaint = strokePaint(emblem.shadow, sw)
+
         val leftLeg = Path().apply {
-            moveTo(39.27f, 71.06f)
-            lineTo(53.86f, 36.86f)
+            moveTo(37.39f, 71.09f)
+            lineTo(52.56f, 36.91f)
+        }
+        val leftLegTop = Path().apply {
+            moveTo(40.94f, 63.12f)
+            lineTo(52.56f, 36.91f)
         }
         val rightLeg = Path().apply {
-            moveTo(53.86f, 36.86f)
-            lineTo(69.12f, 71.06f)
+            moveTo(52.56f, 36.91f)
+            lineTo(67.34f, 71.09f)
         }
         val rightShadow = Path().apply {
-            moveTo(51.53f, 37.90f)
-            lineTo(66.79f, 72.10f)
+            moveTo(50.40f, 37.85f)
+            lineTo(65.19f, 72.02f)
         }
-        val uCurve = Path().apply {
-            moveTo(34.75f, 51.80f)
-            cubicTo(42.25f, 72.50f, 65.75f, 72.50f, 73.25f, 51.80f)
+        val uFull = Path().apply {
+            moveTo(32.78f, 51.89f)
+            cubicTo(40.46f, 72.43f, 65.90f, 73.01f, 75.22f, 44.78f)
+        }
+        val uLeft = Path().apply {
+            moveTo(32.78f, 51.89f)
+            cubicTo(38.19f, 66.36f, 52.42f, 70.92f, 63.61f, 62.49f)
+        }
+        val uRight = Path().apply {
+            moveTo(63.61f, 62.49f)
+            cubicTo(68.30f, 58.95f, 72.46f, 53.12f, 75.22f, 44.78f)
         }
         val uShadow = Path().apply {
-            moveTo(34.75f, 54.20f)
-            cubicTo(42.25f, 74.90f, 65.75f, 74.90f, 73.25f, 54.20f)
+            moveTo(32.78f, 54.04f)
+            cubicTo(40.46f, 74.58f, 65.90f, 75.16f, 75.22f, 46.93f)
         }
         val leftClip = Path().apply {
             shadowPaint.getFillPath(leftLeg, this)
         }
         val uClip = Path().apply {
-            shadowPaint.getFillPath(uCurve, this)
+            shadowPaint.getFillPath(uFull, this)
         }
 
-        // 1. Left leg of A (shared gradient)
-        canvas.drawPath(leftLeg, gradientPaint)
+        // 1. Subtle outer hairline rim so the creamy white sticker border pops cleanly on light themes.
+        canvas.drawPath(leftLeg, rimPaint)
+        canvas.drawPath(uFull, rimPaint)
+        canvas.drawPath(rightLeg, rimPaint)
 
-        // 2. U-curve contact shadow clipped to left leg
+        // 2. Unified creamy warm-white sticker border.
+        canvas.drawPath(leftLeg, creamPaint)
+        canvas.drawPath(uFull, creamPaint)
+        canvas.drawPath(rightLeg, creamPaint)
+
+        // 3. Left leg: deep contrast foot below U-curve, hero theme A seamlessly above U-curve.
+        canvas.drawPath(leftLeg, deepFootPaint)
+        canvas.drawPath(leftLegTop, heroPaint)
+
+        // 4. U-curve contact shadow clipped to left leg.
         canvas.save()
         canvas.clipPath(leftClip)
         canvas.drawPath(uShadow, shadowPaint)
         canvas.restore()
 
-        // 3. Symmetric sweeping U-curve (same shared gradient)
-        canvas.drawPath(uCurve, gradientPaint)
+        // 5. Restored longer sweeping U-curve: vivid companion left side + soft pastel right side.
+        canvas.drawPath(uRight, rightUPaint)
+        canvas.drawPath(uLeft, leftUPaint)
 
-        // 4. Right-leg shadow strictly on the LEFT side (toward the left leg)
+        // 6. Right-leg contact shadow strictly on the LEFT side.
         canvas.save()
         canvas.clipPath(leftClip)
         canvas.drawPath(rightShadow, shadowPaint)
@@ -222,30 +242,30 @@ internal object WidgetTheme {
         canvas.drawPath(rightShadow, shadowPaint)
         canvas.restore()
 
-        // 5. Solid opaque front right leg (same shared gradient)
-        canvas.drawPath(rightLeg, gradientPaint)
+        // 7. Solid opaque front right leg uniting into one bold hero "A".
+        canvas.drawPath(rightLeg, heroPaint)
 
         canvas.restore()
     }
 
-    /** Resolves exact (hero, backLeg, shadow) colors matching the app's active dynamic theme. */
-    fun resolveLogoColors(palette: WidgetPalette, dark: Boolean): Triple<Int, Int, Int> {
-        val hero = palette.accent
-        val back = if (dark) {
-            blendColor(hero, 0xFF000000.toInt(), 0.28f)
+    /** Resolves the exact 4-tone Arc-style emblem palette matching the app's active theme & mode. */
+    fun resolveEmblemPalette(palette: WidgetPalette, dark: Boolean): ArkEmblemPalette {
+        val source = colorSource()
+        val accentPref = currentAccentForIcons()
+        val dynamicPref = currentDynamicForIcons()
+        val stylePref = Prefs.paletteStyle
+        val usePreset = stylePref == 0 && (
+            source == 0 ||
+                (source == 2 && (accentPref == ARK_DEFAULT_RED || accentPref in dev.vis.ark.ui.ACCENTS))
+            )
+        return if (usePreset) {
+            presetArkEmblemPalette(
+                AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref),
+                dark,
+            )
         } else {
-            blendColor(hero, 0xFF000000.toInt(), 0.24f)
+            deriveArkEmblemPalette(palette.accent, dark)
         }
-        val shadow = if (dark) 0x66000000 else 0x404D0B0A
-        return Triple(hero, back, shadow)
-    }
-
-    private fun blendColor(a: Int, b: Int, t: Float): Int {
-        val inv = 1f - t
-        val r = (((a shr 16) and 0xFF) * inv + ((b shr 16) and 0xFF) * t).toInt()
-        val g = (((a shr 8) and 0xFF) * inv + ((b shr 8) and 0xFF) * t).toInt()
-        val bl = ((a and 0xFF) * inv + (b and 0xFF) * t).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
     }
 
     fun applyBackgroundTint(views: RemoteViews, viewId: Int, color: Int) {
@@ -280,7 +300,7 @@ class LogoWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         val (palette, _) = WidgetTheme.resolve(ctx)
         val dark = isAppDark(ctx)
-        val (hero, back, shadow) = WidgetTheme.resolveLogoColors(palette, dark)
+        val emblem = WidgetTheme.resolveEmblemPalette(palette, dark)
         val density = ctx.resources.displayMetrics.density
         val launch = PendingIntent.getActivity(
             ctx,
@@ -298,11 +318,9 @@ class LogoWidget : AppWidgetProvider() {
             val targetPx = (minSide * density).toInt().coerceIn(192, 512)
             val markBmp = runCatching {
                 WidgetTheme.renderWovenLogoMark(
-                    heroColor = hero,
-                    backLegColor = back,
-                    shadowColor = shadow,
+                    emblem = emblem,
                     sizePx = targetPx,
-                    scaleFraction = 0.94f,
+                    scaleFraction = 0.96f,
                 )
             }.getOrNull()
             val padPx = ((minSide * 0.03f).coerceIn(2f, 10f) * density).toInt()
@@ -337,8 +355,8 @@ class SearchWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         val (palette, _) = WidgetTheme.resolve(ctx)
         val dark = isAppDark(ctx)
-        val (hero, back, shadow) = WidgetTheme.resolveLogoColors(palette, dark)
-        val markBmp = runCatching { WidgetTheme.renderWovenLogoMark(hero, back, shadow, 96) }.getOrNull()
+        val emblem = WidgetTheme.resolveEmblemPalette(palette, dark)
+        val markBmp = runCatching { WidgetTheme.renderWovenLogoMark(emblem, 96, 0.96f) }.getOrNull()
         val v = RemoteViews(ctx.packageName, R.layout.widget_search)
         WidgetTheme.applyBackgroundTint(v, R.id.widget_search_stroke, palette.stroke)
         WidgetTheme.applyBackgroundTint(v, R.id.widget_search_root, palette.pillBg)
