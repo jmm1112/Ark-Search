@@ -11,6 +11,11 @@ import android.location.LocationManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -262,12 +267,45 @@ internal fun findPinDropTargetIndex(
     currentIndex: Int,
 ): Int {
     if (keys.isEmpty() || currentIndex !in keys.indices) return currentIndex
-    // Prefer a direct hit inside another tile's bounding box so swaps feel crisp and deliberate.
     keys.forEachIndexed { idx, key ->
         val rect = bounds[key] ?: return@forEachIndexed
         if (rect.contains(Offset(pointerX, pointerY))) return idx
     }
     return currentIndex
+}
+
+/**
+ * Finds the best slot index in a snapshot of fixed [slots] for a dragged tile whose center is at
+ * ([centerX], [centerY]). Expands the active slot slightly and insets target slots so hovering near
+ * an edge between two pins never oscillates or buzzes rapidly.
+ */
+internal fun findPinSlotTargetIndex(
+    slots: List<Rect>,
+    centerX: Float,
+    centerY: Float,
+    currentSlot: Int,
+    hysteresisFraction: Float = 0.14f,
+): Int {
+    if (slots.isEmpty() || currentSlot !in slots.indices) return currentSlot
+    val cur = slots[currentSlot]
+    val padX = cur.width * hysteresisFraction
+    val padY = cur.height * hysteresisFraction
+    val expandedCurrent = Rect(cur.left - padX, cur.top - padY, cur.right + padX, cur.bottom + padY)
+    if (expandedCurrent.contains(Offset(centerX, centerY))) return currentSlot
+
+    slots.forEachIndexed { idx, rect ->
+        if (idx == currentSlot) return@forEachIndexed
+        val insetX = rect.width * (hysteresisFraction * 0.5f)
+        val insetY = rect.height * (hysteresisFraction * 0.5f)
+        val targetRect = Rect(
+            left = rect.left + insetX,
+            top = rect.top + insetY,
+            right = rect.right - insetX,
+            bottom = rect.bottom - insetY,
+        )
+        if (targetRect.contains(Offset(centerX, centerY))) return idx
+    }
+    return currentSlot
 }
 
 @Composable
@@ -279,13 +317,28 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
     var editingPins by remember { mutableStateOf(false) }
     var selectedPinKey by remember { mutableStateOf<String?>(null) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    var dragTotalDelta by remember { mutableStateOf(Offset.Zero) }
+    var frozenSlotKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    var frozenSlots by remember { mutableStateOf<List<Rect>>(emptyList()) }
+    var dragOrderKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    var dragStartSlot by remember { mutableIntStateOf(-1) }
+    var dragTargetSlot by remember { mutableIntStateOf(-1) }
     val pinBounds = remember { mutableStateMapOf<String, Rect>() }
+
+    fun clearDrag() {
+        draggingKey = null
+        dragTotalDelta = Offset.Zero
+        frozenSlotKeys = emptyList()
+        frozenSlots = emptyList()
+        dragOrderKeys = emptyList()
+        dragStartSlot = -1
+        dragTargetSlot = -1
+    }
 
     if (pins.isEmpty() && editingPins) {
         editingPins = false
         selectedPinKey = null
-        draggingKey = null
+        clearDrag()
     }
     val activeKeys = remember(pins) { pins.map(::pinItemKey) }
     if (editingPins && (selectedPinKey == null || selectedPinKey !in activeKeys)) {
@@ -294,7 +347,7 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
     val selectedIdx = if (editingPins) activeKeys.indexOf(selectedPinKey) else -1
     if (isInteractive && editingPins) BackHandler {
         editingPins = false
-        draggingKey = null
+        clearDrag()
     }
 
     if (!compact || editingPins) {
@@ -350,7 +403,7 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
                         }
                     }
                     Surface(
-                        onClick = { editingPins = false; draggingKey = null },
+                        onClick = { editingPins = false; clearDrag() },
                         shape = CircleShape,
                         color = cs.primaryContainer,
                         border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
@@ -371,6 +424,7 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
     }
     val total = pins.size + 1
     val badgeSize = if (compact) 46.dp else 52.dp
+    val dragActive = draggingKey != null && frozenSlots.isNotEmpty()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
@@ -380,31 +434,60 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { startOffset ->
-                        val hit = latestPins.firstOrNull { p ->
-                            pinBounds[pinItemKey(p)]?.contains(startOffset) == true
-                        } ?: return@detectDragGesturesAfterLongPress
-                        val key = pinItemKey(hit)
+                        val currentPins = latestPins
+                        val snapshotKeys = currentPins.map(::pinItemKey)
+                        val snapshotRects = snapshotKeys.map { pinBounds[it] }
+                        if (snapshotRects.any { it == null }) return@detectDragGesturesAfterLongPress
+                        val hitIdx = snapshotRects.indexOfFirst { it!!.contains(startOffset) }
+                        if (hitIdx < 0) return@detectDragGesturesAfterLongPress
+                        val key = snapshotKeys[hitIdx]
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingPins = true
                         selectedPinKey = key
+                        frozenSlotKeys = snapshotKeys
+                        frozenSlots = snapshotRects.filterNotNull()
+                        dragOrderKeys = snapshotKeys
+                        dragStartSlot = hitIdx
+                        dragTargetSlot = hitIdx
+                        dragTotalDelta = Offset.Zero
                         draggingKey = key
-                        dragPointer = startOffset
                     },
                     onDrag = { change, dragAmount ->
                         val key = draggingKey ?: return@detectDragGesturesAfterLongPress
                         change.consume()
-                        dragPointer += dragAmount
-                        val keys = latestPins.map(::pinItemKey)
-                        val from = keys.indexOf(key)
-                        if (from >= 0) {
-                            val target = findPinDropTargetIndex(keys, pinBounds, dragPointer.x, dragPointer.y, from)
-                            if (target != from && Prefs.moveVisiblePin(from, target)) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        dragTotalDelta += dragAmount
+                        val startSlot = dragStartSlot
+                        val currentSlot = dragTargetSlot
+                        if (startSlot in frozenSlots.indices && currentSlot in frozenSlots.indices) {
+                            val draggedCenter = frozenSlots[startSlot].center + dragTotalDelta
+                            val nextSlot = findPinSlotTargetIndex(
+                                slots = frozenSlots,
+                                centerX = draggedCenter.x,
+                                centerY = draggedCenter.y,
+                                currentSlot = currentSlot,
+                            )
+                            if (nextSlot != currentSlot) {
+                                val nextOrder = dragOrderKeys.toMutableList()
+                                val fromPos = nextOrder.indexOf(key)
+                                if (fromPos >= 0) {
+                                    nextOrder.removeAt(fromPos)
+                                    nextOrder.add(nextSlot.coerceIn(0, nextOrder.size), key)
+                                    dragOrderKeys = nextOrder
+                                    dragTargetSlot = nextSlot
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         }
                     },
-                    onDragEnd = { draggingKey = null },
-                    onDragCancel = { draggingKey = null },
+                    onDragEnd = {
+                        val from = dragStartSlot
+                        val to = dragTargetSlot
+                        clearDrag()
+                        if (from >= 0 && to >= 0 && from != to) {
+                            Prefs.moveVisiblePin(from, to)
+                        }
+                    },
+                    onDragCancel = { clearDrag() },
                 )
             },
     ) {
@@ -412,9 +495,40 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
             val key = pinItemKey(pin)
             val isDragging = draggingKey == key
             val isSelected = editingPins && selectedPinKey == key
-            val tileBounds = pinBounds[key]
-            val dragTx = if (isDragging && tileBounds != null) dragPointer.x - tileBounds.center.x else 0f
-            val dragTy = if (isDragging && tileBounds != null) dragPointer.y - tileBounds.center.y else 0f
+            val origSlot = frozenSlotKeys.indexOf(key)
+            val visualSlot = dragOrderKeys.indexOf(key)
+            val neighborTargetOffset = if (
+                dragActive && !isDragging &&
+                origSlot in frozenSlots.indices && visualSlot in frozenSlots.indices
+            ) {
+                frozenSlots[visualSlot].topLeft - frozenSlots[origSlot].topLeft
+            } else {
+                Offset.Zero
+            }
+            val animatedNeighborOffset by animateOffsetAsState(
+                targetValue = neighborTargetOffset,
+                animationSpec = if (dragActive && !isDragging) {
+                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                } else {
+                    snap()
+                },
+                label = "homePinSlide",
+            )
+            val dragScale by animateFloatAsState(
+                targetValue = if (isDragging) 1.07f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "homePinScale",
+            )
+            val dragElevation by animateFloatAsState(
+                targetValue = if (isDragging) 14f else 0f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "homePinElevation",
+            )
+            val appliedOffset = if (dragActive) {
+                if (isDragging) dragTotalDelta else animatedNeighborOffset
+            } else {
+                Offset.Zero
+            }
             val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: ""
             val a11yActions = buildList {
                 if (i > 0) {
@@ -444,18 +558,19 @@ private fun HomePins(onAddPin: () -> Unit, compact: Boolean = false, isInteracti
                     .weight(1f)
                     .zIndex(if (isDragging) 10f else 0f)
                     .onGloballyPositioned { coords ->
-                        pinBounds[key] = Rect(
-                            offset = coords.positionInParent(),
-                            size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
-                        )
+                        if (!dragActive) {
+                            pinBounds[key] = Rect(
+                                offset = coords.positionInParent(),
+                                size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                            )
+                        }
                     }
                     .graphicsLayer {
-                        translationX = dragTx
-                        translationY = dragTy
-                        val s = if (isDragging) 1.08f else 1f
-                        scaleX = s
-                        scaleY = s
-                        shadowElevation = if (isDragging) 14f else 0f
+                        translationX = appliedOffset.x
+                        translationY = appliedOffset.y
+                        scaleX = dragScale
+                        scaleY = dragScale
+                        shadowElevation = dragElevation
                     }
                     .clip(RoundedCornerShape(20.dp))
                     .then(

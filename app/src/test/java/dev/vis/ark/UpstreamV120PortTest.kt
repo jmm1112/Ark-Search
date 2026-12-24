@@ -5,6 +5,7 @@ import dev.vis.ark.browser.Downloads
 import dev.vis.ark.data.reorderVisibleSubset
 import dev.vis.ark.sync.LocalSyncMerge
 import dev.vis.ark.ui.findPinDropTargetIndex
+import dev.vis.ark.ui.findPinSlotTargetIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,6 +58,23 @@ class UpstreamV120PortTest {
         assertEquals(1, findPinDropTargetIndex(keys, bounds, 150f, 50f, currentIndex = 0))
         assertEquals(2, findPinDropTargetIndex(keys, bounds, 260f, 25f, currentIndex = 0))
         assertEquals(0, findPinDropTargetIndex(keys, bounds, 500f, 500f, currentIndex = 0))
+    }
+
+    @Test
+    fun findPinSlotTargetIndexUsesHysteresisToPreventOscillation() {
+        val slots = listOf(
+            Rect(0f, 0f, 100f, 100f),
+            Rect(108f, 0f, 208f, 100f),
+            Rect(216f, 0f, 316f, 100f),
+        )
+        // Barely across the border of slot 0 (right=100, hysteresis pad=14 => stays in slot 0 up to 114).
+        assertEquals(0, findPinSlotTargetIndex(slots, 112f, 50f, currentSlot = 0))
+        // Well inside slot 1 => swaps to slot 1.
+        assertEquals(1, findPinSlotTargetIndex(slots, 158f, 50f, currentSlot = 0))
+        // Hovering near slot 1's left edge after swapping => stays in slot 1 (no bounce back to 0).
+        assertEquals(1, findPinSlotTargetIndex(slots, 98f, 50f, currentSlot = 1))
+        // Far back inside slot 0 => swaps back intentionally.
+        assertEquals(0, findPinSlotTargetIndex(slots, 50f, 50f, currentSlot = 1))
     }
 
     @Test

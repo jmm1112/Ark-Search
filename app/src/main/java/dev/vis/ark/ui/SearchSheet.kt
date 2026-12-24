@@ -12,6 +12,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -84,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -166,8 +170,22 @@ fun SearchSheetContent(
     var editingPins by remember(openId) { mutableStateOf(false) }
     var selectedPinKey by remember(openId) { mutableStateOf<String?>(null) }
     var draggingPinKey by remember(openId) { mutableStateOf<String?>(null) }
-    var dragPinPointer by remember(openId) { mutableStateOf(Offset.Zero) }
+    var dragPinTotalDelta by remember(openId) { mutableStateOf(Offset.Zero) }
+    var frozenPinSlotKeys by remember(openId) { mutableStateOf<List<String>>(emptyList()) }
+    var frozenPinSlots by remember(openId) { mutableStateOf<List<Rect>>(emptyList()) }
+    var dragPinOrderKeys by remember(openId) { mutableStateOf<List<String>>(emptyList()) }
+    var dragPinStartSlot by remember(openId) { mutableIntStateOf(-1) }
+    var dragPinTargetSlot by remember(openId) { mutableIntStateOf(-1) }
     val searchPinBounds = remember(openId) { mutableStateMapOf<String, Rect>() }
+    fun clearPinDrag() {
+        draggingPinKey = null
+        dragPinTotalDelta = Offset.Zero
+        frozenPinSlotKeys = emptyList()
+        frozenPinSlots = emptyList()
+        dragPinOrderKeys = emptyList()
+        dragPinStartSlot = -1
+        dragPinTargetSlot = -1
+    }
     var agentChosenMode by remember(openId) { mutableStateOf(AgentRunner.defaultMode()) }
     LaunchedEffect(private, openId) { onPrivateChange(private) }
     val agentAvailable = onAgent != null && dev.vis.ark.security.AiSettingsPolicy.canUseAgent(
@@ -689,7 +707,7 @@ fun SearchSheetContent(
                                         }
                                     }
                                     Surface(
-                                        onClick = { editingPins = false; draggingPinKey = null },
+                                        onClick = { editingPins = false; clearPinDrag() },
                                         shape = CircleShape,
                                         color = cs.primaryContainer,
                                         border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
@@ -707,6 +725,7 @@ fun SearchSheetContent(
                                 }
                             }
                         }
+                        val pinDragActive = draggingPinKey != null && frozenPinSlots.isNotEmpty()
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(end = 8.dp),
@@ -715,31 +734,65 @@ fun SearchSheetContent(
                                 .pointerInput(Unit) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { startOffset ->
-                                            val hit = latestVisiblePins.firstOrNull { p ->
-                                                searchPinBounds["${p.space}|${p.url}"]?.contains(startOffset) == true
-                                            } ?: return@detectDragGesturesAfterLongPress
-                                            val key = "${hit.space}|${hit.url}"
+                                            val currentPins = latestVisiblePins
+                                            val measuredPairs = currentPins.mapNotNull { p ->
+                                                val k = "${p.space}|${p.url}"
+                                                searchPinBounds[k]?.let { rect -> k to rect }
+                                            }
+                                            if (measuredPairs.isEmpty()) return@detectDragGesturesAfterLongPress
+                                            val hitSlot = measuredPairs.indexOfFirst { it.second.contains(startOffset) }
+                                            if (hitSlot < 0) return@detectDragGesturesAfterLongPress
+                                            val keys = measuredPairs.map { it.first }
+                                            val key = keys[hitSlot]
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             editingPins = true
                                             selectedPinKey = key
+                                            frozenPinSlotKeys = keys
+                                            frozenPinSlots = measuredPairs.map { it.second }
+                                            dragPinOrderKeys = keys
+                                            dragPinStartSlot = hitSlot
+                                            dragPinTargetSlot = hitSlot
+                                            dragPinTotalDelta = Offset.Zero
                                             draggingPinKey = key
-                                            dragPinPointer = startOffset
                                         },
                                         onDrag = { change, dragAmount ->
                                             val key = draggingPinKey ?: return@detectDragGesturesAfterLongPress
                                             change.consume()
-                                            dragPinPointer += dragAmount
-                                            val keys = latestVisiblePins.map { "${it.space}|${it.url}" }
-                                            val from = keys.indexOf(key)
-                                            if (from >= 0) {
-                                                val target = findPinDropTargetIndex(keys, searchPinBounds, dragPinPointer.x, dragPinPointer.y, from)
-                                                if (target != from && Prefs.moveVisiblePin(from, target)) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            dragPinTotalDelta += dragAmount
+                                            val startSlot = dragPinStartSlot
+                                            val currentSlot = dragPinTargetSlot
+                                            if (startSlot in frozenPinSlots.indices && currentSlot in frozenPinSlots.indices) {
+                                                val draggedCenter = frozenPinSlots[startSlot].center + dragPinTotalDelta
+                                                val nextSlot = findPinSlotTargetIndex(
+                                                    slots = frozenPinSlots,
+                                                    centerX = draggedCenter.x,
+                                                    centerY = draggedCenter.y,
+                                                    currentSlot = currentSlot,
+                                                )
+                                                if (nextSlot != currentSlot) {
+                                                    val nextOrder = dragPinOrderKeys.toMutableList()
+                                                    val fromPos = nextOrder.indexOf(key)
+                                                    if (fromPos >= 0) {
+                                                        nextOrder.removeAt(fromPos)
+                                                        nextOrder.add(nextSlot.coerceIn(0, nextOrder.size), key)
+                                                        dragPinOrderKeys = nextOrder
+                                                        dragPinTargetSlot = nextSlot
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
                                                 }
                                             }
                                         },
-                                        onDragEnd = { draggingPinKey = null },
-                                        onDragCancel = { draggingPinKey = null },
+                                        onDragEnd = {
+                                            val key = draggingPinKey
+                                            val targetSlotKey = frozenPinSlotKeys.getOrNull(dragPinTargetSlot)
+                                            val fromIdx = if (key != null) latestVisiblePins.indexOfFirst { "${it.space}|${it.url}" == key } else -1
+                                            val toIdx = if (targetSlotKey != null) latestVisiblePins.indexOfFirst { "${it.space}|${it.url}" == targetSlotKey } else -1
+                                            clearPinDrag()
+                                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                                Prefs.moveVisiblePin(fromIdx, toIdx)
+                                            }
+                                        },
+                                        onDragCancel = { clearPinDrag() },
                                     )
                                 },
                         ) {
@@ -748,8 +801,40 @@ fun SearchSheetContent(
                                 val idx = activePinKeys.indexOf(key)
                                 val isDragging = draggingPinKey == key
                                 val isSelected = editingPins && selectedPinKey == key
-                                val cardBounds = searchPinBounds[key]
-                                val dragTx = if (isDragging && cardBounds != null) dragPinPointer.x - cardBounds.center.x else 0f
+                                val origSlot = frozenPinSlotKeys.indexOf(key)
+                                val visualSlot = dragPinOrderKeys.indexOf(key)
+                                val neighborTargetOffset = if (
+                                    pinDragActive && !isDragging &&
+                                    origSlot in frozenPinSlots.indices && visualSlot in frozenPinSlots.indices
+                                ) {
+                                    frozenPinSlots[visualSlot].topLeft - frozenPinSlots[origSlot].topLeft
+                                } else {
+                                    Offset.Zero
+                                }
+                                val animatedNeighborOffset by animateOffsetAsState(
+                                    targetValue = neighborTargetOffset,
+                                    animationSpec = if (pinDragActive && !isDragging) {
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    } else {
+                                        snap()
+                                    },
+                                    label = "searchPinSlide",
+                                )
+                                val dragScale by animateFloatAsState(
+                                    targetValue = if (isDragging) 1.05f else 1f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                                    label = "searchPinScale",
+                                )
+                                val dragElevation by animateFloatAsState(
+                                    targetValue = if (isDragging) 12f else 0f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                                    label = "searchPinElevation",
+                                )
+                                val appliedTx = if (pinDragActive) {
+                                    if (isDragging) dragPinTotalDelta.x else animatedNeighborOffset.x
+                                } else {
+                                    0f
+                                }
                                 val host = android.net.Uri.parse(pin.url).host?.removePrefix("www.") ?: pin.url
                                 val a11yActions = buildList {
                                     if (idx > 0) {
@@ -775,20 +860,20 @@ fun SearchSheetContent(
                                         else -> null
                                     },
                                     modifier = Modifier
-                                        .animateItem()
                                         .zIndex(if (isDragging) 10f else 0f)
                                         .onGloballyPositioned { coords ->
-                                            searchPinBounds[key] = Rect(
-                                                offset = coords.positionInParent(),
-                                                size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
-                                            )
+                                            if (!pinDragActive) {
+                                                searchPinBounds[key] = Rect(
+                                                    offset = coords.positionInParent(),
+                                                    size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                                                )
+                                            }
                                         }
                                         .graphicsLayer {
-                                            translationX = dragTx
-                                            val s = if (isDragging) 1.05f else 1f
-                                            scaleX = s
-                                            scaleY = s
-                                            shadowElevation = if (isDragging) 12f else 0f
+                                            translationX = appliedTx
+                                            scaleX = dragScale
+                                            scaleY = dragScale
+                                            shadowElevation = dragElevation
                                         }
                                         .size(width = 136.dp, height = 84.dp)
                                         .clickable(
