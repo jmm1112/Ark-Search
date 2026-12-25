@@ -2044,8 +2044,12 @@ object Downloads {
             if (notifyEach) Browser.host?.snack("Waiting for Wi‑Fi: %s".t(d.name))
             return
         }
+        val needsMediaHeaders = option.referer.isNotBlank() ||
+            option.origin.isNotBlank() ||
+            option.url.contains("googlevideo.com", ignoreCase = true)
         if (option.sourceKind == dev.vis.ark.media.SourceKind.DIRECT &&
             !option.needsMux &&
+            !needsMediaHeaders &&
             option.url.startsWith("http") &&
             option.kind != dev.vis.ark.media.MediaKind.IMAGE &&
             option.kind != dev.vis.ark.media.MediaKind.SUBTITLE

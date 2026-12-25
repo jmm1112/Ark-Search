@@ -807,6 +807,7 @@ fun ArkRoot(activity: MainActivity) {
                 }
             }
             MenuAction.Reopen -> { sheet = null; Browser.reopenLast() }
+            MenuAction.Duplicate -> { sheet = null; t?.let { Browser.duplicate(it) } }
             MenuAction.LockTab -> { sheet = null; if (t != null) confirmLockTab = true }
             MenuAction.ExitClear -> { sheet = null; confirmExitClear = true }
             MenuAction.Share -> {

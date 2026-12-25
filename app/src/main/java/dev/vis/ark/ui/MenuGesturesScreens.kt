@@ -84,7 +84,42 @@ object MenuLayout {
     )
     val QUICK_TOOLS = listOf("summarize", "pin", "find", "share")
 
-    val ALL = (ROWS + GRID + QUICK_TOOLS + "private").distinct()
+    val ALL = (ROWS + GRID + QUICK_TOOLS + listOf("private", "duplicate")).distinct()
+
+    data class Partition(
+        val quick: List<String>,
+        val rows: List<String>,
+        val grid: List<String>,
+        val hidden: List<String>,
+    )
+
+    /** Partitions allowed tools so every tool appears in at most one section with zero overlap. */
+    fun partition(
+        allowed: List<String>,
+        quick: List<String>,
+        rows: List<String>,
+        grid: List<String>,
+    ): Partition {
+        val allowedSet = allowed.toSet()
+        val q = quick.filter { it in allowedSet }.distinct()
+        val qSet = q.toSet()
+        val r = rows.filter { it in allowedSet && it !in qSet }.distinct()
+        val rSet = r.toSet()
+        val g = grid.filter { it in allowedSet && it !in qSet && it !in rSet && it != ZOOM }.distinct()
+        val gSet = g.toSet()
+        val h = allowed.filter { it !in qSet && it !in rSet && it !in gSet }
+        return Partition(quick = q, rows = r, grid = g, hidden = h)
+    }
+
+    /** Saves a new quick-tile list and removes any newly promoted tools from List/More so nothing duplicates. */
+    fun syncQuickChange(newQuick: List<String>, allowed: Set<String>) {
+        Prefs.quickTools = newQuick.joinToString(",")
+        val qSet = newQuick.toSet()
+        val nextRows = rows(allowed).filter { it !in qSet }
+        val nextGrid = grid(allowed).filter { it !in qSet && it !in nextRows }
+        saveRows(nextRows)
+        saveGrid(nextGrid)
+    }
 
     fun parse(raw: String, defaults: List<String>, allowed: Set<String>): List<String> {
         if (raw == "-") return emptyList()
@@ -151,6 +186,7 @@ object MenuLayout {
         "hide" -> "Customize".t
         "media" -> "Ark Downloader".t
         "reopen" -> "Reopen".t
+        "duplicate" -> "Duplicate tab".t
         "add" -> "Add to…".t
         "lock" -> "Lock tab".t
         "exit" -> "Exit & clear".t
@@ -180,6 +216,7 @@ object MenuLayout {
         "hide" -> Sym.Palette
         "media" -> Sym.DownloadForOffline
         "reopen" -> Sym.Undo
+        "duplicate" -> Sym.ContentCopy
         "add" -> Sym.Bookmark
         "lock" -> Sym.Lock
         "exit" -> Sym.Logout
@@ -209,10 +246,17 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
         }
     }
     val allowedSet = allowed.toSet()
-    val quick = quickToolIds(Prefs.quickTools, allowedSet)
-    val rows = MenuLayout.rows(allowedSet)
-    val grid = MenuLayout.grid(allowedSet).filter { it !in rows }
-    val hidden = allowed.filter { it !in rows && it !in grid }
+    val part = MenuLayout.partition(
+        allowed = allowed,
+        quick = quickToolIds(Prefs.quickTools, allowedSet),
+        rows = MenuLayout.rows(allowedSet),
+        grid = MenuLayout.grid(allowedSet),
+    )
+    val quick = part.quick
+    val rows = part.rows
+    val grid = part.grid
+    val hidden = part.hidden
+    var editingTile by remember { mutableStateOf(-1) }
 
     fun moveIn(list: List<String>, index: Int, delta: Int, save: (List<String>) -> Unit) {
         val target = index + delta
@@ -253,14 +297,16 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            quick.forEach { id ->
+                            quick.forEachIndexed { idx, id ->
                                 Surface(
+                                    onClick = { editingTile = idx },
                                     shape = RoundedCornerShape(rd(12.dp)),
                                     color = cs.primaryContainer,
                                     contentColor = cs.onPrimaryContainer,
+                                    modifier = Modifier.testTag("customise_quick_tile_$id"),
                                 ) {
                                     Row(
-                                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         MIcon(MenuLayout.icon(id), null, Modifier.size(16.dp))
@@ -272,11 +318,24 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "The four tiles at the top are changed in the menu itself: hold one. A tool that is a tile up there isn't shown again below.".t,
+                            "Tap a tile to swap it, or hold one in the menu. Each tool lives in only one section.".t,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
                     }
+                }
+                if (editingTile in quick.indices) {
+                    val tileOptions = allowed
+                        .filter { it != MenuLayout.ZOOM }
+                        .map { id -> Triple(id, MenuLayout.icon(id), MenuLayout.label(id)) }
+                    QuickTilePickerDialog(
+                        options = tileOptions,
+                        quick = quick,
+                        slot = editingTile,
+                        onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, allowedSet) },
+                        onReset = { Prefs.quickTools = "" },
+                        onDismiss = { editingTile = -1 },
+                    )
                 }
             }
 
@@ -295,7 +354,6 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
                         id = id,
                         index = idx,
                         count = rows.size,
-                        subtitle = if (id in quick) "Shown as a quick tile".t else null,
                         onDragStep = { step ->
                             val curIdx = rows.indexOf(id)
                             if (curIdx >= 0) moveIn(rows, curIdx, step, MenuLayout::saveRows)
@@ -329,7 +387,6 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
                         id = id,
                         index = idx,
                         count = grid.size,
-                        subtitle = if (id in quick) "Shown as a quick tile".t else null,
                         onDragStep = { step ->
                             val curIdx = grid.indexOf(id)
                             if (curIdx >= 0) moveIn(grid, curIdx, step, MenuLayout::saveGrid)

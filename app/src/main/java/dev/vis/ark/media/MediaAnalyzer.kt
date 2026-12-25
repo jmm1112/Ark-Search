@@ -138,6 +138,32 @@ object MediaAnalyzer {
         return -1L
     }
 
+    private val GENERIC_MEDIA_SEGMENTS = setOf(
+        "videoplayback", "playback", "index", "master", "playlist", "manifest",
+        "stream", "media", "watch", "play", "video", "audio", "chunk",
+        "segment", "seg", "init", "file", "download", "embed", "out",
+        "mediafile", "dash", "hls", "default", "source", "asset",
+    )
+
+    /**
+     * Detects chunked adaptive video/audio requests (YouTube googlevideo.com/videoplayback, byte-range
+     * segments, DASH/SABR chunks) that cannot be downloaded as standalone MP4 files via plain HTTP.
+     */
+    internal fun isAdaptiveChunkUrl(url: String): Boolean {
+        val low = url.lowercase(Locale.ROOT)
+        if ("googlevideo.com/videoplayback" in low || "/videoplayback?" in low) return true
+        val path = low.substringBefore('?').substringBefore('#')
+        if (path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".cmfv") || path.endsWith(".cmfa")) return true
+        val query = low.substringAfter('?', "")
+        if (query.isBlank()) return false
+        if ("bytestart=" in query || "byteend=" in query || Regex("(?:^|&)range=\\d+-\\d*").containsMatchIn(query)) {
+            return true
+        }
+        if ("rn=" in query && "rbuf=" in query) return true
+        if ("mime=video" in query && "clen=" in query && "itag=" in query) return true
+        return false
+    }
+
     internal fun deduplicateVideoOptions(
         videos: List<MediaOption>,
         coveredHlsUrls: Set<String> = emptySet(),
@@ -148,6 +174,14 @@ object MediaAnalyzer {
         val hasExtractorFull = videos.any { it.sourceKind == SourceKind.YTDLP && !it.isPartialBuffer }
 
         val filtered = videos.filter { opt ->
+            if (hasExtractorFull && opt.sourceKind != SourceKind.YTDLP) {
+                // When yt-dlp returned clean full qualities, hide raw sniffed/chunk/MSE noise completely.
+                if (opt.sourceKind == SourceKind.DIRECT || opt.sourceKind == SourceKind.MSE) return@filter false
+                if (opt.sourceKind == SourceKind.HLS && opt.qualityHeight == 0) return@filter false
+            }
+            if (opt.sourceKind == SourceKind.DIRECT && isAdaptiveChunkUrl(opt.url)) {
+                return@filter false
+            }
             if (opt.sourceKind == SourceKind.HLS && opt.qualityHeight == 0) {
                 val canon = canonicalStreamUrl(opt.url)
                 if (opt.url in coveredExact || canon in coveredCanon) return@filter false
@@ -157,7 +191,7 @@ object MediaAnalyzer {
             true
         }
 
-        // Collapse duplicate raw HLS streams that share identical segment count & duration (e.g. rotated tokens)
+        // Collapse duplicate raw HLS streams and rotating-token DIRECT URLs
         val seenRawHls = HashSet<String>()
         val seenOther = HashSet<String>()
         val out = mutableListOf<MediaOption>()
@@ -172,13 +206,12 @@ object MediaAnalyzer {
             } else if (opt.sourceKind == SourceKind.YTDLP) {
                 val key = "yt:${opt.qualityHeight}:${opt.videoCodec}:${opt.fps}:${opt.ytdlpFormatSpec}"
                 if (!seenOther.add(key)) continue
-            } else {
-                val key = "${opt.sourceKind}:${opt.qualityHeight}:${opt.url}"
+            } else if (opt.sourceKind == SourceKind.DIRECT) {
+                val key = "dir:${opt.qualityHeight}:${canonicalStreamUrl(opt.url)}"
                 if (!seenOther.add(key)) continue
-            }
-            // Hide unlabeled raw "HLS Stream" noise when yt-dlp already gave full named qualities
-            if (hasExtractorFull && opt.sourceKind == SourceKind.HLS && opt.qualityHeight == 0 && opt.segmentCount == 0) {
-                continue
+            } else {
+                val key = "${opt.sourceKind}:${opt.qualityHeight}:${canonicalStreamUrl(opt.url)}"
+                if (!seenOther.add(key)) continue
             }
             out += opt
         }
@@ -191,7 +224,7 @@ object MediaAnalyzer {
         outFlow: MutableStateFlow<TabMediaSnapshot>,
     ): suspend () -> Unit = {
         val pageUrl = tab.url
-        val baseTitle = tab.title.ifBlank { tab.host.ifBlank { "Media" } }
+        val baseTitle = YtdlpEngine.cleanMediaTitle(tab.title).ifBlank { tab.host.ifBlank { "Media" } }
         val isPrivate = tab.private
         val ua = runCatching { Engine.userAgent(tab.desktop) }.getOrDefault("Mozilla/5.0")
 
@@ -221,7 +254,7 @@ object MediaAnalyzer {
             val merged = mergePassiveAndDom(
                 tabId = tab.id,
                 pageUrl = pageUrl,
-                pageTitle = domJson?.optString("title").orEmpty().ifBlank { baseTitle },
+                pageTitle = YtdlpEngine.cleanMediaTitle(domJson?.optString("title").orEmpty()).ifBlank { baseTitle },
                 isPrivate = isPrivate,
                 sniffed = sniffed,
                 domJson = domJson,
@@ -585,22 +618,24 @@ object MediaAnalyzer {
                     lowPath.endsWith(".aac") || lowPath.endsWith(".ogg") || lowPath.endsWith(".opus") ||
                     lowPath.endsWith(".flac") || lowPath.endsWith(".wav") -> {
                     val ext = extFromUrlOrMime(u, mime, "m4a")
-                    audios += MediaOption(
-                        id = "net_a_${u.hashCode()}",
-                        url = u,
-                        kind = MediaKind.AUDIO,
-                        sourceKind = SourceKind.DIRECT,
-                        title = guessTitleFromUrl(u, pageTitle),
-                        qualityLabel = "${ext.uppercase(Locale.ROOT)} · Direct",
-                        ext = ext,
-                        mime = mime.ifBlank { inferMimeFromName("a.$ext") },
-                        sizeBytes = evt.sizeBytes,
-                        durationSec = domDurationSec,
-                        hasVideo = false,
-                        hasAudio = true,
-                        referer = effReferer,
-                        origin = effOrigin,
-                    )
+                    if (!isAdaptiveChunkUrl(u)) {
+                        audios += MediaOption(
+                            id = "net_a_${u.hashCode()}",
+                            url = u,
+                            kind = MediaKind.AUDIO,
+                            sourceKind = SourceKind.DIRECT,
+                            title = guessTitleFromUrl(u, pageTitle),
+                            qualityLabel = "${ext.uppercase(Locale.ROOT)} · Direct",
+                            ext = ext,
+                            mime = mime.ifBlank { inferMimeFromName("a.$ext") },
+                            sizeBytes = evt.sizeBytes,
+                            durationSec = domDurationSec,
+                            hasVideo = false,
+                            hasAudio = true,
+                            referer = effReferer,
+                            origin = effOrigin,
+                        )
+                    }
                 }
                 mime.startsWith("image/") || lowPath.endsWith(".jpg") || lowPath.endsWith(".jpeg") ||
                     lowPath.endsWith(".png") || lowPath.endsWith(".webp") || lowPath.endsWith(".gif") || lowPath.endsWith(".avif") -> {
@@ -622,8 +657,8 @@ object MediaAnalyzer {
                     )
                 }
                 else -> {
-                    // Direct video (.mp4, .webm, .mkv, .mov, disguised videoplayback) — skip tiny .ts/.m4s fragments
-                    if (!lowPath.endsWith(".ts") && !lowPath.endsWith(".m4s") && u.startsWith("http")) {
+                    // Direct video (.mp4, .webm, .mkv, .mov) — skip adaptive byte-range chunks (e.g. YouTube videoplayback)
+                    if (!isAdaptiveChunkUrl(u) && u.startsWith("http")) {
                         val ext = extFromUrlOrMime(u, mime, "mp4")
                         videos += MediaOption(
                             id = "net_v_${u.hashCode()}",
@@ -865,10 +900,13 @@ object MediaAnalyzer {
             }
             deduplicateVideoOptions(combined)
         }
+        val hasExtractorFullAudio = probe.audios.any { it.sourceKind == SourceKind.YTDLP }
         val audios = sortAudioOptions(
-            (probe.audios + cur.audios).distinctBy { "${it.sourceKind}:${it.audioConvertFormat}:${it.ytdlpFormatSpec}:${it.url}" },
+            (probe.audios + cur.audios.filter { !hasExtractorFullAudio || it.sourceKind == SourceKind.YTDLP || it.sourceKind == SourceKind.HLS })
+                .distinctBy { "${it.sourceKind}:${it.audioConvertFormat}:${it.ytdlpFormatSpec}:${canonicalStreamUrl(it.url)}" },
         )
         val subs = (probe.subtitles + cur.subtitles).distinctBy { it.url }
+        val hasFullVideo = videos.any { !it.isPartialBuffer }
         return cur.copy(
             pageTitle = probe.title.ifBlank { cur.pageTitle },
             drmStatus = drm,
@@ -878,18 +916,23 @@ object MediaAnalyzer {
             videos = videos,
             audios = audios,
             subtitles = subs,
-            error = if (videos.isEmpty() && audios.isEmpty() && cur.images.isEmpty() && subs.isEmpty() && drm == DrmStatus.NONE) {
-                probe.error
-            } else null,
+            error = if (!hasFullVideo && drm == DrmStatus.NONE) probe.error else null,
         )
     }
 
-    private fun guessTitleFromUrl(url: String, fallback: String): String {
-        val seg = runCatching { Uri.parse(url).lastPathSegment }.getOrNull().orEmpty()
+    internal fun guessTitleFromUrl(url: String, fallback: String): String {
+        val rawPath = runCatching { java.net.URI(url).path }.getOrNull()
+            ?: url.substringBefore('#').substringBefore('?')
+        val seg = rawPath.trimEnd('/').substringAfterLast('/')
             .substringBeforeLast('.')
             .replace(Regex("[_-]+"), " ")
             .trim()
-        return seg.takeIf { it.length in 3..64 && !it.all { c -> c.isDigit() } } ?: fallback
+        val low = seg.lowercase(Locale.ROOT)
+        val isGeneric = low in GENERIC_MEDIA_SEGMENTS ||
+            GENERIC_MEDIA_SEGMENTS.any { low == it || low.startsWith("$it ") }
+        val looksOpaqueToken = low.length >= 16 && !low.contains(' ') && low.all { it.isLetterOrDigit() }
+        return seg.takeIf { it.length in 3..64 && !isGeneric && !looksOpaqueToken && !it.all { c -> c.isDigit() } }
+            ?: YtdlpEngine.cleanMediaTitle(fallback).ifBlank { fallback }
     }
 
     private fun extFromUrlOrMime(url: String, mime: String, defaultExt: String): String {

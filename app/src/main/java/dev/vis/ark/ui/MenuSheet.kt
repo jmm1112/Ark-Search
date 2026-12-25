@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 
 enum class MenuAction {
     EditUrl, Summarize, Agent, Find, Translate, SiteSettings, History, Downloads, Extensions, Settings,
-    PrivateTab, HomeScreen, Pdf, Print, Reader, Customize, Media, Reopen,
+    PrivateTab, HomeScreen, Pdf, Print, Reader, Customize, Media, Reopen, Duplicate,
     AddTo, Saved, LockTab, ExitClear, Share,
 }
 
@@ -189,6 +189,7 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             put("hide", QuickTool(Sym.Palette, "Customize".t, tab != null && dev.vis.ark.browser.Restyler.own(tab)?.active == true) { onAction(MenuAction.Customize) })
             put("media", QuickTool(Sym.DownloadForOffline, "Ark Downloader".t) { onAction(MenuAction.Media) })
             put("reopen", QuickTool(Sym.Undo, "Reopen".t) { onAction(MenuAction.Reopen) })
+            put("duplicate", QuickTool(Sym.ContentCopy, "Duplicate tab".t) { onAction(MenuAction.Duplicate) })
             put("lock", QuickTool(Sym.Lock, "Lock tab".t) { onAction(MenuAction.LockTab) })
             put("exit", QuickTool(Sym.Logout, "Exit & clear".t) { onAction(MenuAction.ExitClear) })
         }
@@ -203,7 +204,16 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
                 onLongClick = { editing = r * 4 + it },
             )
         }
-        if (editing >= 0) QuickToolDialog(tools, quick, editing, onDismiss = { editing = -1 })
+        if (editing >= 0) {
+            QuickTilePickerDialog(
+                options = tools.map { (id, tool) -> Triple(id, tool.icon.removePrefix("*"), tool.label) },
+                quick = quick,
+                slot = editing,
+                onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, tools.keys + MenuLayout.ZOOM) },
+                onReset = { Prefs.quickTools = "" },
+                onDismiss = { editing = -1 },
+            )
+        }
 
         Spacer(Modifier.height(6.dp))
 
@@ -367,25 +377,32 @@ internal fun toggleQuickToolRows(quick: List<String>, allKeys: Collection<String
         quick.take(4)
     }
 
-/** Picks the tool for one quick tile; a tool already elsewhere in the row trades places with it. */
+/** Picks the tool for one quick tile; shared between the menu sheet and Customise menu so all sections stay synced. */
 @Composable
-private fun QuickToolDialog(tools: Map<String, QuickTool>, quick: List<String>, slot: Int, onDismiss: () -> Unit) {
-    val current = quick[slot]
-    fun save(ids: List<String>) { Prefs.quickTools = ids.joinToString(",") }
+internal fun QuickTilePickerDialog(
+    options: List<Triple<String, String, String>>,
+    quick: List<String>,
+    slot: Int,
+    onSave: (List<String>) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = quick.getOrNull(slot) ?: return
+    val allIds = options.map { it.first }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         properties = arkDialogProperties(),
         title = { Text("Quick tile".t) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                tools.forEach { (id, tool) ->
+                options.forEach { (id, icon, label) ->
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
-                                save(swapQuickTool(quick, slot, id))
+                                onSave(swapQuickTool(quick, slot, id))
                                 onDismiss()
                             }
                             .padding(horizontal = 8.dp)
@@ -394,9 +411,9 @@ private fun QuickToolDialog(tools: Map<String, QuickTool>, quick: List<String>, 
                     ) {
                         androidx.compose.material3.RadioButton(selected = id == current, onClick = null)
                         Spacer(Modifier.width(12.dp))
-                        MIcon(tool.icon.removePrefix("*"), null, Modifier.size(22.dp))
+                        MIcon(icon, null, Modifier.size(22.dp))
                         Spacer(Modifier.width(12.dp))
-                        Text(tool.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         if (id in quick && id != current) Text("In use".t, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -407,7 +424,7 @@ private fun QuickToolDialog(tools: Map<String, QuickTool>, quick: List<String>, 
                         .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .toggleable(quick.size == 8, role = androidx.compose.ui.semantics.Role.Switch) { two ->
-                            save(toggleQuickToolRows(quick, tools.keys, two))
+                            onSave(toggleQuickToolRows(quick, allIds, two))
                             onDismiss()
                         }
                         .padding(horizontal = 8.dp)
@@ -422,7 +439,7 @@ private fun QuickToolDialog(tools: Map<String, QuickTool>, quick: List<String>, 
         confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close".t) } },
         dismissButton = {
             androidx.compose.material3.TextButton(
-                onClick = { Prefs.quickTools = ""; onDismiss() },
+                onClick = { onReset(); onDismiss() },
                 modifier = Modifier.testTag("quick_tile_reset_button"),
             ) { Text("Reset".t) }
         },

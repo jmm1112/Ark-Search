@@ -385,4 +385,128 @@ class MediaDownloaderTest {
         assertEquals(-1L, MediaAnalyzer.parseContentRangeTotal("bytes 0-0/*"))
         assertEquals(-1L, MediaAnalyzer.parseContentRangeTotal(null))
     }
+
+    @Test
+    fun youtubeNormalizationTitleCleanupAndCombinedSizesWork() {
+        assertTrue(YtdlpEngine.isYouTubeUrl("https://m.youtube.com/watch?v=abc123"))
+        assertTrue(YtdlpEngine.isYouTubeUrl("https://youtu.be/abc123"))
+        assertFalse(YtdlpEngine.isYouTubeUrl("https://vimeo.com/123456"))
+
+        assertEquals(
+            "https://www.youtube.com/watch?v=abc123",
+            YtdlpEngine.normalizeExtractorUrl("https://m.youtube.com/watch?v=abc123"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=xyz",
+            YtdlpEngine.normalizeExtractorUrl("https://music.youtube.com/watch?v=xyz"),
+        )
+        assertEquals(
+            "https://vimeo.com/123456",
+            YtdlpEngine.normalizeExtractorUrl("https://vimeo.com/123456"),
+        )
+
+        assertEquals("Epic Documentary", YtdlpEngine.cleanMediaTitle("(3) Epic Documentary - YouTube"))
+        assertEquals("Live Session", YtdlpEngine.cleanMediaTitle("Live Session | YouTube"))
+        assertEquals("Plain Title", YtdlpEngine.cleanMediaTitle("Plain Title"))
+
+        val splitJson = JSONObject(
+            """
+            {
+              "title": "Split Stream Video",
+              "duration": 100,
+              "formats": [
+                {"format_id": "137", "height": 1080, "width": 1920, "vcodec": "avc1", "acodec": "none", "filesize": 20000000},
+                {"format_id": "140", "vcodec": "none", "acodec": "mp4a", "abr": 128.0, "filesize": 1600000},
+                {"format_id": "18", "height": 360, "width": 640, "vcodec": "avc1", "acodec": "mp4a", "filesize": 5000000}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val probe = YtdlpEngine.parseProbeJson("https://www.youtube.com/watch?v=test", splitJson)
+        assertNotNull(probe)
+        val v1080 = probe.videos.first { it.qualityHeight == 1080 }
+        assertTrue(v1080.needsMux)
+        assertEquals(21_600_000L, v1080.sizeBytes)
+        val v360 = probe.videos.first { it.qualityHeight == 360 }
+        assertFalse(v360.needsMux)
+        assertEquals(5_000_000L, v360.sizeBytes)
+        assertTrue(probe.audios.all { it.sizeBytes > 0L })
+    }
+
+    @Test
+    fun adaptiveChunkFilteringGenericTitleFallbackAndExtractorDedupWorkAcrossSites() {
+        // YouTube adaptive chunks
+        assertTrue(MediaAnalyzer.isAdaptiveChunkUrl("https://rr2---sn-abc.googlevideo.com/videoplayback?expire=1&itag=137&rn=4&rbuf=12000"))
+        // Generic byte-range / adaptive chunks from other sites
+        assertTrue(MediaAnalyzer.isAdaptiveChunkUrl("https://cdn.example.com/v/chunk.mp4?bytestart=0&byteend=65535"))
+        assertTrue(MediaAnalyzer.isAdaptiveChunkUrl("https://cdn.example.com/v/video.mp4?range=0-1048575"))
+        assertTrue(MediaAnalyzer.isAdaptiveChunkUrl("https://cdn.example.com/hls/seg001.m4s"))
+        assertTrue(MediaAnalyzer.isAdaptiveChunkUrl("https://cdn.example.com/hls/seg001.ts"))
+        // Real standalone direct video stays allowed
+        assertFalse(MediaAnalyzer.isAdaptiveChunkUrl("https://cdn.example.com/movies/sample_720p.mp4?token=abc"))
+
+        // Generic CDN filenames fall back to the clean page title
+        assertEquals("Actual Video Title", MediaAnalyzer.guessTitleFromUrl("https://rr1.googlevideo.com/videoplayback?id=1", "Actual Video Title"))
+        assertEquals("Actual Video Title", MediaAnalyzer.guessTitleFromUrl("https://cdn.example.com/v/index.m3u8", "Actual Video Title"))
+        assertEquals("Actual Video Title", MediaAnalyzer.guessTitleFromUrl("https://cdn.example.com/v/master.m3u8", "Actual Video Title"))
+        assertEquals("Actual Video Title", MediaAnalyzer.guessTitleFromUrl("https://cdn.example.com/v/a1b2c3d4e5f6g7h8i9j0.mp4", "Actual Video Title"))
+        assertEquals("holiday trip", MediaAnalyzer.guessTitleFromUrl("https://cdn.example.com/videos/holiday_trip.mp4", "Fallback"))
+
+        // Rotating-token DIRECT duplicates collapse; adaptive chunks drop; YTDLP hides DIRECT/MSE noise
+        val directDupes = listOf(
+            MediaOption(
+                id = "c1",
+                url = "https://rr1.googlevideo.com/videoplayback?rn=1&rbuf=100",
+                kind = MediaKind.VIDEO,
+                sourceKind = SourceKind.DIRECT,
+                title = "videoplayback",
+                qualityLabel = "MP4 · Original",
+            ),
+            MediaOption(
+                id = "d1",
+                url = "https://cdn.example.com/clip.mp4?tok=1",
+                kind = MediaKind.VIDEO,
+                sourceKind = SourceKind.DIRECT,
+                title = "Clip",
+                qualityLabel = "720p",
+                qualityHeight = 720,
+            ),
+            MediaOption(
+                id = "d2",
+                url = "https://cdn.example.com/clip.mp4?tok=2",
+                kind = MediaKind.VIDEO,
+                sourceKind = SourceKind.DIRECT,
+                title = "Clip",
+                qualityLabel = "720p",
+                qualityHeight = 720,
+            ),
+        )
+        val dedupDirect = MediaAnalyzer.deduplicateVideoOptions(directDupes)
+        assertEquals(1, dedupDirect.size)
+        assertEquals("d1", dedupDirect[0].id)
+
+        val withYtdlp = directDupes + listOf(
+            MediaOption(
+                id = "mse1",
+                url = "ark-mse://1",
+                kind = MediaKind.VIDEO,
+                sourceKind = SourceKind.MSE,
+                title = "Buffered",
+                qualityLabel = "Buffered · MP4",
+                isPartialBuffer = true,
+            ),
+            MediaOption(
+                id = "yt1080",
+                url = "https://www.youtube.com/watch?v=abc",
+                kind = MediaKind.VIDEO,
+                sourceKind = SourceKind.YTDLP,
+                title = "Real Title",
+                qualityLabel = "Original (1080p)",
+                qualityHeight = 1080,
+                ytdlpFormatSpec = "137+bestaudio",
+            ),
+        )
+        val dedupYtdlp = MediaAnalyzer.deduplicateVideoOptions(withYtdlp)
+        assertEquals(listOf("yt1080"), dedupYtdlp.map { it.id })
+    }
 }

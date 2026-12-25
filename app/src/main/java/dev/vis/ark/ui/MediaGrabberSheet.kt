@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,11 +97,13 @@ import dev.vis.ark.media.MediaOption
 import dev.vis.ark.media.MediaRegistry
 import dev.vis.ark.media.SourceKind
 import dev.vis.ark.media.TabMediaSnapshot
+import dev.vis.ark.media.YtdlpEngine
 import dev.vis.ark.media.formatMediaDuration
 import dev.vis.ark.media.sanitizeMediaFilename
 import dev.vis.ark.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -112,6 +115,14 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private enum class MediaTab { VIDEO, AUDIO, IMAGES, SUBTITLES }
+
+private fun sourceRank(kind: SourceKind): Int = when (kind) {
+    SourceKind.YTDLP -> 0
+    SourceKind.HLS -> 1
+    SourceKind.DASH -> 2
+    SourceKind.DIRECT -> 3
+    SourceKind.MSE -> 4
+}
 
 @Composable
 fun MediaGrabberSheet(
@@ -152,6 +163,8 @@ fun MediaGrabberSheet(
     val selectedImages = remember(tab.id, tab.url) { mutableStateListOf<String>() }
     var previewImage by remember(tab.id, tab.url) { mutableStateOf<MediaOption?>(null) }
     var queuedCount by remember(tab.id, tab.url) { mutableIntStateOf(0) }
+    var updatingExtractor by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val thumbCache = remember(tab.id, tab.url) { LruCache<String, ImageBitmap>(64) }
     val cookieCache = remember(tab.id, tab.url) { ConcurrentHashMap<String, String>() }
     val userAgent = remember(tab.desktop) { runCatching { Engine.userAgent(tab.desktop) }.getOrDefault("Mozilla/5.0") }
@@ -169,6 +182,7 @@ fun MediaGrabberSheet(
         snapshot.audios,
         snapshot.images,
         snapshot.subtitles,
+        snapshot.pageTitle,
     ) {
         if (!userPickedTab) {
             activeTab = when {
@@ -186,10 +200,19 @@ fun MediaGrabberSheet(
             MediaTab.SUBTITLES -> snapshot.subtitles
         }
         val preferred = activeList.firstOrNull { !it.isPartialBuffer } ?: activeList.firstOrNull()
+        val current = selectedOption
+        val currentMissing = current != null && activeList.isNotEmpty() && activeList.none { it.id == current.id }
         val upgradePartialToFull = !userPickedOption &&
-            selectedOption?.isPartialBuffer == true &&
+            current?.isPartialBuffer == true &&
             preferred != null && !preferred.isPartialBuffer
-        if ((selectedOption == null || upgradePartialToFull) && preferred != null) {
+        val upgradeSourceQuality = !userPickedOption &&
+            current != null && preferred != null &&
+            sourceRank(preferred.sourceKind) < sourceRank(current.sourceKind)
+        val upgradeTitleOnly = !userPickedOption && !filenameEdited &&
+            current != null && preferred != null &&
+            current.id == preferred.id &&
+            preferred.title.isNotBlank() && preferred.title != current.title
+        if (preferred != null && (current == null || currentMissing || upgradePartialToFull || upgradeSourceQuality || upgradeTitleOnly)) {
             syncSelectedOption(preferred)
         }
     }
@@ -237,8 +260,14 @@ fun MediaGrabberSheet(
                         }
                     }
                 }
+                val hostLabel = tab.host.removePrefix("www.")
+                val cleanTitle = YtdlpEngine.cleanMediaTitle(snapshot.pageTitle)
                 Text(
-                    tab.host.removePrefix("www.").ifBlank { snapshot.pageTitle },
+                    if (cleanTitle.isNotBlank() && !cleanTitle.equals(hostLabel, ignoreCase = true)) {
+                        cleanTitle
+                    } else {
+                        hostLabel.ifBlank { snapshot.pageTitle }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
@@ -396,36 +425,86 @@ fun MediaGrabberSheet(
             )
         }
 
-        // ---- Empty whole-page hint
-        if (!snapshot.analyzing && snapshot.totalCount == 0 && !snapshot.hasDrm) {
-            Spacer(Modifier.height(8.dp))
+        // ---- Empty / extractor-error card (with Update extractor + Rescan)
+        val hasExtractorError = !snapshot.analyzing && !snapshot.probingExtractor &&
+            !snapshot.hasDrm && !snapshot.error.isNullOrBlank()
+        val showEmptyCard = !snapshot.analyzing && !snapshot.probingExtractor &&
+            snapshot.totalCount == 0 && !snapshot.hasDrm
+        if (showEmptyCard || hasExtractorError) {
+            Spacer(Modifier.height(10.dp))
+            val errMsg = snapshot.error?.takeIf { it.isNotBlank() }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth().testTag("media_grabber_empty_card"),
+                color = if (errMsg != null && snapshot.totalCount > 0) cs.tertiaryContainer else cs.surfaceContainerHighest,
+                contentColor = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurface,
+                modifier = Modifier.fillMaxWidth().testTag(if (showEmptyCard) "media_grabber_empty_card" else "media_grabber_error_card"),
             ) {
                 Column(
                     Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        snapshot.error ?: "No downloadable media found on this page".t,
+                        errMsg ?: "No downloadable media found on this page".t,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Tap Rescan after starting playback if the player loads streams lazily.".t,
+                        if (errMsg != null && Prefs.mediaYtdlpEnabled) {
+                            "Update the extractor if sites like YouTube recently changed their format, then tap Rescan.".t
+                        } else {
+                            "Tap Rescan after starting playback if the player loads streams lazily.".t
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    FilledTonalButton(
-                        onClick = { rescanNonce++ },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("media_grabber_empty_rescan"),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        MIcon(Sym.Refresh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Rescan".t)
+                        FilledTonalButton(
+                            onClick = { rescanNonce++ },
+                            enabled = !updatingExtractor,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("media_grabber_empty_rescan"),
+                        ) {
+                            MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Rescan".t)
+                        }
+                        if (Prefs.mediaYtdlpEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!updatingExtractor) {
+                                        updatingExtractor = true
+                                        scope.launch {
+                                            val res = YtdlpEngine.updateExtractors(ctx)
+                                            updatingExtractor = false
+                                            val note = when (res) {
+                                                "DONE" -> "Site extractors updated".t
+                                                "ALREADY_UP_TO_DATE" -> "Site extractors are up to date".t
+                                                else -> res
+                                            }
+                                            Browser.host?.snack(note)
+                                            rescanNonce++
+                                        }
+                                    }
+                                },
+                                enabled = !updatingExtractor,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("media_grabber_update_extractor"),
+                            ) {
+                                if (updatingExtractor) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    MIcon(Sym.Download, null, Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t)
+                            }
+                        }
                     }
                 }
             }
