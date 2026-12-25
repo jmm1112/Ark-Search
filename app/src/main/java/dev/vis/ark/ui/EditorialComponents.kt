@@ -1154,9 +1154,34 @@ fun FloatingArkSearchPill(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    val pillBg = if (isAppDark()) cs.surfaceContainerHighest.copy(alpha = 0.96f) else cs.surfaceContainerHighest
-    val activeBg = if (isPrivate) cs.tertiary else cs.primary
-    val waveTint = if (isPrivate) cs.tertiaryContainer else cs.primaryContainer
+    val darkNeutralPrivate = isPrivate && isDarkNeutralPrivateTheme(dev.vis.ark.data.Prefs.privateTheme)
+    val pillScheme = if (darkNeutralPrivate) ArkIncognitoDarkScheme else cs
+    val pillBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.surfaceContainer.copy(alpha = 0.96f)
+        isPrivate -> cs.tertiaryContainer.copy(alpha = 0.96f)
+        isAppDark() -> cs.surfaceContainerHighest.copy(alpha = 0.96f)
+        else -> cs.surfaceContainerHighest
+    }
+    val activeBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.tertiary
+        isPrivate -> cs.tertiary
+        else -> cs.primary
+    }
+    val waveTint = when {
+        darkNeutralPrivate -> Color(0xFFD5D5DB)
+        isPrivate -> cs.onTertiaryContainer.copy(alpha = 0.35f)
+        else -> cs.primaryContainer
+    }
+    val pillBorder = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.outlineVariant.copy(alpha = 0.75f)
+        isPrivate -> cs.tertiary.copy(alpha = 0.45f)
+        else -> cs.outlineVariant.copy(alpha = 0.55f)
+    }
+    val inactiveCircleBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.surfaceContainerHigh
+        isPrivate -> androidx.compose.ui.graphics.lerp(cs.tertiaryContainer, cs.tertiary, 0.16f)
+        else -> cs.surfaceContainerHigh
+    }
 
     val segWidth = 46.dp
     val segHeight = 44.dp
@@ -1197,13 +1222,14 @@ fun FloatingArkSearchPill(
         label = "arkPillEngScale",
     )
 
+    MaterialTheme(colorScheme = pillScheme) {
     Surface(
         shape = CircleShape,
         color = pillBg,
         shadowElevation = 10.dp,
         tonalElevation = 6.dp,
         modifier = modifier
-            .border(1.dp, cs.outlineVariant.copy(alpha = 0.55f), CircleShape)
+            .border(1.dp, pillBorder, CircleShape)
             .testTag("floating_ark_search_pill"),
     ) {
         Box(
@@ -1308,7 +1334,7 @@ fun FloatingArkSearchPill(
                         Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(if (!aiSelected) Color.White else cs.surfaceContainerHigh),
+                            .background(if (!aiSelected) Color.White else inactiveCircleBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         SearchEngineLogo(
@@ -1322,6 +1348,7 @@ fun FloatingArkSearchPill(
                 }
             }
         }
+    }
     }
 }
 

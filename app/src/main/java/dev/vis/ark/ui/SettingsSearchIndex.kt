@@ -65,6 +65,12 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         onToggle = { on, _ -> Prefs.oled = on; apply() },
     ))
     add(SettingsSearchEntry(
+        title = "Private tab theme".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "private incognito tab theme dark charcoal tertiary material",
+        directScreen = Screen.Appearance, targetKey = "app_private_theme", englishTitle = "Private tab theme",
+        status = { if (isDarkNeutralPrivateTheme(Prefs.privateTheme)) "Dark".t else "Theme".t },
+    ))
+    add(SettingsSearchEntry(
         title = "Colour source".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
         keywords = "color colour accent wallpaper material you dynamic custom seed hex preset",
         directScreen = Screen.Appearance, targetKey = "app_color_source", englishTitle = "Colour source",
@@ -643,8 +649,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "extensions ublock dark reader addons",
+        keywords = "extensions ublock dark reader addons xpi import zip sideload",
         directScreen = Screen.Extensions, englishTitle = "Add-ons",
+    ))
+    add(SettingsSearchEntry(
+        title = "Install from file".t, subtitle = "Add-ons".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "import extension addon xpi zip local file third party custom",
+        directScreen = Screen.Extensions, englishTitle = "Install from file",
     ))
     add(SettingsSearchEntry(
         title = "Installed web apps".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,

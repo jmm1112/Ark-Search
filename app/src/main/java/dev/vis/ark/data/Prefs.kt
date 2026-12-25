@@ -151,6 +151,7 @@ object Prefs {
     var menuGrid by Pref("menuGrid", "")           // ids of the menu's tools under More, "" = default, "-" = none
     var language by Pref("language", "")           // "" follows the phone; otherwise a code from Lang.NAMES
     var oled by Pref("oled", true)
+    var privateTheme by Pref("privateTheme", 0) // 0 dark incognito (Option A default), 1 match theme (Option B)
     var colorSource by Pref("colorSource", 0)      // colours: 0 Ark's orange default, 1 wallpaper (Android 12+, else Ark's), 2 customSeed
     var customSeed by Pref("customSeed", 0xFFEF6C00.toInt()) // ARGB colour the custom theme is built from (defaults to Ark Orange)
     var paletteStyle by Pref("paletteStyle", 0)    // how colourful: 0 balanced, 1 vibrant, 2 expressive
@@ -327,7 +328,7 @@ object Prefs {
         "fireTouched", "webapps", "splashStyle",
     )
 
-    private fun isNonPortableKey(key: String): Boolean =
+    internal fun isNonPortableKey(key: String): Boolean =
         key in NON_PORTABLE_KEYS || key.startsWith("secret.") || key.startsWith("webapp.adaptive.")
 
     private val STRUCTURED_SYNC_EXCLUDED = setOf(

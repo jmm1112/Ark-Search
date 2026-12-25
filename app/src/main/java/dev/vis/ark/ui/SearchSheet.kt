@@ -306,9 +306,12 @@ fun SearchSheetContent(
         )
     }
 
-    val incognitoPill = Color(0xFF2F2F33)
-    val incognitoFg = Color(0xFFD5D5DB)
-    val incognitoMuted = Color(0xFF9C9CA6)
+    val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val incognitoPill = if (darkNeutralPrivate) Color(0xFF2F2F33) else cs.tertiary
+    val incognitoFieldText = if (darkNeutralPrivate) Color.White else cs.onTertiary
+    val incognitoFg = if (darkNeutralPrivate) Color(0xFFD5D5DB) else cs.onTertiary
+    val incognitoPillMuted = if (darkNeutralPrivate) Color(0xFF9C9CA6) else cs.onTertiary.copy(alpha = 0.72f)
+    val incognitoBodyMuted = if (darkNeutralPrivate) Color(0xFF9C9CA6) else cs.onTertiaryContainer.copy(alpha = 0.78f)
 
     val pillColor by animateColorAsState(
         targetValue = when {
@@ -321,7 +324,7 @@ fun SearchSheetContent(
     )
     val fieldTextColor by animateColorAsState(
         targetValue = when {
-            private -> Color.White
+            private -> incognitoFieldText
             agentMode -> cs.onPrimaryContainer
             else -> cs.onSurface
         },
@@ -330,7 +333,7 @@ fun SearchSheetContent(
     )
     val hintTextColor by animateColorAsState(
         targetValue = when {
-            private -> incognitoMuted
+            private -> incognitoPillMuted
             agentMode -> cs.onPrimaryContainer.copy(alpha = 0.72f)
             else -> cs.onSurfaceVariant
         },
@@ -375,7 +378,7 @@ fun SearchSheetContent(
                     },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(color = fieldTextColor),
-                    cursorBrush = SolidColor(cs.primary),
+                    cursorBrush = SolidColor(if (private) incognitoFg else cs.primary),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (agentMode) KeyboardType.Text else KeyboardType.Uri,
                         imeAction = if (agentMode) ImeAction.Send else ImeAction.Search,
@@ -415,10 +418,10 @@ fun SearchSheetContent(
                                 Modifier
                                     .size(26.dp)
                                     .clip(CircleShape)
-                                    .background(cs.onSurfaceVariant.copy(alpha = 0.24f)),
+                                    .background((if (private) incognitoFg else cs.onSurfaceVariant).copy(alpha = 0.24f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                MIcon(Sym.Close, "Clear".t, Modifier.size(16.dp), tint = cs.onSurface)
+                                MIcon(Sym.Close, "Clear".t, Modifier.size(16.dp), tint = if (private) incognitoFg else cs.onSurface)
                             }
                         }
                     }
@@ -450,7 +453,11 @@ fun SearchSheetContent(
                                         active = agentMode,
                                         contentDescription = "Browser agent".t,
                                         modifier = Modifier.size(24.dp),
-                                        tint = if (agentMode && private) cs.primary else iconTint,
+                                        tint = if (agentMode && private) {
+                                            if (darkNeutralPrivate) cs.primary else cs.onTertiary
+                                        } else {
+                                            iconTint
+                                        },
                                     )
                                 }
                             }
@@ -466,7 +473,7 @@ fun SearchSheetContent(
                                     Sym.Mic,
                                     "Voice search".t,
                                     Modifier.size(26.dp),
-                                    tint = if (private) incognitoMuted else iconTint,
+                                    tint = if (private) incognitoPillMuted else iconTint,
                                 )
                             }
                             AnimatedVisibility(
@@ -533,23 +540,29 @@ fun SearchSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val agentHeaderTint = when {
+                    private && darkNeutralPrivate -> Color(0xFFD5D5DB)
+                    private -> cs.tertiary
+                    else -> cs.primary
+                }
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    AnimatedAgentBolt(active = true, contentDescription = null, modifier = Modifier.size(16.dp), tint = cs.primary)
+                    AnimatedAgentBolt(active = true, contentDescription = null, modifier = Modifier.size(16.dp), tint = agentHeaderTint)
                     Text(
                         "Browser agent".t,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = cs.primary,
+                        color = agentHeaderTint,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (Browser.tabs.any { it.private == private && it.url.startsWith("http") }) {
                         androidx.compose.material3.TextButton(
                             onClick = { keyboard?.hide(); pickingTabs = true },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = agentHeaderTint),
                             modifier = Modifier.testTag("search_agent_ask_tabs"),
                         ) { Text("Ask tabs".t) }
                     }
@@ -565,18 +578,21 @@ fun SearchSheetContent(
                 ).forEach { (m, label) ->
                     val selected = agentChosenMode == m
                     val chipBg = when {
-                        selected -> cs.primary
-                        private -> Color(0xFF26262B)
+                        selected -> if (private && darkNeutralPrivate) Color(0xFFD5D5DB) else cs.primary
+                        private && darkNeutralPrivate -> Color(0xFF26262B)
+                        private -> androidx.compose.ui.graphics.lerp(cs.tertiaryContainer, cs.tertiary, 0.14f)
                         else -> cs.surfaceContainerHigh
                     }
                     val chipFg = when {
-                        selected -> cs.onPrimary
-                        private -> Color(0xFFC8C8D2)
+                        selected -> if (private && darkNeutralPrivate) Color(0xFF1A1A1E) else cs.onPrimary
+                        private && darkNeutralPrivate -> Color(0xFFC8C8D2)
+                        private -> cs.onTertiaryContainer
                         else -> cs.onSurfaceVariant
                     }
                     val chipBorder = when {
-                        selected -> cs.primary
-                        private -> Color(0xFF3E3E46)
+                        selected -> if (private && darkNeutralPrivate) Color(0xFFD5D5DB) else cs.primary
+                        private && darkNeutralPrivate -> Color(0xFF3E3E46)
+                        private -> cs.onTertiaryContainer.copy(alpha = 0.35f)
                         else -> cs.outlineVariant.copy(alpha = 0.7f)
                     }
                     Surface(
@@ -625,7 +641,7 @@ fun SearchSheetContent(
                         Text(
                             "You've gone incognito".t,
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
-                            color = incognitoMuted,
+                            color = incognitoBodyMuted,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 24.dp).testTag("search_incognito_message"),
                         )
@@ -1050,14 +1066,26 @@ private fun SuggestionRow(
     incognito: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
+    val darkNeutral = incognito && isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val tertiaryIncognito = incognito && !darkNeutral
     val titleColor = when {
-        incognito && emphasizeTitle -> Color(0xFFF2F2F7)
-        incognito -> Color(0xFFB8B8C2)
+        darkNeutral && emphasizeTitle -> Color(0xFFF2F2F7)
+        darkNeutral -> Color(0xFFB8B8C2)
+        tertiaryIncognito && emphasizeTitle -> cs.onTertiaryContainer
+        tertiaryIncognito -> cs.onTertiaryContainer.copy(alpha = 0.85f)
         emphasizeTitle -> cs.onSurface
         else -> cs.onSurfaceVariant
     }
-    val subColor = if (incognito) Color(0xFF9C9CA6) else cs.onSurfaceVariant
-    val iconBg = if (incognito) Color(0xFF26262B) else cs.surfaceContainerHigh.glassy
+    val subColor = when {
+        darkNeutral -> Color(0xFF9C9CA6)
+        tertiaryIncognito -> cs.onTertiaryContainer.copy(alpha = 0.72f)
+        else -> cs.onSurfaceVariant
+    }
+    val iconBg = when {
+        darkNeutral -> Color(0xFF26262B)
+        tertiaryIncognito -> androidx.compose.ui.graphics.lerp(cs.tertiaryContainer, cs.tertiary, 0.14f)
+        else -> cs.surfaceContainerHigh.glassy
+    }
     val compactSearch = onBrowse != null && subtitle == null
     Row(
         Modifier

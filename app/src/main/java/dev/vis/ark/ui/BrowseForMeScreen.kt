@@ -331,18 +331,21 @@ fun BrowseForMeScreen(
                         modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                     )
                     if (isPrivate) {
-                        Surface(shape = CircleShape, color = cs.tertiaryContainer) {
+                        val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
+                        val badgeBg = if (darkNeutralPrivate) cs.surfaceContainerHigh else cs.tertiaryContainer
+                        val badgeFg = if (darkNeutralPrivate) cs.onPrimaryContainer else cs.onTertiaryContainer
+                        Surface(shape = CircleShape, color = badgeBg) {
                             Row(
                                 Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                MIcon(Sym.Shield, null, Modifier.size(13.dp), tint = cs.onTertiaryContainer)
+                                MIcon(Sym.Shield, null, Modifier.size(13.dp), tint = badgeFg)
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     "Private".t,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = cs.onTertiaryContainer,
+                                    color = badgeFg,
                                 )
                             }
                         }

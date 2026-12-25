@@ -116,7 +116,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
     val glassActive = glassOn()
     val appearanceScrollKeys = remember(glassActive, Prefs.webLook) {
         buildList {
-            add("sec_theme"); add("app_theme_mode"); add("app_oled")
+            add("sec_theme"); add("app_theme_mode"); add("app_oled"); add("app_private_theme")
             add("sec_color"); add("app_color_source"); add("app_preset_colors"); add("app_custom_color"); add("app_palette_style")
             add("sec_icon"); add("app_icon_picker")
             add("sec_text"); add("app_font_style"); add("app_font_edges"); add("app_font_sample"); add("app_reading_font")
@@ -145,7 +145,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             item(key = "sec_theme") { SectionLabel("Theme".t) }
             item(key = "app_theme_mode") {
                 LookChoice(
-                    "Theme".t, Sym.Contrast, MaterialShapes.Cookie4Sided, 0, 2,
+                    "Theme".t, Sym.Contrast, MaterialShapes.Cookie4Sided, 0, 3,
                     listOf("System".t, "Light".t, "Dark".t), Prefs.themeMode,
                     modifier = Modifier.settingsPulseHighlight("app_theme_mode"),
                 ) {
@@ -155,10 +155,26 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             item(key = "app_oled") {
                 LookSwitch(
                     "OLED black".t, "Pure black in dark mode — saves battery on OLED screens".t,
-                    Sym.DarkMode, MaterialShapes.Cookie9Sided, 1, 2, Prefs.oled,
+                    Sym.DarkMode, MaterialShapes.Cookie9Sided, 1, 3, Prefs.oled,
                     modifier = Modifier.settingsPulseHighlight("app_oled"),
                 ) {
                     flip(it); Prefs.oled = it; apply()
+                }
+            }
+            item(key = "app_private_theme") {
+                LookChoice(
+                    "Private tab theme".t, Sym.VisibilityOff, MaterialShapes.Clover4Leaf, 2, 3,
+                    listOf("Dark".t, "Theme".t), Prefs.privateTheme.coerceIn(0, 1),
+                    subtitle = if (isDarkNeutralPrivateTheme(Prefs.privateTheme)) {
+                        "Always dark neutral charcoal in private mode".t
+                    } else {
+                        "Follows your theme’s accent colour".t
+                    },
+                    modifier = Modifier
+                        .settingsPulseHighlight("app_private_theme")
+                        .testTag("appearance_private_theme_choice"),
+                ) {
+                    tick(); Prefs.privateTheme = it
                 }
             }
 

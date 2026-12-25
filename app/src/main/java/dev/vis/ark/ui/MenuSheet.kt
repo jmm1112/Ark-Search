@@ -83,10 +83,10 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
         Surface(shape = CircleShape, color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().height(76.dp)) {
             Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { tab?.session?.goBack(); onDismiss() }, enabled = tab?.canBack == true) {
-                    MIcon(Sym.ArrowBack, "Back".t, Modifier.size(28.dp))
+                    MIcon(Sym.ArrowBack, "Back".t, Modifier.size(28.dp), tint = cs.onSurface.copy(alpha = if (tab?.canBack == true) 1f else 0.38f))
                 }
                 IconButton(onClick = { tab?.session?.goForward(); onDismiss() }, enabled = tab?.canForward == true) {
-                    MIcon(Sym.ArrowForward, "Forward".t, Modifier.size(28.dp))
+                    MIcon(Sym.ArrowForward, "Forward".t, Modifier.size(28.dp), tint = cs.onSurface.copy(alpha = if (tab?.canForward == true) 1f else 0.38f))
                 }
                 Row(
                     Modifier.weight(1f).height(56.dp).clickable { onAction(MenuAction.EditUrl) },
@@ -221,9 +221,11 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             when (id) {
                 "translate" -> MenuRow(Sym.Translate, "Translate".t, translateSub, onClick = { onAction(MenuAction.Translate) })
                 MenuLayout.ZOOM -> MenuRow(Sym.ZoomOutMap, "Zoom".t, "${((tab?.zoom ?: 1f) * 100).toInt()}%", onClick = null) {
-                    IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom + 0.1f) } }, enabled = tab != null) { MIcon(Sym.Add, "Zoom in".t, Modifier.size(26.dp)) }
+                    val zoomEnabled = tab != null
+                    val iconColor = cs.onSurface.copy(alpha = if (zoomEnabled) 1f else 0.38f)
+                    IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom + 0.1f) } }, enabled = zoomEnabled) { MIcon(Sym.Add, "Zoom in".t, Modifier.size(26.dp), tint = iconColor) }
                     Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom - 0.1f) } }, enabled = tab != null) { MIcon(Sym.Remove, "Zoom out".t, Modifier.size(26.dp)) }
+                    IconButton(onClick = { tab?.let { Browser.setZoom(it, it.zoom - 0.1f) } }, enabled = zoomEnabled) { MIcon(Sym.Remove, "Zoom out".t, Modifier.size(26.dp), tint = iconColor) }
                 }
                 "desktop" -> MenuRow(Sym.DesktopWindows, "Desktop Site".t, null, onClick = { tab?.let { Browser.setDesktop(it, !it.desktop) } }, checked = tab?.desktop == true, enabled = tab != null) {
                     Checkbox(checked = tab?.desktop == true, onCheckedChange = null, enabled = tab != null)
@@ -318,11 +320,12 @@ private fun MenuRow(
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MIcon(icon, null, Modifier.size(26.dp))
+        val fg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
+        MIcon(icon, null, Modifier.size(26.dp), tint = fg)
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = fg)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) Box { Row(verticalAlignment = Alignment.CenterVertically) { trailing() } }
     }

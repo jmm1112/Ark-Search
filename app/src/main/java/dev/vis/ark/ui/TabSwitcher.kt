@@ -510,10 +510,20 @@ fun TabSwitcher(
         Modifier
     }
 
+    val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val switcherScheme = animateColorScheme(
+        if (privateMode) resolvePrivateScheme(cs, Prefs.privateTheme) else cs,
+    )
+    androidx.compose.material3.MaterialTheme(colorScheme = switcherScheme) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides switcherScheme.onSurface,
+    ) {
+    @Suppress("NAME_SHADOWING")
+    val cs = androidx.compose.material3.MaterialTheme.colorScheme
     Box(
         Modifier
             .fillMaxSize()
-            .arkGradientBackground(privateMode)
+            .arkGradientBackground(privateMode = privateMode, darkNeutralPrivate = darkNeutralPrivate)
             .clickable(interactionSource = null, indication = null) {}
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -562,11 +572,16 @@ fun TabSwitcher(
                             Modifier
                                 .size(140.dp)
                                 .clip(MaterialShapes.Cookie9Sided.toShape())
-                                .background(cs.tertiaryContainer)
+                                .background(if (darkNeutralPrivate) cs.surfaceContainerHighest else cs.tertiaryContainer)
                                 .clickable(onClick = { triggerPrivateUnlock() }),
                             contentAlignment = Alignment.Center,
                         ) {
-                            MIcon(Sym.Lock, "Private tabs locked".t, Modifier.size(56.dp), tint = cs.onTertiaryContainer)
+                            MIcon(
+                                Sym.Lock,
+                                "Private tabs locked".t,
+                                Modifier.size(56.dp),
+                                tint = if (darkNeutralPrivate) cs.onPrimaryContainer else cs.onTertiaryContainer,
+                            )
                         }
                         Spacer(Modifier.height(20.dp))
                         Text(
@@ -600,7 +615,16 @@ fun TabSwitcher(
                 } else if (modeList.isEmpty()) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.size(140.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(if (isPriv) cs.tertiaryContainer else cs.primaryContainer),
+                            Modifier
+                                .size(140.dp)
+                                .clip(MaterialShapes.Cookie9Sided.toShape())
+                                .background(
+                                    when {
+                                        isPriv && darkNeutralPrivate -> cs.surfaceContainerHighest
+                                        isPriv -> cs.tertiaryContainer
+                                        else -> cs.primaryContainer
+                                    },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isPriv) {
@@ -608,7 +632,7 @@ fun TabSwitcher(
                                     closed = true,
                                     contentDescription = "Private".t,
                                     modifier = Modifier.size(56.dp),
-                                    tint = cs.onTertiaryContainer,
+                                    tint = if (darkNeutralPrivate) cs.onPrimaryContainer else cs.onTertiaryContainer,
                                 )
                             } else {
                                 MIcon(Sym.Add, null, Modifier.size(56.dp), tint = cs.onPrimaryContainer)
@@ -1097,6 +1121,8 @@ fun TabSwitcher(
                 },
             )
         }
+    }
+    }
     }
     if (creating) SpaceDialog(null) { creating = false }
     editing?.let { sp -> SpaceDialog(sp) { editing = null } }
@@ -1955,13 +1981,35 @@ private fun MiniBrowseModePill(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val darkNeutralPrivate = isPrivate && isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val pillScheme = if (darkNeutralPrivate) ArkIncognitoDarkScheme else cs
+    val pillBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.surfaceContainer.copy(alpha = 0.96f)
+        isPrivate -> cs.tertiaryContainer.copy(alpha = 0.96f)
+        else -> cs.surfaceContainerHighest.copy(alpha = 0.94f)
+    }
+    val pillBorderColor = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.outlineVariant.copy(alpha = 0.75f)
+        isPrivate -> cs.tertiary.copy(alpha = 0.45f)
+        else -> cs.outlineVariant.copy(alpha = 0.55f)
+    }
+    val activeBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.tertiary
+        isPrivate -> cs.tertiary
+        else -> cs.primary
+    }
+    val inactiveCircleBg = when {
+        darkNeutralPrivate -> ArkIncognitoDarkScheme.surfaceContainerHigh
+        isPrivate -> androidx.compose.ui.graphics.lerp(cs.tertiaryContainer, cs.tertiary, 0.16f)
+        else -> cs.surfaceContainerHigh
+    }
     val badgeSize = if (compact) 18.dp else 24.dp
     val iconSize = if (compact) 13.dp else 17.dp
-    val activeBg = if (isPrivate) cs.tertiary else cs.primary
+    androidx.compose.material3.MaterialTheme(colorScheme = pillScheme) {
     Surface(
         shape = CircleShape,
-        color = cs.surfaceContainerHighest.copy(alpha = 0.94f),
-        border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+        color = pillBg,
+        border = BorderStroke(0.75.dp, pillBorderColor),
         shadowElevation = 2.dp,
         modifier = modifier,
     ) {
@@ -1993,7 +2041,7 @@ private fun MiniBrowseModePill(
                     Modifier
                         .size(iconSize)
                         .clip(CircleShape)
-                        .background(if (!aiSelected) androidx.compose.ui.graphics.Color.White else cs.surfaceContainerHigh),
+                        .background(if (!aiSelected) androidx.compose.ui.graphics.Color.White else inactiveCircleBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     SearchEngineLogo(
@@ -2006,5 +2054,6 @@ private fun MiniBrowseModePill(
                 }
             }
         }
+    }
     }
 }

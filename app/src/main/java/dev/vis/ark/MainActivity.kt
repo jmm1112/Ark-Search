@@ -222,6 +222,20 @@ class MainActivity : ComponentActivity(), Host {
         runCatching { backupOpenLauncher.launch(arrayOf("*/*")) }.onFailure { endOwnSheet(); backupOpenCb = null; cb(null) }
     }
 
+    private var extensionOpenCb: ((Uri?) -> Unit)? = null
+    private val extensionOpenLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        endOwnSheet()
+        val cb = extensionOpenCb; extensionOpenCb = null
+        cb?.invoke(uri)
+    }
+
+    fun pickExtensionFile(cb: (Uri?) -> Unit) {
+        extensionOpenCb = cb
+        beginOwnSheet()
+        runCatching { extensionOpenLauncher.launch(arrayOf("*/*")) }
+            .onFailure { endOwnSheet(); extensionOpenCb = null; cb(null) }
+    }
+
     // Generic text file export (e.g. Netscape bookmarks.html) via zero-permission Android SAF "Save as" picker.
     private var textExportPayload: Pair<String, String>? = null
     private val textSaveLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->

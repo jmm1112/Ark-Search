@@ -362,6 +362,24 @@ object Engine {
         }, { e -> onDone(e ?: Exception("Install failed")) })
     }
 
+    fun installFromFile(file: java.io.File, onDone: (WebExtension?, Throwable?) -> Unit) {
+        val fileUri = android.net.Uri.fromFile(file).toString()
+        runtime.webExtensionController
+            .install(fileUri, WebExtensionController.INSTALLATION_METHOD_FROM_FILE)
+            .accept({ ext ->
+                runCatching { file.delete() }
+                if (ext != null && Prefs.isReady && isSyncableAddonGuid(ext.id)) {
+                    Prefs.touchAddon(ext.id, System.currentTimeMillis())
+                    dev.vis.ark.sync.LocalSync.addonsChanged()
+                }
+                refreshExtensions()
+                onDone(ext, null)
+            }, { e ->
+                runCatching { file.delete() }
+                onDone(null, e ?: Exception("Install failed"))
+            })
+    }
+
     fun syncableAddonRecords(): List<dev.vis.ark.sync.LocalSyncMerge.AddonRecord> {
         if (!isReady || !Prefs.isReady) return emptyList()
         return extensions.filter { isSyncableAddonGuid(it.id) }.map { ext ->

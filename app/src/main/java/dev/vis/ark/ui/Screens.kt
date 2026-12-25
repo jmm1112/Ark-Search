@@ -2830,7 +2830,10 @@ fun DownloadsScreen(
 @Composable
 fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
+    var importingFile by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<dev.vis.ark.browser.Addons.Found>?>(null) }
     var searchError by remember { mutableStateOf(false) }
@@ -2849,7 +2852,56 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
             if (err == null) Browser.host?.snack("%s added".t(name)) else if (!cancelled) Browser.host?.snack("Couldn't add %s: %s".t(name, err.message ?: ""))
         }
     }
-    FullScreen("Add-ons".t, onBack) {
+    fun importFromUri(uri: android.net.Uri) {
+        if (importingFile) return
+        importingFile = true
+        scope.launch {
+            val prepared = runCatching {
+                withContext(Dispatchers.IO) { dev.vis.ark.browser.AddonImport.prepareFromUri(ctx, uri) }
+            }
+            prepared.onFailure { err ->
+                importingFile = false
+                val fallbackName = dev.vis.ark.browser.AddonImport.resolveDisplayName(ctx, uri)
+                Browser.host?.snack(dev.vis.ark.browser.AddonImport.formatInstallError(fallbackName, err))
+            }.onSuccess { pkg ->
+                Engine.installFromFile(pkg.file) { ext, err ->
+                    importingFile = false
+                    val cancelled = (err as? org.mozilla.geckoview.WebExtension.InstallException)?.code == org.mozilla.geckoview.WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED
+                    if (err == null) {
+                        val addedName = ext?.metaData?.name?.takeIf { it.isNotBlank() } ?: pkg.displayName
+                        Browser.host?.snack("%s added".t(addedName))
+                    } else if (!cancelled) {
+                        Browser.host?.snack(dev.vis.ark.browser.AddonImport.formatInstallError(pkg.displayName, err))
+                    }
+                }
+            }
+        }
+    }
+    val fallbackFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importFromUri(uri)
+    }
+    fun launchFilePicker() {
+        if (busy != null || importingFile) return
+        val act = ctx as? MainActivity
+        if (act != null) {
+            act.pickExtensionFile { uri -> if (uri != null) importFromUri(uri) }
+        } else {
+            runCatching { fallbackFilePicker.launch(arrayOf("*/*")) }
+        }
+    }
+    FullScreen(
+        "Add-ons".t,
+        onBack,
+        actions = {
+            IconButton(
+                onClick = ::launchFilePicker,
+                enabled = busy == null && !importingFile,
+                modifier = Modifier.testTag("addons_import_top_button"),
+            ) {
+                MIcon(Sym.FolderOpen, "Install from file".t)
+            }
+        },
+    ) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
             item(key = "show_addons_in_menu") {
                 ToggleRow(
@@ -2903,6 +2955,55 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                 }
             }
             item { SectionLabel("Get add-ons".t) }
+            item(key = "addons_import_from_file") {
+                Surface(
+                    onClick = ::launchFilePicker,
+                    enabled = busy == null && !importingFile,
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("addons_import_file_card"),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MIcon(Sym.FolderOpen, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Install from file".t, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Import a .xpi or .zip extension from your device".t,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        if (importingFile) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = cs.secondaryContainer,
+                            ) {
+                                Text(
+                                    "Import".t,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = cs.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 OutlinedTextField(
                     query, { query = it }, placeholder = { Text("Search addons.mozilla.org".t) }, singleLine = true, shape = CircleShape,

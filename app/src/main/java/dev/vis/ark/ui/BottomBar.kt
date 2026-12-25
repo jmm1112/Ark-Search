@@ -75,7 +75,8 @@ fun BottomBar(
 ) {
     val cs = MaterialTheme.colorScheme
     val private = tab?.private == true
-    val bg by animateColorAsState(if (private) cs.tertiaryContainer else cs.surfaceContainer, label = "bar")
+    val privateCs = if (private) resolvePrivateScheme(cs, dev.vis.ark.data.Prefs.privateTheme) else cs
+    val bg by animateColorAsState(if (private) privateCs.tertiaryContainer else cs.surfaceContainer, label = "bar")
     val low = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     val barH = if (low) 60.dp else 82.dp
     val side = if (low) 52.dp else 60.dp
@@ -131,7 +132,7 @@ fun BottomBar(
         // Top edge: an expressive wavy progress bar, only while the page is loading. It floats over the
         // row's top margin, so the buttons stay vertically centred in the bar.
         Box(Modifier.fillMaxWidth().height(10.dp).align(Alignment.TopCenter), contentAlignment = Alignment.Center) {
-            if (tab != null) LoadingEdge(tab, if (private) cs.onTertiaryContainer else cs.primary)
+            if (tab != null) LoadingEdge(tab, if (private) privateCs.onTertiaryContainer else cs.primary)
         }
         Row(
             Modifier.fillMaxWidth().height(barH).padding(horizontal = 24.dp),
@@ -190,7 +191,7 @@ fun BottomBar(
                 contentAlignment = Alignment.Center,
             ) {
                 TabsGlyph(
-                    tabCount, tint = if (private) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                    tabCount, tint = if (private) privateCs.onTertiaryContainer else cs.onSurfaceVariant,
                     modifier = Modifier.offset { IntOffset(nudge.value.roundToInt(), 0) },
                 )
             }
@@ -200,7 +201,7 @@ fun BottomBar(
                     .width(118.dp).height(pillH)
                     .clip(CircleShape)
                     .background(
-                        if (private) cs.tertiary
+                        if (private) privateCs.tertiary
                         else cs.surfaceContainerHighest.copy(alpha = if (LocalGlass.current != null) 0.55f else 1f),
                     )
                     .combinedClickable(
@@ -215,7 +216,7 @@ fun BottomBar(
                         },
                     ),
                 contentAlignment = Alignment.Center,
-            ) { MIcon(Sym.Add, "New tab".t, Modifier.size(if (low) 28.dp else 34.dp), tint = if (private) cs.onTertiary else cs.onSurface) }
+            ) { MIcon(Sym.Add, "New tab".t, Modifier.size(if (low) 28.dp else 34.dp), tint = if (private) privateCs.onTertiary else cs.onSurface) }
 
             Box(
                 Modifier
@@ -231,7 +232,7 @@ fun BottomBar(
                         }) else null,
                     ),
                 contentAlignment = Alignment.Center,
-            ) { MIcon(Sym.KeyboardArrowUp, "Menu".t, Modifier.size(if (low) 30.dp else 36.dp), tint = if (private) cs.onTertiaryContainer else cs.onSurface) }
+            ) { MIcon(Sym.KeyboardArrowUp, "Menu".t, Modifier.size(if (low) 30.dp else 36.dp), tint = if (private) privateCs.onTertiaryContainer else cs.onSurface) }
         }
        }
       }

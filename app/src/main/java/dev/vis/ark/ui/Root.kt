@@ -1131,41 +1131,45 @@ fun ArkRoot(activity: MainActivity) {
                     } else {
                         0
                     }
-                    BrowseForMeScreen(
-                        query = activeBrowseTab.browseQuery.orEmpty(),
-                        engine = browseEngine,
-                        isPrivate = activeBrowseTab.private,
-                        onSwitchToSearch = { Browser.flipBrowseMode(activeBrowseTab, showAi = false) },
-                        onOpenSource = { url -> Browser.newTab(url, private = activeBrowseTab.private, parent = activeBrowseTab) },
-                        onOpenTopic = { topic -> Browser.open(topic, inNewTab = true, private = activeBrowseTab.private) },
-                        onOpenAiSettings = { pushScreen(Screen.Ai) },
-                        onBack = {
-                            if (activeBrowseTab.session != null) {
-                                Browser.flipBrowseMode(activeBrowseTab, showAi = false)
-                            } else if (activeBrowseTab.parentId != null && Browser.tabs.any { it.id == activeBrowseTab.parentId }) {
-                                Browser.close(activeBrowseTab, undoable = false)
-                            } else {
-                                Browser.select(null)
-                            }
-                        },
-                        onLightboxChange = { browseLightboxOpen = it },
-                        embeddedInTab = true,
-                        embeddedBottomInsetPx = browseBottomBarClearancePx,
-                        onCaptureReady = { cap ->
-                            browseThumbCapture = if (cap != null) {
-                                activeBrowseTab.id to cap
-                            } else if (browseThumbCapture?.first == activeBrowseTab.id) {
-                                null
-                            } else {
-                                browseThumbCapture
-                            }
-                        },
-                        onAutoSnapshot = { bmp ->
-                            dev.vis.ark.data.SessionStore.storeThumb(activeBrowseTab.id, bmp, persist = !activeBrowseTab.private && !Prefs.forget) {
-                                activeBrowseTab.thumbVersion++
-                            }
-                        },
-                    )
+                    MaterialTheme(
+                        colorScheme = if (activeBrowseTab.private) resolvePrivateScheme(cs, Prefs.privateTheme) else cs,
+                    ) {
+                        BrowseForMeScreen(
+                            query = activeBrowseTab.browseQuery.orEmpty(),
+                            engine = browseEngine,
+                            isPrivate = activeBrowseTab.private,
+                            onSwitchToSearch = { Browser.flipBrowseMode(activeBrowseTab, showAi = false) },
+                            onOpenSource = { url -> Browser.newTab(url, private = activeBrowseTab.private, parent = activeBrowseTab) },
+                            onOpenTopic = { topic -> Browser.open(topic, inNewTab = true, private = activeBrowseTab.private) },
+                            onOpenAiSettings = { pushScreen(Screen.Ai) },
+                            onBack = {
+                                if (activeBrowseTab.session != null) {
+                                    Browser.flipBrowseMode(activeBrowseTab, showAi = false)
+                                } else if (activeBrowseTab.parentId != null && Browser.tabs.any { it.id == activeBrowseTab.parentId }) {
+                                    Browser.close(activeBrowseTab, undoable = false)
+                                } else {
+                                    Browser.select(null)
+                                }
+                            },
+                            onLightboxChange = { browseLightboxOpen = it },
+                            embeddedInTab = true,
+                            embeddedBottomInsetPx = browseBottomBarClearancePx,
+                            onCaptureReady = { cap ->
+                                browseThumbCapture = if (cap != null) {
+                                    activeBrowseTab.id to cap
+                                } else if (browseThumbCapture?.first == activeBrowseTab.id) {
+                                    null
+                                } else {
+                                    browseThumbCapture
+                                }
+                            },
+                            onAutoSnapshot = { bmp ->
+                                dev.vis.ark.data.SessionStore.storeThumb(activeBrowseTab.id, bmp, persist = !activeBrowseTab.private && !Prefs.forget) {
+                                    activeBrowseTab.thumbVersion++
+                                }
+                            },
+                        )
+                    }
                 }
                 if (tab == null) {
                     val homeReceding = switcher
@@ -1225,9 +1229,11 @@ fun ArkRoot(activity: MainActivity) {
             if ((handover || barShown) && !Browser.fullscreen && !MainActivity.inPip && !privateTabLocked) {
                 Box(Modifier.fillMaxWidth().onSizeChanged { bottomSlotHeightPx = it.height }) {
                     if (handover) {
-                        LockedTabBar(
-                            tab = tab,
-                            onUnlock = {
+                        val barCs = if (tab?.private == true) resolvePrivateScheme(cs, Prefs.privateTheme) else cs
+                        MaterialTheme(colorScheme = barCs) {
+                            LockedTabBar(
+                                tab = tab,
+                                onUnlock = {
                                 if (!activity.canAuthenticate()) {
                                     Prefs.handover = false
                                 } else {
@@ -1235,8 +1241,9 @@ fun ArkRoot(activity: MainActivity) {
                                         if (ok) Prefs.handover = false
                                     }
                                 }
-                            },
-                        )
+                                },
+                            )
+                        }
                     } else if (barShown) {
                         BottomBar(
                             hidden = { hide.value },
@@ -1267,7 +1274,10 @@ fun ArkRoot(activity: MainActivity) {
         val overlayBottomInsets = WindowInsets.ime.union(WindowInsets(bottom = barOverlayClearancePx))
         Box(Modifier.fillMaxSize().windowInsetsPadding(overlayBottomInsets)) {
             if (finding && tab != null && !handover && !privateTabLocked) {
-                FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.BottomCenter))
+                val findCs = if (tab.private) resolvePrivateSheetScheme(cs, Prefs.privateTheme) else cs
+                MaterialTheme(colorScheme = findCs) {
+                    FindBar(tab, onClose = { finding = false }, modifier = Modifier.align(Alignment.BottomCenter))
+                }
             }
             // Reading mode: read the article aloud.
             if (tab != null && tab.reader && !finding && sheet == null && !handover && !privateTabLocked) {
@@ -1281,14 +1291,16 @@ fun ArkRoot(activity: MainActivity) {
         }
 
         if (privateTabLocked) {
-            PrivateTabLockGate(
-                onUnlock = {
-                    privateAuthCancelled = false
-                    activity.unlockPrivateTabs { ok -> privateAuthCancelled = !ok }
-                },
-                onExitToNormal = ::exitPrivateToNormal,
-                cancelled = privateAuthCancelled,
-            )
+            MaterialTheme(colorScheme = resolvePrivateScheme(cs, Prefs.privateTheme)) {
+                PrivateTabLockGate(
+                    onUnlock = {
+                        privateAuthCancelled = false
+                        activity.unlockPrivateTabs { ok -> privateAuthCancelled = !ok }
+                    },
+                    onExitToNormal = ::exitPrivateToNormal,
+                    cancelled = privateAuthCancelled,
+                )
+            }
         }
 
         // ---- Tab switcher (outer layer crossfades cleanly so the pixel-aligned bottom '+' pill stays rock-steady;
@@ -1339,72 +1351,96 @@ fun ArkRoot(activity: MainActivity) {
         LaunchedEffect(activeSheet) {
             searchSheetIncognito = activeSheet is Sheet.Search && activeSheet.private
         }
+        val t = Browser.current
+        val sheetTab = when (val s = activeSheet) {
+            is Sheet.Share -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
+            else -> t
+        }
+        val sheetIsPrivate = when (activeSheet) {
+            is Sheet.Search -> searchSheetIncognito
+            is Sheet.Browse -> t?.private == true
+            Sheet.Menu, Sheet.Translate, Sheet.Site, is Sheet.AddTo, is Sheet.Share -> sheetTab?.private == true
+            else -> false
+        }
+        val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
         val sheetBgColor by androidx.compose.animation.animateColorAsState(
-            targetValue = if (activeSheet is Sheet.Search && searchSheetIncognito) {
-                androidx.compose.ui.graphics.Color(0xFF101012)
-            } else {
-                arcSheetContainerColor(cs, isAppDark())
+            targetValue = when {
+                activeSheet is Sheet.Search && searchSheetIncognito ->
+                    if (darkNeutralPrivate) androidx.compose.ui.graphics.Color(0xFF101012) else cs.tertiaryContainer
+                sheetIsPrivate ->
+                    if (darkNeutralPrivate) ArkIncognitoDarkScheme.surfaceContainer else cs.tertiaryContainer
+                else -> arcSheetContainerColor(cs, isAppDark())
             },
             animationSpec = androidx.compose.animation.core.tween(260),
             label = "arcSheetBgColor",
         )
-        ArcSheet(
-            visible = sheet != null,
-            onDismiss = { sheet = null },
-            color = sheetBgColor,
-            fixedHeightFraction = if (activeSheet is Sheet.Search) SEARCH_SHEET_HEIGHT_FRACTION else null,
-        ) {
-            val t = Browser.current
-            when (val s = activeSheet) {
-                is Sheet.Search -> SearchSheetContent(
-                    activity = activity,
-                    prefill = s.prefill,
-                    startPrivate = s.private,
-                    newTab = s.newTab,
-                    openId = s.openId,
-                    isVisible = sheet is Sheet.Search,
-                    startAgent = s.startAgent,
-                    onDone = { sheet = null },
-                    onBrowse = { q, priv ->
-                        sheet = null
-                        Browser.openBrowseForMe(
-                            query = q,
-                            private = priv,
-                            engineId = dev.vis.ark.browser.Search.engine.id,
-                            attachToTab = null,
+        val sheetColorScheme = if (activeSheet !is Sheet.Search && sheetIsPrivate) {
+            resolvePrivateSheetScheme(cs, Prefs.privateTheme)
+        } else {
+            cs
+        }
+        MaterialTheme(colorScheme = sheetColorScheme) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides sheetColorScheme.onSurface,
+            ) {
+                ArcSheet(
+                    visible = sheet != null,
+                    onDismiss = { sheet = null },
+                    color = sheetBgColor,
+                    fixedHeightFraction = if (activeSheet is Sheet.Search) SEARCH_SHEET_HEIGHT_FRACTION else null,
+                ) {
+                    when (val s = activeSheet) {
+                        is Sheet.Search -> SearchSheetContent(
+                            activity = activity,
+                            prefill = s.prefill,
+                            startPrivate = s.private,
+                            newTab = s.newTab,
+                            openId = s.openId,
+                            isVisible = sheet is Sheet.Search,
+                            startAgent = s.startAgent,
+                            onDone = { sheet = null },
+                            onBrowse = { q, priv ->
+                                sheet = null
+                                Browser.openBrowseForMe(
+                                    query = q,
+                                    private = priv,
+                                    engineId = dev.vis.ark.browser.Search.engine.id,
+                                    attachToTab = null,
+                                )
+                            },
+                            onVoice = { priv, wantAgent, pickedMode ->
+                                openVoice(private = priv, newTab = s.newTab, preferAgent = wantAgent, initialAgentMode = pickedMode)
+                            },
+                            onAgent = { q, pickedMode, isPriv ->
+                                sheet = null
+                                if (canUseBrowserAgent(isPriv)) {
+                                    val targetTab = Browser.current?.takeIf { it.private == isPriv }
+                                    dev.vis.ark.browser.AgentRunner.start(q, targetTab, pickedMode)
+                                }
+                            },
+                            onPrivateChange = { searchSheetIncognito = it },
                         )
-                    },
-                    onVoice = { priv, wantAgent, pickedMode ->
-                        openVoice(private = priv, newTab = s.newTab, preferAgent = wantAgent, initialAgentMode = pickedMode)
-                    },
-                    onAgent = { q, pickedMode, isPriv ->
-                        sheet = null
-                        if (canUseBrowserAgent(isPriv)) {
-                            val targetTab = Browser.current?.takeIf { it.private == isPriv }
-                            dev.vis.ark.browser.AgentRunner.start(q, targetTab, pickedMode)
+                        is Sheet.Browse -> BrowseContent(s.query, onDone = { sheet = null })
+                        Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
+                        Sheet.Translate -> if (t != null) TranslateContent(t, isVisible = sheet == Sheet.Translate, onDone = { sheet = null })
+                        Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
+                        Sheet.AddTo -> if (t != null) AddToContent(
+                            tab = t,
+                            isVisible = sheet == Sheet.AddTo,
+                            onHome = { sheet = null; addCurrentToHome(t) },
+                            onPdf = { sheet = null; saveCurrentAsPdf(t) },
+                            onDone = { sheet = null },
+                        )
+                        is Sheet.Share -> (Browser.tabs.firstOrNull { it.id == s.tabId } ?: t)?.let { shareTab ->
+                            ShareSheetContent(
+                                tab = shareTab,
+                                onSystemShare = { activity.share(shareTab.title, shareTab.url) },
+                                onDone = { sheet = null },
+                            )
                         }
-                    },
-                    onPrivateChange = { searchSheetIncognito = it },
-                )
-                is Sheet.Browse -> BrowseContent(s.query, onDone = { sheet = null })
-                Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
-                Sheet.Translate -> if (t != null) TranslateContent(t, isVisible = sheet == Sheet.Translate, onDone = { sheet = null })
-                Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
-                Sheet.AddTo -> if (t != null) AddToContent(
-                    tab = t,
-                    isVisible = sheet == Sheet.AddTo,
-                    onHome = { sheet = null; addCurrentToHome(t) },
-                    onPdf = { sheet = null; saveCurrentAsPdf(t) },
-                    onDone = { sheet = null },
-                )
-                is Sheet.Share -> (Browser.tabs.firstOrNull { it.id == s.tabId } ?: t)?.let { shareTab ->
-                    ShareSheetContent(
-                        tab = shareTab,
-                        onSystemShare = { activity.share(shareTab.title, shareTab.url) },
-                        onDone = { sheet = null },
-                    )
+                        null -> Unit
+                    }
                 }
-                null -> Unit
             }
         }
 

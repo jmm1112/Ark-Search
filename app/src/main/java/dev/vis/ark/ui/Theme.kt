@@ -43,6 +43,76 @@ const val ARK_DEFAULT_ORANGE = 0xFFEF6C00.toInt()
 /** Ark Red seed colour (ARGB), available as a selectable preset. */
 const val ARK_DEFAULT_RED = 0xFFE53935.toInt()
 
+/** Private tab theme mode: unified dark neutral charcoal (default, Option A). */
+const val PRIVATE_THEME_DARK = 0
+
+/** Private tab theme mode: follow the active Material 3 theme's tertiary colours (Option B). */
+const val PRIVATE_THEME_TERTIARY = 1
+
+/**
+ * Neutral dark charcoal palette shared by all Private / Incognito surfaces when
+ * [Prefs.privateTheme] is [PRIVATE_THEME_DARK], independent of Light/Dark mode or accents.
+ */
+internal val ArkIncognitoDarkScheme = darkColorScheme(
+    primary = Color(0xFFD5D5DB),
+    onPrimary = Color(0xFF1A1A1E),
+    primaryContainer = Color(0xFF2F2F33),
+    onPrimaryContainer = Color(0xFFF2F2F7),
+    secondary = Color(0xFFB8B8C2),
+    onSecondary = Color(0xFF1E1E22),
+    secondaryContainer = Color(0xFF26262C),
+    onSecondaryContainer = Color(0xFFD5D5DB),
+    tertiary = Color(0xFF34343A),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF1C1C20),
+    onTertiaryContainer = Color(0xFFD5D5DB),
+    background = Color(0xFF101012),
+    onBackground = Color(0xFFF2F2F7),
+    surface = Color(0xFF101012),
+    onSurface = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFF26262C),
+    onSurfaceVariant = Color(0xFF9C9CA6),
+    outline = Color(0xFF55555E),
+    outlineVariant = Color(0xFF3E3E46),
+    surfaceContainerLowest = Color(0xFF0A0A0C),
+    surfaceContainerLow = Color(0xFF18181C),
+    surfaceContainer = Color(0xFF1A1A1E),
+    surfaceContainerHigh = Color(0xFF26262C),
+    surfaceContainerHighest = Color(0xFF2F2F33),
+    surfaceDim = Color(0xFF101012),
+    surfaceBright = Color(0xFF3A3A42),
+    inverseSurface = Color(0xFFF2F2F7),
+    inverseOnSurface = Color(0xFF18181C),
+    inversePrimary = Color(0xFF3E3E46),
+)
+
+internal fun isDarkNeutralPrivateTheme(privateThemePref: Int = Prefs.privateTheme): Boolean =
+    privateThemePref != PRIVATE_THEME_TERTIARY
+
+internal fun resolvePrivateScheme(
+    base: ColorScheme,
+    privateThemePref: Int = Prefs.privateTheme,
+): ColorScheme = if (isDarkNeutralPrivateTheme(privateThemePref)) ArkIncognitoDarkScheme else base
+
+internal fun privateTertiarySheetScheme(base: ColorScheme): ColorScheme = base.copy(
+    surface = base.tertiaryContainer,
+    onSurface = base.onTertiaryContainer,
+    onSurfaceVariant = base.onTertiaryContainer.copy(alpha = 0.72f),
+    surfaceContainer = base.tertiaryContainer,
+    surfaceContainerHigh = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, base.tertiary, 0.12f),
+    surfaceContainerHighest = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, base.tertiary, 0.16f),
+    primary = base.tertiary,
+    onPrimary = base.onTertiary,
+    primaryContainer = base.tertiary,
+    onPrimaryContainer = base.onTertiary,
+    outlineVariant = base.onTertiaryContainer.copy(alpha = 0.24f),
+)
+
+internal fun resolvePrivateSheetScheme(
+    base: ColorScheme,
+    privateThemePref: Int = Prefs.privateTheme,
+): ColorScheme = if (isDarkNeutralPrivateTheme(privateThemePref)) ArkIncognitoDarkScheme else privateTertiarySheetScheme(base)
+
 internal val ArkLight = lightColorScheme(
     primary = Color(0xFF9C4300), onPrimary = Color.White, primaryContainer = Color(0xFFFFDBCA), onPrimaryContainer = Color(0xFF341100),
     secondary = Color(0xFF765848), onSecondary = Color.White, secondaryContainer = Color(0xFFFFDBCA), onSecondaryContainer = Color(0xFF2B160B),
@@ -214,7 +284,7 @@ fun homeCardBorder(): BorderStroke? = when (Prefs.cardStyle) {
 private val SchemeAnim: AnimationSpec<Color> = tween(durationMillis = 400, easing = FastOutSlowInEasing)
 
 @Composable
-private fun animateColorScheme(target: ColorScheme): ColorScheme {
+internal fun animateColorScheme(target: ColorScheme): ColorScheme {
     @Composable fun a(c: Color): Color = animateColorAsState(c, SchemeAnim, label = "scheme").value
     return ColorScheme(
         primary = a(target.primary), onPrimary = a(target.onPrimary),
