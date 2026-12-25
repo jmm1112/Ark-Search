@@ -30,6 +30,7 @@ object YtdlpEngine {
     @Volatile private var initialized = false
     @Volatile private var lastInitError: String? = null
     private val initLock = Any()
+    private val activeAttemptIds = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     data class ProbeOutput(
         val title: String = "",
@@ -84,7 +85,6 @@ object YtdlpEngine {
                     .onFailure { Log.w(TAG, "FFmpeg init warning", it) }
                 runCatching { Aria2c.getInstance().init(app) }
                     .onFailure { Log.w(TAG, "Aria2c init warning", it) }
-                Unit
             }
 
             val first = tryInitOnce()
@@ -251,10 +251,52 @@ object YtdlpEngine {
 
                 return@withContext ProbeOutput(error = third.error ?: second.error ?: first.error)
             }
-            runProbeAttempt(clientArgs = null, useCookies = cookieFile != null, sendBrowserUa = true)
+            val first = runProbeAttempt(clientArgs = null, useCookies = cookieFile != null, sendBrowserUa = true)
+            if (first.videos.isNotEmpty() || first.audios.isNotEmpty() || first.drmDetected) {
+                return@withContext first
+            }
+            // Retry non-YouTube sites once without cookies/UA override (some sites reject mobile UA or stale cookies)
+            val second = runProbeAttempt(clientArgs = null, useCookies = false, sendBrowserUa = false)
+            if (second.videos.isNotEmpty() || second.audios.isNotEmpty() || second.drmDetected) {
+                return@withContext second
+            }
+            ProbeOutput(error = second.error ?: first.error)
         } finally {
             cookieFile?.delete()
         }
+    }
+
+    private val VIDEO_CONTAINER_EXTS = setOf("mp4", "webm", "mkv", "mov", "flv", "avi", "m4v", "3gp", "ts")
+
+    /** Extracts a video height (e.g. 720, 1080) from resolution strings, format notes, IDs, or CDN URL paths. */
+    internal fun inferHeightFromHint(vararg hints: String): Int {
+        for (raw in hints) {
+            if (raw.isBlank()) continue
+            val low = raw.lowercase(Locale.ROOT)
+            val resMatch = Regex("""(\d{3,4})\s*[x×]\s*(\d{3,4})""").find(low)
+            if (resMatch != null) {
+                val a = resMatch.groupValues[1].toIntOrNull() ?: 0
+                val b = resMatch.groupValues[2].toIntOrNull() ?: 0
+                // Use shorter dimension for vertical short-form video (e.g. 1080x1920 -> 1080p)
+                val shortSide = minOf(a, b)
+                if (shortSide in 144..4320) return shortSide
+            }
+            val pMatch = Regex("""(?:^|[^0-9])(4320|2160|1440|1080|720|540|480|360|240|144)p(?:[^a-z0-9]|$)""").find(low)
+            if (pMatch != null) {
+                pMatch.groupValues[1].toIntOrNull()?.let { return it }
+            }
+            if (Regex("""(?:^|[^a-z0-9])(4k|uhd)(?:[^a-z0-9]|$)""").containsMatchIn(low)) return 2160
+            if (Regex("""(?:^|[^a-z0-9])2k(?:[^a-z0-9]|$)""").containsMatchIn(low)) return 1440
+        }
+        return 0
+    }
+
+    internal fun effectiveFormatBitrateKbps(f: JSONObject): Int {
+        val tbr = f.optDouble("tbr", 0.0)
+        if (tbr > 0.0) return tbr.toInt()
+        val vbr = f.optDouble("vbr", 0.0).coerceAtLeast(0.0)
+        val abr = f.optDouble("abr", 0.0).coerceAtLeast(0.0)
+        return (vbr + abr).toInt()
     }
 
     internal fun parseProbeJson(pageUrl: String, j: JSONObject): ProbeOutput {
@@ -267,6 +309,7 @@ object YtdlpEngine {
 
         val formats = j.optJSONArray("formats") ?: JSONArray()
         val bestByHeight = LinkedHashMap<Int, JSONObject>()
+        var bestUnlabeledVideoFmt: JSONObject? = null
         val audios = mutableListOf<MediaOption>()
         var bestRawAudioSize = -1L
         var bestRawAudioKbps = 0
@@ -279,27 +322,68 @@ object YtdlpEngine {
                 continue
             }
             val url = f.optString("url")
-            val vcodec = f.optString("vcodec", "none")
-            val acodec = f.optString("acodec", "none")
+            val rawVcodec = f.optString("vcodec", "").trim()
+            val rawAcodec = f.optString("acodec", "").trim()
             val ext = f.optString("ext", "mp4").lowercase(Locale.ROOT)
-            if (ext == "mhtml" || vcodec == "images") continue
+            if (ext == "mhtml" || rawVcodec.equals("images", true)) continue
 
-            val hasV = vcodec.isNotBlank() && vcodec != "none"
-            val hasA = acodec.isNotBlank() && acodec != "none"
-            val h = f.optInt("height", 0)
             val w = f.optInt("width", 0)
-            val size = f.optLong("filesize", f.optLong("filesize_approx", -1L))
-            val tbr = f.optDouble("tbr", 0.0).toInt()
+            val rawH = f.optInt("height", 0)
+            val inferredH = rawH.takeIf { it > 0 } ?: inferHeightFromHint(
+                f.optString("resolution"),
+                f.optString("format_note"),
+                f.optString("format_id"),
+                url,
+            )
+            // For vertical short-form videos (e.g. 720x1280), classify by the shorter side when width & height exist
+            val h = if (w > 0 && rawH > 0 && rawH > w && w in 144..4320) w else inferredH
+            val explicitNoVideo = rawVcodec.equals("none", true)
+            val explicitNoAudio = rawAcodec.equals("none", true)
+            val hasV = when {
+                explicitNoVideo -> false
+                rawVcodec.isNotBlank() && !rawVcodec.equals("unknown", true) -> true
+                h > 0 || w > 0 -> true
+                ext in VIDEO_CONTAINER_EXTS && rawAcodec.isBlank() -> true
+                else -> false
+            }
+            val hasA = when {
+                explicitNoAudio -> false
+                rawAcodec.isNotBlank() && !rawAcodec.equals("unknown", true) -> true
+                !hasV && ext in setOf("m4a", "mp3", "opus", "ogg", "aac", "flac", "wav", "weba") -> true
+                else -> false
+            }
+            val size = f.optLong("filesize", -1L).takeIf { it > 0L }
+                ?: f.optLong("filesize_approx", -1L).takeIf { it > 0L }
+                ?: -1L
+            val tbr = effectiveFormatBitrateKbps(f)
 
             if (hasV && h > 0) {
                 val prev = bestByHeight[h]
-                val prevCombined = prev != null && prev.optString("acodec", "none") != "none"
+                val prevAcodec = prev?.optString("acodec", "none").orEmpty()
+                val prevCombined = prev != null && prevAcodec.isNotBlank() && !prevAcodec.equals("none", true)
                 val curCombined = hasA
+                val prevSize = prev?.let {
+                    it.optLong("filesize", -1L).takeIf { s -> s > 0L }
+                        ?: it.optLong("filesize_approx", -1L).takeIf { s -> s > 0L }
+                        ?: -1L
+                } ?: -1L
+                val prevTbr = prev?.let { effectiveFormatBitrateKbps(it) } ?: 0
                 val better = prev == null ||
                     (curCombined && !prevCombined) ||
                     (curCombined == prevCombined && ext == "mp4" && prev.optString("ext") != "mp4") ||
-                    (curCombined == prevCombined && tbr > prev.optDouble("tbr", 0.0))
+                    (curCombined == prevCombined && tbr > prevTbr) ||
+                    (curCombined == prevCombined && tbr == prevTbr && size > prevSize)
                 if (better) bestByHeight[h] = f
+            } else if (hasV) {
+                val prevSize = bestUnlabeledVideoFmt?.let {
+                    it.optLong("filesize", -1L).takeIf { s -> s > 0L }
+                        ?: it.optLong("filesize_approx", -1L).takeIf { s -> s > 0L }
+                        ?: -1L
+                } ?: -1L
+                val prevTbr = bestUnlabeledVideoFmt?.let { effectiveFormatBitrateKbps(it) } ?: 0
+                if (bestUnlabeledVideoFmt == null || size > prevSize || (size == prevSize && tbr > prevTbr)) {
+                    bestUnlabeledVideoFmt = f
+                }
             } else if (!hasV && hasA) {
                 val abr = f.optDouble("abr", tbr.toDouble()).toInt()
                 if (size > bestRawAudioSize) bestRawAudioSize = size
@@ -357,11 +441,12 @@ object YtdlpEngine {
         // Standard quality rungs (Seal-style): show Original for best height without duplicating an identical row
         val bestHeight = sortedHeights.firstOrNull()
         val bestFmt = bestHeight?.let { bestByHeight[it] }
-        if (bestFmt != null && bestHeight != null) {
+        if (bestFmt != null) {
             val fmtId = bestFmt.optString("format_id")
-            val hasA = bestFmt.optString("acodec", "none") != "none"
+            val rawAcodec = bestFmt.optString("acodec", "").trim()
+            val hasA = !rawAcodec.equals("none", true)
             val spec = if (hasA) "$fmtId/bv*+ba/b" else "$fmtId+ba/bv*+ba/b"
-            val tbr = bestFmt.optDouble("tbr", 0.0).toInt()
+            val tbr = effectiveFormatBitrateKbps(bestFmt)
             val (sizeBytes, isEst) = computeCombinedVideoSize(bestFmt, hasA, tbr)
             videoList += MediaOption(
                 id = "ytdlp_v_best",
@@ -381,7 +466,7 @@ object YtdlpEngine {
                 height = bestHeight,
                 fps = bestFmt.optDouble("fps", 0.0).toInt(),
                 videoCodec = shortCodecLabel(bestFmt.optString("vcodec")),
-                audioCodec = shortCodecLabel(bestFmt.optString("acodec")).ifBlank { if (!hasA) "AAC" else "" },
+                audioCodec = shortCodecLabel(rawAcodec).ifBlank { if (!hasA) "AAC" else "" },
                 hasVideo = true,
                 hasAudio = true,
                 needsMux = !hasA,
@@ -390,21 +475,49 @@ object YtdlpEngine {
                 posterUrl = thumb,
             )
         } else {
+            // Single/unlabeled format or direct root-level video metadata (common on short-video & generic sites)
+            val fallbackFmt = bestUnlabeledVideoFmt ?: j
+            val fmtId = fallbackFmt.optString("format_id").takeIf { it.isNotBlank() }
+            val rawAcodec = fallbackFmt.optString("acodec", "").trim()
+            val hasA = !rawAcodec.equals("none", true)
+            val tbr = effectiveFormatBitrateKbps(fallbackFmt)
+            val (sizeBytes, isEst) = computeCombinedVideoSize(fallbackFmt, hasA, tbr)
+            val inferredH = fallbackFmt.optInt("height", 0).takeIf { it > 0 }
+                ?: inferHeightFromHint(
+                    fallbackFmt.optString("resolution"),
+                    fallbackFmt.optString("format_note"),
+                    fallbackFmt.optString("url"),
+                )
+            val ext = fallbackFmt.optString("ext", "mp4").lowercase(Locale.ROOT)
+                .takeIf { it in setOf("mp4", "webm", "mkv", "mov") } ?: "mp4"
+            val spec = if (fmtId != null) {
+                if (hasA) "$fmtId/bv*+ba/b" else "$fmtId+ba/bv*+ba/b"
+            } else {
+                "bv*+ba/b"
+            }
             videoList += MediaOption(
                 id = "ytdlp_v_best",
                 url = pageUrl,
                 kind = MediaKind.VIDEO,
                 sourceKind = SourceKind.YTDLP,
                 title = title.ifBlank { "Video" },
-                qualityLabel = "Original",
-                qualityHeight = 9999,
-                ext = "mp4",
-                mime = "video/mp4",
+                qualityLabel = if (inferredH > 0) "Original (${inferredH}p)" else "Original",
+                qualityHeight = if (inferredH > 0) inferredH else 9999,
+                ext = ext,
+                mime = inferMimeFromName("v.$ext"),
+                sizeBytes = sizeBytes,
+                sizeIsEstimate = isEst,
+                bitrateKbps = tbr + if (!hasA) bestAudioKbps else 0,
                 durationSec = dur,
+                width = fallbackFmt.optInt("width", 0),
+                height = inferredH,
+                fps = fallbackFmt.optDouble("fps", 0.0).toInt(),
+                videoCodec = shortCodecLabel(fallbackFmt.optString("vcodec")),
+                audioCodec = shortCodecLabel(rawAcodec).ifBlank { if (!hasA) "AAC" else "" },
                 hasVideo = true,
                 hasAudio = true,
-                needsMux = false,
-                ytdlpFormatSpec = "bv*+ba/b",
+                needsMux = !hasA,
+                ytdlpFormatSpec = spec,
                 referer = pageUrl,
                 posterUrl = thumb,
             )
@@ -412,9 +525,10 @@ object YtdlpEngine {
         for (h in sortedHeights.drop(1).take(7)) {
             val f = bestByHeight[h] ?: continue
             val fmtId = f.optString("format_id")
-            val hasA = f.optString("acodec", "none") != "none"
+            val rawAcodec = f.optString("acodec", "").trim()
+            val hasA = !rawAcodec.equals("none", true)
             val spec = if (hasA) "$fmtId/bv*[height<=$h]+ba/b[height<=$h]" else "$fmtId+ba/bv*[height<=$h]+ba/b[height<=$h]"
-            val tbr = f.optDouble("tbr", 0.0).toInt()
+            val tbr = effectiveFormatBitrateKbps(f)
             val (sizeBytes, isEst) = computeCombinedVideoSize(f, hasA, tbr)
             videoList += MediaOption(
                 id = "ytdlp_v_${h}_$fmtId",
@@ -434,7 +548,7 @@ object YtdlpEngine {
                 height = h,
                 fps = f.optDouble("fps", 0.0).toInt(),
                 videoCodec = shortCodecLabel(f.optString("vcodec")),
-                audioCodec = shortCodecLabel(f.optString("acodec")).ifBlank { if (!hasA) "AAC" else "" },
+                audioCodec = shortCodecLabel(rawAcodec).ifBlank { if (!hasA) "AAC" else "" },
                 hasVideo = true,
                 hasAudio = true,
                 needsMux = !hasA,
@@ -524,6 +638,68 @@ object YtdlpEngine {
         )
     }
 
+    internal fun parseYtdlpDetailLine(line: String): String {
+        val trimmed = line.trim()
+        if (trimmed.isBlank()) return ""
+        val dlMatch = Regex(
+            """\[download]\s+([\d.]+)%\s+of\s+~?(\S+)(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?""",
+            RegexOption.IGNORE_CASE,
+        ).find(trimmed)
+        if (dlMatch != null) {
+            val speed = dlMatch.groupValues[3].takeIf { it.isNotBlank() && !it.equals("Unknown", true) }
+            val eta = dlMatch.groupValues[4].takeIf { it.isNotBlank() && !it.equals("Unknown", true) }
+            return buildList {
+                if (speed != null) add(speed)
+                if (eta != null) add("ETA $eta")
+            }.joinToString(" · ")
+        }
+        return when {
+            trimmed.contains("[Merger]", true) || trimmed.contains("Merging", true) -> "Merging audio & video…"
+            trimmed.contains("[ExtractAudio]", true) -> "Converting audio…"
+            trimmed.contains("[Fixup", true) -> "Finalizing media…"
+            trimmed.contains("ffmpeg", true) -> "Processing media…"
+            trimmed.contains("Downloading webpage", true) ||
+                trimmed.contains("Downloading android", true) ||
+                trimmed.contains("Downloading ios", true) ||
+                trimmed.contains("Downloading tv", true) ||
+                trimmed.contains("Downloading mweb", true) ||
+                trimmed.contains("Extracting URL", true) -> "Fetching video info…"
+            trimmed.contains("Got error:", true) || trimmed.contains("Retrying", true) -> "Retrying stream…"
+            else -> ""
+        }
+    }
+
+    internal fun buildFallbackFormatSpec(option: MediaOption): String {
+        if (option.kind == MediaKind.AUDIO) return "ba[ext=m4a]/ba/b"
+        val h = option.qualityHeight.takeIf { it in 144..4320 }
+        return if (h != null) {
+            "bv*[ext=mp4][height<=$h]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b"
+        } else {
+            "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+        }
+    }
+
+    internal fun extractErrorSummary(t: Throwable, lastErrorLine: String? = null): String {
+        val raw = listOfNotNull(
+            lastErrorLine?.takeIf { it.isNotBlank() },
+            t.message?.takeIf { it.isNotBlank() },
+            t.cause?.message?.takeIf { it.isNotBlank() },
+        ).joinToString("\n")
+        val errLine = raw.lines()
+            .map { it.trim() }
+            .lastOrNull { it.startsWith("ERROR:", true) }
+            ?.removePrefix("ERROR:")
+            ?.removePrefix("error:")
+            ?.trim()
+        val chosen = errLine?.takeIf { it.isNotBlank() }
+            ?: raw.lines().map { it.trim() }.firstOrNull { it.isNotBlank() }
+            ?: formatThrowableReason(t)
+        return chosen
+            .replace(Regex("^\\[[^]]+]\\s+[^:]+:\\s*"), "")
+            .trim()
+            .take(120)
+    }
+
     suspend fun download(
         ctx: Context,
         jobId: String,
@@ -535,15 +711,32 @@ object YtdlpEngine {
         isCancelled: () -> Boolean = { false },
         onProgress: (percent: Float, etaSec: Long, detail: String) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        if (!ensureInitialized(ctx)) throw IllegalStateException("Media extractor unavailable")
+        if (!ensureInitialized(ctx)) {
+            val detail = lastInitError?.takeIf { it.isNotBlank() }
+            throw IllegalStateException(
+                if (detail != null) "Media extractor unavailable ($detail)" else "Media extractor unavailable",
+            )
+        }
         val cookieFile = writeTempCookies(ctx, cookieNetscape)
         val outParent = targetBaseNoExt.parentFile ?: ctx.cacheDir
         outParent.mkdirs()
         val template = "${targetBaseNoExt.absolutePath}.%(ext)s"
         val targetUrl = normalizeExtractorUrl(option.url)
         val isYouTube = isYouTubeUrl(targetUrl)
+        val hasAria2cBinary = File(ctx.applicationInfo.nativeLibraryDir, "libaria2c.so").exists()
+        val attemptCounter = java.util.concurrent.atomic.AtomicInteger(0)
+        var lastErrorLine: String? = null
 
-        fun buildRequest(allowAria2c: Boolean, clientArgs: String? = null, useCookies: Boolean = true): YoutubeDLRequest {
+        fun buildRequest(
+            allowAria2c: Boolean,
+            clientArgs: String? = null,
+            useCookies: Boolean = true,
+            sendHeaders: Boolean = true,
+            formatOverride: String? = null,
+            retries: Int = 6,
+            fragmentRetries: Int = 8,
+            socketTimeoutSec: Int = 20,
+        ): YoutubeDLRequest {
             val isAdaptiveStream = targetUrl.contains(".m3u8", true) ||
                 targetUrl.contains(".mpd", true) ||
                 option.sourceKind == SourceKind.HLS ||
@@ -553,54 +746,75 @@ object YtdlpEngine {
                 addOption("--newline")
                 addOption("--continue")
                 addOption("--part")
-                addOption("--retries", "20")
-                addOption("--fragment-retries", "20")
+                addOption("--retries", retries.toString())
+                addOption("--fragment-retries", fragmentRetries.toString())
                 addOption("--file-access-retries", "5")
-                addOption("--retry-sleep", "fragment:exp=1:15")
-                addOption("--concurrent-fragments", "8")
-                addOption("--socket-timeout", "30")
+                addOption("--retry-sleep", "fragment:exp=1:8")
+                addOption("--concurrent-fragments", if (isYouTube) "4" else "6")
+                addOption("--socket-timeout", socketTimeoutSec.toString())
                 if (isYouTube) {
-                    val effectiveClient = clientArgs ?: if (useCookies && cookieFile != null) "youtube:player_client=tv,mweb,web" else "youtube:player_client=android,ios,mweb"
+                    val effectiveClient = clientArgs ?: if (useCookies && cookieFile != null) {
+                        "youtube:player_client=tv,mweb,web"
+                    } else {
+                        "youtube:player_client=android,ios,mweb"
+                    }
                     addOption("--extractor-args", effectiveClient)
                 }
                 addOption("-o", template)
-                if (!isYouTube && userAgent.isNotBlank()) addOption("--user-agent", userAgent)
-                if (!isYouTube && option.referer.isNotBlank()) addOption("--referer", option.referer)
-                if (!isYouTube && option.origin.isNotBlank()) addOption("--add-header", "Origin:${option.origin}")
+                if (!isYouTube && sendHeaders && userAgent.isNotBlank()) addOption("--user-agent", userAgent)
+                if (!isYouTube && sendHeaders && option.referer.isNotBlank()) addOption("--referer", option.referer)
+                if (!isYouTube && sendHeaders && option.origin.isNotBlank()) addOption("--add-header", "Origin:${option.origin}")
                 if (useCookies && cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
 
                 if (option.kind == MediaKind.AUDIO && option.audioConvertFormat.isNotBlank()) {
-                    addOption("-f", option.ytdlpFormatSpec.ifBlank { "ba/b" })
+                    addOption("-f", formatOverride ?: option.ytdlpFormatSpec.ifBlank { "ba/b" })
                     addOption("-x")
                     addOption("--audio-format", option.audioConvertFormat)
                     addOption("--audio-quality", "0")
                 } else {
-                    addOption("-f", option.ytdlpFormatSpec.ifBlank { "bv*+ba/b" })
+                    addOption("-f", formatOverride ?: option.ytdlpFormatSpec.ifBlank { buildFallbackFormatSpec(option) })
                     if (option.kind == MediaKind.VIDEO) {
                         addOption("--merge-output-format", "mp4")
-                        addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
+                        addOption("--postprocessor-args", "Merger+ffmpeg:-movflags +faststart")
                     }
                 }
-                if (allowAria2c && option.audioConvertFormat.isBlank() && !isAdaptiveStream) {
-                    addOption("--downloader", "aria2c")
+                // youtubedl-android requires exact binary name "libaria2c.so" so it injects --ca-certificate & --summary-interval.
+                // Only use aria2c for larger non-YouTube HTTP downloads (>=10 MB); short/unknown-size clips are faster & safer natively.
+                if (allowAria2c && hasAria2cBinary && !isYouTube && option.sizeBytes >= 10_000_000L &&
+                    option.audioConvertFormat.isBlank() && !isAdaptiveStream
+                ) {
+                    addOption("--downloader", "libaria2c.so")
                     addOption(
                         "--downloader-args",
-                        "aria2c:-x 8 -s 8 -k 1M --continue=true --auto-file-renaming=false --file-allocation=none",
+                        "aria2c:-x 4 -s 4 -k 1M --max-tries=2 --retry-wait=1 --timeout=15 --connect-timeout=10 --continue=true --auto-file-renaming=false --file-allocation=none",
                     )
                 }
             }
         }
 
-        fun runAndLocate(allowAria2c: Boolean, clientArgs: String? = null, useCookies: Boolean = true): File {
-            val req = buildRequest(allowAria2c, clientArgs, useCookies)
-            YoutubeDL.getInstance().execute(req, jobId) { progress, eta, line ->
-                val detail = when {
-                    line.contains("[Merger]", true) || line.contains("Merging", true) -> "Merging audio & video…"
-                    line.contains("[ExtractAudio]", true) -> "Converting audio…"
-                    line.contains("ffmpeg", true) -> "Processing media…"
-                    else -> ""
+        fun runAndLocate(
+            allowAria2c: Boolean,
+            clientArgs: String? = null,
+            useCookies: Boolean = true,
+            sendHeaders: Boolean = true,
+            formatOverride: String? = null,
+            retries: Int = 6,
+            fragmentRetries: Int = 8,
+            socketTimeoutSec: Int = 20,
+        ): File {
+            val attemptId = "${jobId}_a${attemptCounter.incrementAndGet()}_${System.currentTimeMillis() and 0xFFFF}"
+            activeAttemptIds[jobId] = attemptId
+            val req = buildRequest(allowAria2c, clientArgs, useCookies, sendHeaders, formatOverride, retries, fragmentRetries, socketTimeoutSec)
+            try {
+                YoutubeDL.getInstance().execute(req, attemptId) { progress, eta, line ->
+                    if (line.contains("ERROR:", true)) {
+                        lastErrorLine = line.trim()
+                    }
+                    val detail = parseYtdlpDetailLine(line)
+                    onProgress(progress, eta, detail)
                 }
-                onProgress(progress, eta, detail)
+            } finally {
+                activeAttemptIds.remove(jobId, attemptId)
             }
             val expectedExt = option.audioConvertFormat.ifBlank { option.ext }.ifBlank { "mp4" }
             val exact = File("${targetBaseNoExt.absolutePath}.$expectedExt")
@@ -609,9 +823,9 @@ object YtdlpEngine {
             } else {
                 val prefix = targetBaseNoExt.name + "."
                 outParent.listFiles()
-                    ?.filter { it.name.startsWith(prefix) && it.length() > 0L }
+                    ?.filter { it.name.startsWith(prefix) && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && it.length() > 0L }
                     ?.maxByOrNull { it.lastModified() }
-                    ?: throw IllegalStateException("Output media file missing")
+                    ?: throw IllegalStateException(lastErrorLine ?: "Output media file missing")
             }
             val check = MediaOutputValidator.validate(located, option.kind)
             if (!check.valid) throw IllegalStateException(check.reason)
@@ -620,28 +834,85 @@ object YtdlpEngine {
 
         try {
             if (isCancelled()) throw IllegalStateException("Cancelled")
-            if (useAria2c) {
+            val fallbackSpec = buildFallbackFormatSpec(option)
+            if (isYouTube) {
+                val attempts = buildList {
+                    if (cookieFile != null) {
+                        add(Triple("youtube:player_client=tv,mweb,web", true, null))
+                    }
+                    add(Triple("youtube:player_client=android,ios,mweb", false, fallbackSpec))
+                    add(Triple("youtube:player_client=web_safari,ios", false, "b[ext=mp4]/bv*+ba/b"))
+                }
+                var lastFailure: Throwable? = null
+                for ((idx, attempt) in attempts.withIndex()) {
+                    if (isCancelled()) throw IllegalStateException("Cancelled")
+                    val (clients, sendCookies, fmtOverride) = attempt
+                    if (idx > 0) onProgress(-1f, -1L, "Trying fallback stream…")
+                    try {
+                        return@withContext runAndLocate(
+                            allowAria2c = false,
+                            clientArgs = clients,
+                            useCookies = sendCookies,
+                            formatOverride = fmtOverride,
+                            retries = if (idx == 0) 3 else 4,
+                            fragmentRetries = if (idx == 0) 4 else 6,
+                            socketTimeoutSec = 15,
+                        )
+                    } catch (t: Throwable) {
+                        lastFailure = t
+                        if (isCancelled() || isDrmErrorText(t.message.orEmpty()) || isDrmErrorText(lastErrorLine.orEmpty())) {
+                            throw IllegalStateException(extractErrorSummary(t, lastErrorLine), t)
+                        }
+                        Log.w(TAG, "YouTube download attempt ${idx + 1} ($clients) failed: ${extractErrorSummary(t, lastErrorLine)}", t)
+                    }
+                }
+                val err = lastFailure ?: IllegalStateException("Download failed")
+                throw IllegalStateException(extractErrorSummary(err, lastErrorLine), err)
+            }
+
+            if (useAria2c && hasAria2cBinary && option.sizeBytes >= 10_000_000L) {
                 try {
-                    return@withContext runAndLocate(allowAria2c = true)
+                    return@withContext runAndLocate(allowAria2c = true, retries = 3, fragmentRetries = 4, socketTimeoutSec = 15)
                 } catch (t: Throwable) {
-                    if (isCancelled() || isDrmErrorText(t.message.orEmpty())) throw t
+                    if (isCancelled() || isDrmErrorText(t.message.orEmpty()) || isDrmErrorText(lastErrorLine.orEmpty())) {
+                        throw IllegalStateException(extractErrorSummary(t, lastErrorLine), t)
+                    }
                     Log.w(TAG, "aria2c download failed, retrying with native yt-dlp downloader", t)
                 }
             }
             if (isCancelled()) throw IllegalStateException("Cancelled")
             try {
-                runAndLocate(allowAria2c = false)
+                return@withContext runAndLocate(allowAria2c = false, retries = 4, fragmentRetries = 5, socketTimeoutSec = 15)
             } catch (t: Throwable) {
-                if (!isYouTube || isCancelled() || isDrmErrorText(t.message.orEmpty())) throw t
-                Log.w(TAG, "Primary YouTube client download failed, retrying with alternate client", t)
-                runAndLocate(allowAria2c = false, clientArgs = "youtube:player_client=android,ios,mweb", useCookies = false)
+                if (isCancelled() || isDrmErrorText(t.message.orEmpty()) || isDrmErrorText(lastErrorLine.orEmpty())) {
+                    throw IllegalStateException(extractErrorSummary(t, lastErrorLine), t)
+                }
+                Log.w(TAG, "Primary non-YouTube download failed, retrying with fallback format/headers", t)
+                onProgress(-1f, -1L, "Trying fallback stream…")
+                try {
+                    return@withContext runAndLocate(
+                        allowAria2c = false,
+                        useCookies = false,
+                        sendHeaders = false,
+                        formatOverride = fallbackSpec,
+                        retries = 3,
+                        fragmentRetries = 4,
+                        socketTimeoutSec = 15,
+                    )
+                } catch (t2: Throwable) {
+                    throw IllegalStateException(extractErrorSummary(t2, lastErrorLine), t2)
+                }
             }
         } finally {
+            activeAttemptIds.remove(jobId)
             cookieFile?.delete()
         }
     }
 
     fun cancel(jobId: String) {
+        activeAttemptIds.remove(jobId)?.let { attemptId ->
+            runCatching { YoutubeDL.getInstance().destroyProcessById(attemptId) }
+        }
         runCatching { YoutubeDL.getInstance().destroyProcessById(jobId) }
     }
 

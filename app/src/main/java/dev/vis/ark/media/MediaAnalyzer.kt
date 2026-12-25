@@ -285,7 +285,7 @@ object MediaAnalyzer {
                 }
             }
             if (probe != null) {
-                outFlow.value = mergeWithProbe(outFlow.value, probe!!)
+                outFlow.value = mergeWithProbe(outFlow.value, probe)
             } else {
                 outFlow.value = outFlow.value.copy(analyzing = false, probingExtractor = false)
             }
@@ -479,9 +479,19 @@ object MediaAnalyzer {
                             }
                         }
                     } else if (u.startsWith("http") || body != null) {
-                        val segCount = mediaPlaylist?.segments?.size ?: 0
+                        val segs = mediaPlaylist?.segments.orEmpty()
+                        val segCount = segs.size
+                        val inferredH = YtdlpEngine.inferHeightFromHint(u)
                         val durLabel = formatMediaDuration(effDurSec)
+                        val estSegBytes = if (segCount > 0) {
+                            val firstSegUrl = segs.first().url
+                            if (firstSegUrl.startsWith("http")) {
+                                val one = probeDirectContentLength(firstSegUrl, effReferer, effOrigin, cookieHeader, ua)
+                                if (one > 0L) one * segCount.toLong() else -1L
+                            } else -1L
+                        } else -1L
                         val label = when {
+                            inferredH > 0 -> "${inferredH}p"
                             segCount > 0 && durLabel.isNotBlank() -> "HLS · $durLabel"
                             segCount > 0 -> "HLS · $segCount segs"
                             else -> "HLS Stream"
@@ -493,9 +503,13 @@ object MediaAnalyzer {
                             sourceKind = SourceKind.HLS,
                             title = pageTitle,
                             qualityLabel = label,
+                            qualityHeight = inferredH,
                             ext = "mp4",
                             mime = "video/mp4",
+                            sizeBytes = estSegBytes,
+                            sizeIsEstimate = estSegBytes > 0L,
                             durationSec = effDurSec,
+                            height = inferredH,
                             segmentCount = segCount,
                             inlineManifestText = body.orEmpty(),
                             referer = effReferer,
@@ -660,17 +674,20 @@ object MediaAnalyzer {
                     // Direct video (.mp4, .webm, .mkv, .mov) — skip adaptive byte-range chunks (e.g. YouTube videoplayback)
                     if (!isAdaptiveChunkUrl(u) && u.startsWith("http")) {
                         val ext = extFromUrlOrMime(u, mime, "mp4")
+                        val inferredH = YtdlpEngine.inferHeightFromHint(u)
                         videos += MediaOption(
                             id = "net_v_${u.hashCode()}",
                             url = u,
                             kind = MediaKind.VIDEO,
                             sourceKind = SourceKind.DIRECT,
                             title = guessTitleFromUrl(u, pageTitle),
-                            qualityLabel = "${ext.uppercase(Locale.ROOT)} · Original",
+                            qualityLabel = if (inferredH > 0) "${inferredH}p" else "${ext.uppercase(Locale.ROOT)} · Original",
+                            qualityHeight = inferredH,
                             ext = ext,
                             mime = mime.ifBlank { inferMimeFromName("v.$ext") },
                             sizeBytes = evt.sizeBytes,
                             durationSec = domDurationSec,
+                            height = inferredH,
                             hasVideo = true,
                             hasAudio = true,
                             referer = effReferer,
@@ -827,7 +844,7 @@ object MediaAnalyzer {
         val probeTargets = (videos + audios)
             .filter { it.sourceKind == SourceKind.DIRECT && it.sizeBytes <= 0L && it.url.startsWith("http") }
             .distinctBy { it.url }
-            .take(6)
+            .take(10)
         val probedSizes: Map<String, Long> = if (probeTargets.isNotEmpty()) {
             coroutineScope {
                 probeTargets.map { target ->
@@ -888,7 +905,28 @@ object MediaAnalyzer {
         val videos = if (drm != DrmStatus.NONE && cur.videos.isEmpty() && probe.videos.isEmpty()) {
             emptyList()
         } else {
-            val combined = probe.videos + cur.videos.map {
+            val passiveFull = cur.videos.filter { !it.isPartialBuffer }
+            val enrichedProbeVideos = if (probe.videos.size == 1 && passiveFull.isNotEmpty()) {
+                val bestPassiveSize = passiveFull.maxOfOrNull { it.sizeBytes } ?: -1L
+                val bestPassiveHeight = passiveFull.maxOfOrNull { it.qualityHeight } ?: 0
+                val p = probe.videos[0]
+                val nextSize = if (p.sizeBytes <= 0L && bestPassiveSize > 0L) bestPassiveSize else p.sizeBytes
+                val nextHeight = if ((p.qualityHeight <= 0 || p.qualityHeight >= 9999) && bestPassiveHeight in 144..4320) bestPassiveHeight else p.qualityHeight
+                val nextLabel = if (p.qualityLabel == "Original" && nextHeight in 144..4320) "Original (${nextHeight}p)" else p.qualityLabel
+                listOf(
+                    p.copy(
+                        sizeBytes = nextSize,
+                        sizeIsEstimate = if (p.sizeBytes <= 0L && bestPassiveSize > 0L) {
+                            passiveFull.firstOrNull { it.sizeBytes == bestPassiveSize }?.sizeIsEstimate ?: false
+                        } else p.sizeIsEstimate,
+                        qualityHeight = nextHeight,
+                        height = if (p.height <= 0 && nextHeight in 144..4320) nextHeight else p.height,
+                        qualityLabel = nextLabel,
+                    ),
+                )
+            } else probe.videos
+
+            val combined = enrichedProbeVideos + cur.videos.map {
                 if (it.durationSec == 0 && probe.durationSec > 0) {
                     val est = if (it.sizeBytes <= 0L) estimateMediaSizeBytes(it.bitrateKbps, probe.durationSec) else it.sizeBytes
                     it.copy(

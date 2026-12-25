@@ -2091,16 +2091,22 @@ object Downloads {
         main.post {
             if (active[d.id] !== d) return@post
             d.rate = 0L
-            d.statusDetail = ""
+            val cleanReason = reason?.trim()?.takeIf { it.isNotBlank() }?.take(120).orEmpty()
+            d.statusDetail = if (canRetry) cleanReason else ""
             if (canRetry) {
                 d.state = State.Failed
                 persistActive()
-                Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) {
+                val msg = if (cleanReason.isNotBlank()) {
+                    "Download stopped: %s".t(cleanReason)
+                } else {
+                    "Download stopped: %s".t(d.name)
+                }
+                Browser.host?.snack(msg, "Retry".t) {
                     retry(ctx, d.id)
                 }
             } else {
                 discard(ctx, d)
-                Browser.host?.snack(reason ?: "Download failed: %s".t(d.name))
+                Browser.host?.snack(cleanReason.ifBlank { "Download failed: %s".t(d.name) })
             }
             Notifier.failed(ctx, d, reason, canRetry)
             DownloadService.sync(ctx)

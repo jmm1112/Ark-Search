@@ -519,4 +519,89 @@ class MediaDownloaderTest {
         val bare = UnsatisfiedLinkError()
         assertEquals("UnsatisfiedLinkError", YtdlpEngine.formatThrowableReason(bare))
     }
+
+    @Test
+    fun ytdlpProgressDetailFallbackFormatAndErrorSummaryWorkCleanly() {
+        assertEquals(
+            "4.52MiB/s · ETA 02:34",
+            YtdlpEngine.parseYtdlpDetailLine("[download]  12.3% of  824.00MiB at    4.52MiB/s ETA 02:34"),
+        )
+        assertEquals(
+            "Merging audio & video…",
+            YtdlpEngine.parseYtdlpDetailLine("[Merger] Merging formats into \"out.mp4\""),
+        )
+        assertEquals(
+            "Fetching video info…",
+            YtdlpEngine.parseYtdlpDetailLine("[youtube] Downloading android player API JSON"),
+        )
+
+        val opt1080 = MediaOption(
+            id = "yt1080",
+            url = "https://www.youtube.com/watch?v=abc",
+            kind = MediaKind.VIDEO,
+            sourceKind = SourceKind.YTDLP,
+            title = "Demo",
+            qualityLabel = "Original (1080p)",
+            qualityHeight = 1080,
+        )
+        assertEquals(
+            "bv*[ext=mp4][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
+            YtdlpEngine.buildFallbackFormatSpec(opt1080),
+        )
+
+        val ex = IllegalStateException("Process exited with code 1")
+        assertEquals(
+            "HTTP Error 403: Forbidden",
+            YtdlpEngine.extractErrorSummary(ex, "ERROR: [youtube] abc123: HTTP Error 403: Forbidden"),
+        )
+    }
+
+    @Test
+    fun nonYouTubeShortVideoResolutionAndBitrateInferenceWork() {
+        assertEquals(1080, YtdlpEngine.inferHeightFromHint("1920x1080"))
+        assertEquals(720, YtdlpEngine.inferHeightFromHint("720x1280"))
+        assertEquals(480, YtdlpEngine.inferHeightFromHint("https://cdn.example.com/clips/480p/video.mp4"))
+        assertEquals(2160, YtdlpEngine.inferHeightFromHint("4K"))
+        assertEquals(0, YtdlpEngine.inferHeightFromHint("https://cdn.example.com/clip.mp4"))
+
+        val f = JSONObject("""{"vbr": 1800.0, "abr": 128.0}""")
+        assertEquals(1928, YtdlpEngine.effectiveFormatBitrateKbps(f))
+
+        // Generic short-video payload missing vcodec & tbr, using resolution + vbr + filesize_approx
+        val shortJson = JSONObject(
+            """
+            {
+              "title": "Short Clip",
+              "duration": 20,
+              "formats": [
+                {"format_id": "hd", "ext": "mp4", "resolution": "720x1280", "vbr": 2000.0, "filesize_approx": 5500000}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val parsed = YtdlpEngine.parseProbeJson("https://site.example.com/reel/123", shortJson)
+        assertEquals(1, parsed.videos.size)
+        val v = parsed.videos[0]
+        assertEquals(720, v.qualityHeight)
+        assertEquals("Original (720p)", v.qualityLabel)
+        assertEquals(5_500_000L, v.sizeBytes)
+        assertTrue(v.sizeIsEstimate)
+
+        // Root-level single direct format (no formats array)
+        val rootOnlyJson = JSONObject(
+            """
+            {
+              "title": "Direct Video",
+              "duration": 15,
+              "ext": "mp4",
+              "filesize": 3200000,
+              "url": "https://cdn.example.com/direct_1080p.mp4"
+            }
+            """.trimIndent(),
+        )
+        val rootParsed = YtdlpEngine.parseProbeJson("https://site.example.com/v/9", rootOnlyJson)
+        assertEquals(1, rootParsed.videos.size)
+        assertEquals(3_200_000L, rootParsed.videos[0].sizeBytes)
+        assertEquals(1080, rootParsed.videos[0].qualityHeight)
+    }
 }

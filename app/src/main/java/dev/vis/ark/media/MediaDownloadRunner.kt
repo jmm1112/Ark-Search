@@ -196,13 +196,15 @@ object MediaDownloadRunner {
                     handleCancelled(ctx, d)
                 } else {
                     // Keep tempDir on recoverable network errors so Retry resumes instead of starting over!
-                    val reason = if (YtdlpEngine.isDrmErrorText(t.message.orEmpty())) {
+                    val summary = YtdlpEngine.extractErrorSummary(t)
+                    val reason = if (YtdlpEngine.isDrmErrorText(t.message.orEmpty()) || YtdlpEngine.isDrmErrorText(summary)) {
                         tempDir.deleteRecursively()
                         "DRM-protected media cannot be downloaded".t
                     } else {
-                        t.message?.takeIf { it.isNotBlank() } ?: "Download failed".t
+                        summary.ifBlank { "Download failed".t }
                     }
-                    val canRetry = !d.private && spec.option.sourceKind != SourceKind.MSE && !YtdlpEngine.isDrmErrorText(t.message.orEmpty())
+                    val canRetry = !d.private && spec.option.sourceKind != SourceKind.MSE &&
+                        !YtdlpEngine.isDrmErrorText(t.message.orEmpty()) && !YtdlpEngine.isDrmErrorText(summary)
                     if (!canRetry) tempDir.deleteRecursively()
                     Downloads.failExternal(ctx, d, reason, canRetry = canRetry)
                 }
@@ -241,16 +243,20 @@ object MediaDownloadRunner {
         ) { pct, etaSec, detail ->
             if (d.cancel) return@download
             val now = System.currentTimeMillis()
-            if (pct >= 0f) {
-                if (d.total <= 0L) d.total = 100L
-                d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+            val nextDetail = when {
+                detail.isNotBlank() -> detail
+                etaSec > 0L -> "%s s left".t(etaSec)
+                else -> ""
             }
-            if (detail.isNotBlank()) d.statusDetail = detail
-            else if (etaSec > 0L) d.statusDetail = "%s s left".t(etaSec)
-            if (now - lastNotify > 450L) {
+            if (now - lastNotify > 250L || (detail.isNotBlank() && detail != d.statusDetail)) {
                 lastNotify = now
                 main.post {
                     if (Downloads.active[d.id] === d && d.state == Downloads.State.Running) {
+                        if (pct >= 0f) {
+                            if (d.total <= 0L) d.total = 100L
+                            d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+                        }
+                        if (nextDetail.isNotBlank()) d.statusDetail = nextDetail
                         Notifier.progress(ctx, d.id, d.name, d.progress, d.statusDetail.ifBlank { Downloads.speedText(ctx, d) })
                         DownloadService.sync(ctx)
                     }
