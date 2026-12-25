@@ -174,6 +174,20 @@ internal fun computeDeckCardTransform(
     )
 }
 
+/**
+ * Computes signed deck distance from the focused card, accounting for reversed pager layout
+ * (used when Recent tabs first places the newest tab at index 0 with older tabs fanning left).
+ */
+internal fun deckSignedDistance(
+    page: Int,
+    currentPage: Int,
+    offsetFraction: Float,
+    reversed: Boolean,
+): Float {
+    val raw = (page - currentPage) - offsetFraction
+    return if (reversed) -raw else raw
+}
+
 /** Returns true when a horizontal swipe in grid view has passed the dismiss threshold (either left or right). */
 internal fun shouldDismissHorizontalSwipe(offsetPx: Float, thresholdPx: Float): Boolean =
     offsetPx.absoluteValue >= thresholdPx
@@ -839,8 +853,10 @@ fun TabSwitcher(
                                 stiffness = Spring.StiffnessMediumLow,
                             ),
                         )
+                        val recentFirst = Prefs.tabSortRecent
                         HorizontalPager(
                             state = pager,
+                            reverseLayout = recentFirst,
                             contentPadding = PaddingValues(horizontal = horizontalPad),
                             pageSpacing = 0.dp,
                             beyondViewportPageCount = 3,
@@ -858,7 +874,12 @@ fun TabSwitcher(
                                     .layout { measurable, constraints ->
                                         val placeable = measurable.measure(constraints)
                                         layout(placeable.width, placeable.height) {
-                                            val signedDistance = (page - pager.currentPage) - pager.currentPageOffsetFraction
+                                            val signedDistance = deckSignedDistance(
+                                                page = page,
+                                                currentPage = pager.currentPage,
+                                                offsetFraction = pager.currentPageOffsetFraction,
+                                                reversed = recentFirst,
+                                            )
                                             val transform = computeDeckCardTransform(
                                                 signedDistance = signedDistance,
                                                 cardWidthPx = placeable.width.toFloat(),

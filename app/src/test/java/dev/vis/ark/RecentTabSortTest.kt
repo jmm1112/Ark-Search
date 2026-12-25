@@ -55,4 +55,19 @@ class RecentTabSortTest {
         assertEquals(emptyList<Tab>(), Browser.sortTabsForDisplay(emptyList(), recentFirst = true))
         assertEquals(emptyList<Tab>(), Browser.sortTabsForDisplay(emptyList(), recentFirst = false))
     }
+
+    @Test
+    fun reversedDeckTucksOlderCardsFromLeftTowardCenter() {
+        // In reversed mode, page 1 (older tab) sits to the LEFT of page 0 (current tab).
+        // Its signedDistance must be negative so translationX is positive (tucking right behind page 0).
+        val sd = dev.vis.ark.ui.deckSignedDistance(page = 1, currentPage = 0, offsetFraction = 0f, reversed = true)
+        assertEquals(-1f, sd, 0.0001f)
+        val transform = dev.vis.ark.ui.computeDeckCardTransform(sd, cardWidthPx = 1000f, cascadeStepPx = 10f)
+        assertEquals(240f, transform.translationX, 0.01f)
+
+        val normalSd = dev.vis.ark.ui.deckSignedDistance(page = 1, currentPage = 0, offsetFraction = 0f, reversed = false)
+        assertEquals(1f, normalSd, 0.0001f)
+        val normalTransform = dev.vis.ark.ui.computeDeckCardTransform(normalSd, cardWidthPx = 1000f, cascadeStepPx = 10f)
+        assertEquals(-240f, normalTransform.translationX, 0.01f)
+    }
 }
