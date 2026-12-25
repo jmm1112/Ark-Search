@@ -523,7 +523,8 @@ object Browser {
         }
         showBar()
         if (t != null) {
-            t.lastUsed = System.currentTimeMillis()
+            val maxUsed = tabs.maxOfOrNull { it.lastUsed } ?: 0L
+            t.lastUsed = maxOf(System.currentTimeMillis(), maxUsed + 1L)
             if (!t.isShowingBrowseAi) whenOpen(t, ensureSession(t))
         }
         viewEpoch++
@@ -580,10 +581,22 @@ object Browser {
         return t
     }
 
+    /**
+     * Sorts tabs for display: pinned tabs always stay first. When [recentFirst] is true,
+     * the most recently opened tab moves to the front of its section (pinned or unpinned).
+     */
+    internal fun sortTabsForDisplay(list: List<Tab>, recentFirst: Boolean): List<Tab> =
+        if (recentFirst) {
+            list.sortedWith(compareBy<Tab> { !it.pinned }.thenByDescending { it.lastUsed })
+        } else {
+            list.sortedBy { !it.pinned }
+        }
+
     /** The tabs the bottom bar and the switcher work through: one kind (normal or private), in the current space, pinned first. */
-    fun visibleTabs(private: Boolean): List<Tab> {
+    fun visibleTabs(private: Boolean, recentFirst: Boolean = Prefs.isReady && Prefs.tabSortRecent): List<Tab> {
         val sp = if (private) 0 else dev.vis.ark.data.Spaces.current
-        return tabs.filter { it.private == private && (sp == 0 || it.space == sp) }.sortedBy { !it.pinned }
+        val filtered = tabs.filter { it.private == private && (sp == 0 || it.space == sp) }
+        return sortTabsForDisplay(filtered, recentFirst = recentFirst)
     }
 
     fun reopenLast() { closed.firstOrNull()?.let { reopen(it) } }

@@ -1,0 +1,465 @@
+package dev.vis.ark.browser
+
+import kotlinx.coroutines.Job
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.Closeable
+import java.io.File
+import java.net.HttpURLConnection
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * Gopeed / AB Download Manager / aria2-inspired download engine primitives:
+ *  - Instant per-download cancellation registry (coroutine Jobs, HTTP connections, streams, child processes)
+ *  - Adaptive multi-connection chunk planning & dynamic work-stealing chunk splitting
+ *  - Persistent JSON checkpoints for chunked HTTP, direct HTTP, and HLS/DASH segment resumption
+ *  - Strict ETag / Last-Modified / Content-Length resume identity validation
+ */
+object DownloadEngine {
+    const val MIN_SPLIT_BYTES = 2L * 1024 * 1024          // 2 MB minimum per chunk
+    const val MIN_WORK_STEAL_REMAINING = 4L * 1024 * 1024 // split only if remaining >= 4 MB
+    const val DEFAULT_MAX_CONNECTIONS = 8
+
+    /** Dedicated daemon executor so socket/stream teardown runs immediately without blocking the UI thread. */
+    private val abortExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "ark-dl-abort").apply { isDaemon = true }
+    }
+
+    /** Tracks active resources per download ID for instant teardown on Pause or Cancel. */
+    class CancelRegistry {
+        private val jobs = ConcurrentHashMap<Long, MutableSet<Job>>()
+        private val closeables = ConcurrentHashMap<Long, MutableSet<Closeable>>()
+        private val connections = ConcurrentHashMap<Long, MutableSet<HttpURLConnection>>()
+        private val processes = ConcurrentHashMap<Long, MutableSet<Process>>()
+
+        fun registerJob(id: Long, job: Job) {
+            jobs.computeIfAbsent(id) { Collections.synchronizedSet(HashSet()) }.add(job)
+        }
+
+        fun unregisterJob(id: Long, job: Job) {
+            jobs[id]?.remove(job)
+            if (jobs[id]?.isEmpty() == true) jobs.remove(id)
+        }
+
+        fun registerCloseable(id: Long, c: Closeable) {
+            closeables.computeIfAbsent(id) { Collections.synchronizedSet(HashSet()) }.add(c)
+        }
+
+        fun unregisterCloseable(id: Long, c: Closeable) {
+            closeables[id]?.remove(c)
+            if (closeables[id]?.isEmpty() == true) closeables.remove(id)
+        }
+
+        fun registerConnection(id: Long, conn: HttpURLConnection) {
+            connections.computeIfAbsent(id) { Collections.synchronizedSet(HashSet()) }.add(conn)
+        }
+
+        fun unregisterConnection(id: Long, conn: HttpURLConnection) {
+            connections[id]?.remove(conn)
+            if (connections[id]?.isEmpty() == true) connections.remove(id)
+        }
+
+        fun registerProcess(id: Long, proc: Process) {
+            processes.computeIfAbsent(id) { Collections.synchronizedSet(HashSet()) }.add(proc)
+        }
+
+        fun unregisterProcess(id: Long, proc: Process) {
+            processes[id]?.remove(proc)
+            if (processes[id]?.isEmpty() == true) processes.remove(id)
+        }
+
+        fun abort(id: Long, onTeardownDone: (() -> Unit)? = null) {
+            val jobSnap = jobs.remove(id)?.let { synchronized(it) { it.toList() } }.orEmpty()
+            val closeSnap = closeables.remove(id)?.let { synchronized(it) { it.toList() } }.orEmpty()
+            val connSnap = connections.remove(id)?.let { synchronized(it) { it.toList() } }.orEmpty()
+            val procSnap = processes.remove(id)?.let { synchronized(it) { it.toList() } }.orEmpty()
+
+            // Cancel coroutine jobs immediately (non-blocking)
+            jobSnap.forEach { runCatching { it.cancel() } }
+
+            if (closeSnap.isEmpty() && connSnap.isEmpty() && procSnap.isEmpty()) {
+                onTeardownDone?.invoke()
+                return
+            }
+
+            // Close streams, disconnect sockets, and kill child processes immediately off the UI thread
+            // so blocking read() calls unwind in milliseconds instead of waiting for timeouts.
+            abortExecutor.execute {
+                closeSnap.forEach { runCatching { it.close() } }
+                connSnap.forEach { runCatching { it.disconnect() } }
+                procSnap.forEach { proc ->
+                    runCatching { proc.destroyForcibly() }
+                }
+                onTeardownDone?.invoke()
+            }
+        }
+
+        fun abortAll() {
+            val ids = (jobs.keys + closeables.keys + connections.keys + processes.keys).toSet()
+            ids.forEach { abort(it) }
+        }
+
+        fun clear(id: Long) {
+            jobs.remove(id)
+            closeables.remove(id)
+            connections.remove(id)
+            processes.remove(id)
+        }
+
+        internal fun activeCount(id: Long): Int =
+            (jobs[id]?.size ?: 0) +
+                (closeables[id]?.size ?: 0) +
+                (connections[id]?.size ?: 0) +
+                (processes[id]?.size ?: 0)
+    }
+
+    val registry = CancelRegistry()
+
+    // ------------------------------------------------------------------ Adaptive Chunking & Work-Stealing
+
+    data class ChunkState(
+        val index: Int,
+        val start: Long,
+        val end: Long,
+        val written: Long = 0L,
+        val filePart: String = "part_$index",
+    ) {
+        val length: Long get() = (end - start + 1L).coerceAtLeast(0L)
+        val remaining: Long get() = (length - written).coerceAtLeast(0L)
+        val currentStart: Long get() = start + written
+        val isComplete: Boolean get() = written >= length
+    }
+
+    data class ChunkManifest(
+        val url: String,
+        val total: Long,
+        val etag: String,
+        val lastModified: String,
+        val chunks: List<ChunkState>,
+        val nextChunkIndex: Int,
+    ) {
+        val totalWritten: Long
+            get() = chunks.sumOf { it.written.coerceIn(0L, it.length) }
+
+        fun matches(url: String, total: Long, etag: String, lastModified: String): Boolean {
+            if (this.url != url) return false
+            if (this.total > 0L && total > 0L && this.total != total) return false
+            if (this.etag.isNotBlank() && etag.isNotBlank() && this.etag != etag) return false
+            if (this.etag.isBlank() && this.lastModified.isNotBlank() && lastModified.isNotBlank() && this.lastModified != lastModified) {
+                return false
+            }
+            return chunks.isNotEmpty()
+        }
+
+        fun toJson(): String {
+            val arr = JSONArray()
+            chunks.forEach { c ->
+                arr.put(
+                    JSONObject()
+                        .put("i", c.index)
+                        .put("s", c.start)
+                        .put("e", c.end)
+                        .put("w", c.written)
+                        .put("f", c.filePart),
+                )
+            }
+            return JSONObject()
+                .put("url", url)
+                .put("total", total)
+                .put("etag", etag)
+                .put("lm", lastModified)
+                .put("next", nextChunkIndex)
+                .put("chunks", arr)
+                .toString()
+        }
+
+        companion object {
+            fun fromJson(raw: String): ChunkManifest? = runCatching {
+                val o = JSONObject(raw)
+                val url = o.optString("url")
+                if (url.isBlank()) return@runCatching null
+                val total = o.optLong("total", -1L)
+                val arr = o.optJSONArray("chunks") ?: return@runCatching null
+                val chunks = ArrayList<ChunkState>(arr.length())
+                for (k in 0 until arr.length()) {
+                    val c = arr.optJSONObject(k) ?: continue
+                    val idx = c.optInt("i", k)
+                    val s = c.optLong("s", -1L)
+                    val e = c.optLong("e", -1L)
+                    val w = c.optLong("w", 0L).coerceAtLeast(0L)
+                    val f = c.optString("f").ifBlank { "part_$idx" }
+                    if (s >= 0L && e >= s) {
+                        val len = e - s + 1L
+                        chunks += ChunkState(idx, s, e, w.coerceAtMost(len), f)
+                    }
+                }
+                if (chunks.isEmpty()) return@runCatching null
+                val nextIdx = o.optInt("next", (chunks.maxOfOrNull { it.index } ?: -1) + 1)
+                ChunkManifest(
+                    url = url,
+                    total = total,
+                    etag = o.optString("etag"),
+                    lastModified = o.optString("lm"),
+                    chunks = chunks,
+                    nextChunkIndex = nextIdx,
+                )
+            }.getOrNull()
+
+            fun load(tempDir: File): ChunkManifest? {
+                val f = File(tempDir, "chunks.json")
+                if (!f.isFile) return null
+                return runCatching { fromJson(f.readText()) }.getOrNull()
+            }
+
+            fun save(tempDir: File, manifest: ChunkManifest) {
+                runCatching {
+                    tempDir.mkdirs()
+                    val tmp = File(tempDir, "chunks.json.tmp")
+                    val dst = File(tempDir, "chunks.json")
+                    tmp.writeText(manifest.toJson())
+                    if (!tmp.renameTo(dst)) {
+                        dst.writeText(manifest.toJson())
+                        tmp.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Picks an adaptive connection count based on file size (Gopeed / aria2 inspired). */
+    fun recommendedConnections(
+        totalBytes: Long,
+        maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
+        minChunkBytes: Long = MIN_SPLIT_BYTES,
+    ): Int {
+        if (totalBytes <= 0L || maxConnections <= 1) return 1
+        val cap = maxConnections.coerceIn(1, 16)
+        val bySize = when {
+            totalBytes < 5L * 1024 * 1024 -> 1
+            totalBytes < 16L * 1024 * 1024 -> 4
+            totalBytes < 64L * 1024 * 1024 -> 6
+            else -> cap
+        }
+        val byMinChunk = (totalBytes / minChunkBytes.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
+        return minOf(cap, bySize, byMinChunk).coerceAtLeast(1)
+    }
+
+    /** Splits [totalBytes] into contiguous, non-overlapping initial [ChunkState]s. */
+    fun planInitialChunks(
+        totalBytes: Long,
+        connections: Int = recommendedConnections(totalBytes),
+    ): List<ChunkState> {
+        if (totalBytes <= 0L) return emptyList()
+        val count = connections.coerceIn(1, 16)
+        if (count == 1) return listOf(ChunkState(0, 0L, totalBytes - 1L))
+        val step = totalBytes / count
+        if (step <= 0L) return listOf(ChunkState(0, 0L, totalBytes - 1L))
+        val out = ArrayList<ChunkState>(count)
+        var start = 0L
+        for (i in 0 until count) {
+            val end = if (i == count - 1) totalBytes - 1L else (start + step - 1L)
+            out += ChunkState(i, start, end)
+            start = end + 1L
+        }
+        return out
+    }
+
+    /**
+     * Work-stealing dynamic chunk splitter (IDM / ABDM inspired).
+     * Given the current chunk list and an active chunk's remaining bytes, splits the largest
+     * remaining chunk in half so an idle worker can immediately accelerate the slowest tail.
+     *
+     * Returns Pair(updatedDonorChunk, newStolenChunk), or null if no chunk is large enough to split.
+     */
+    fun computeSplit(
+        donor: ChunkState,
+        newIndex: Int,
+        minRemainingBytes: Long = MIN_WORK_STEAL_REMAINING,
+    ): Pair<ChunkState, ChunkState>? {
+        val rem = donor.remaining
+        if (rem < minRemainingBytes) return null
+        val curStart = donor.currentStart
+        val half = rem / 2L
+        if (half <= 0L) return null
+        val donorNewEnd = curStart + half - 1L
+        val stealStart = donorNewEnd + 1L
+        if (stealStart > donor.end) return null
+        val updatedDonor = donor.copy(end = donorNewEnd)
+        val stolen = ChunkState(index = newIndex, start = stealStart, end = donor.end, written = 0L)
+        return updatedDonor to stolen
+    }
+
+    /** Builds HTTP Range header value for resuming a chunk or direct download. */
+    fun rangeHeaderFor(chunk: ChunkState): String = "bytes=${chunk.currentStart}-${chunk.end}"
+
+    /** Verifies a chunk set covers `[0, expectedTotal)` continuously with zero gaps or overlaps. */
+    fun verifyCoverage(chunks: List<ChunkState>, expectedTotal: Long): Boolean {
+        if (chunks.isEmpty() || expectedTotal <= 0L) return false
+        val sorted = chunks.sortedBy { it.start }
+        var expectedStart = 0L
+        for (c in sorted) {
+            if (c.start != expectedStart || c.end < c.start) return false
+            expectedStart = c.end + 1L
+        }
+        return expectedStart == expectedTotal
+    }
+
+    // ------------------------------------------------------------------ Direct HTTP Resume Metadata
+
+    data class DirectMeta(
+        val url: String,
+        val total: Long,
+        val etag: String,
+        val lastModified: String,
+    ) {
+        fun matches(url: String, etag: String, lastModified: String): Boolean {
+            if (this.url != url) return false
+            if (this.etag.isNotBlank() && etag.isNotBlank() && this.etag != etag) return false
+            if (this.etag.isBlank() && this.lastModified.isNotBlank() && lastModified.isNotBlank() && this.lastModified != lastModified) {
+                return false
+            }
+            return true
+        }
+
+        fun toJson(): String = JSONObject()
+            .put("url", url)
+            .put("total", total)
+            .put("etag", etag)
+            .put("lm", lastModified)
+            .toString()
+
+        companion object {
+            fun load(file: File): DirectMeta? {
+                if (!file.isFile) return null
+                return runCatching {
+                    val o = JSONObject(file.readText())
+                    val url = o.optString("url")
+                    if (url.isBlank()) return@runCatching null
+                    DirectMeta(
+                        url = url,
+                        total = o.optLong("total", -1L),
+                        etag = o.optString("etag"),
+                        lastModified = o.optString("lm"),
+                    )
+                }.getOrNull()
+            }
+
+            fun save(file: File, meta: DirectMeta) {
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    file.writeText(meta.toJson())
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ HLS / DASH Segment Resume Checkpoint
+
+    data class SegmentCheckpoint(
+        val playlistUrl: String,
+        val completedCount: Int,
+        val downloadedBytes: Long,
+        val totalSegments: Int,
+        val estimatedTotal: Long,
+        val initDone: Boolean,
+        val trackComplete: Boolean = false,
+    ) {
+        fun toJson(): String = JSONObject()
+            .put("url", playlistUrl)
+            .put("done", completedCount)
+            .put("bytes", downloadedBytes)
+            .put("total", totalSegments)
+            .put("est", estimatedTotal)
+            .put("init", initDone)
+            .put("complete", trackComplete)
+            .toString()
+
+        companion object {
+            fun fromJson(raw: String): SegmentCheckpoint? = runCatching {
+                val o = JSONObject(raw)
+                val url = o.optString("url")
+                if (url.isBlank()) return@runCatching null
+                SegmentCheckpoint(
+                    playlistUrl = url,
+                    completedCount = o.optInt("done", 0).coerceAtLeast(0),
+                    downloadedBytes = o.optLong("bytes", 0L).coerceAtLeast(0L),
+                    totalSegments = o.optInt("total", 0).coerceAtLeast(0),
+                    estimatedTotal = o.optLong("est", 0L).coerceAtLeast(0L),
+                    initDone = o.optBoolean("init", false),
+                    trackComplete = o.optBoolean("complete", false),
+                )
+            }.getOrNull()
+
+            fun load(file: File): SegmentCheckpoint? {
+                if (!file.isFile) return null
+                return runCatching { fromJson(file.readText()) }.getOrNull()
+            }
+
+            fun save(file: File, cp: SegmentCheckpoint) {
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    val tmp = File(file.parentFile, file.name + ".tmp")
+                    tmp.writeText(cp.toJson())
+                    if (!tmp.renameTo(file)) {
+                        file.writeText(cp.toJson())
+                        tmp.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Returns how many segments can safely be skipped on resume given the saved checkpoint and actual file size. */
+    fun resumableSegmentOffset(
+        cp: SegmentCheckpoint?,
+        playlistUrl: String,
+        totalSegments: Int,
+        existingFileBytes: Long,
+    ): Int {
+        if (cp == null || cp.playlistUrl != playlistUrl) return 0
+        if (cp.totalSegments > 0 && cp.totalSegments != totalSegments) return 0
+        if (cp.completedCount <= 0 || cp.completedCount > totalSegments) return 0
+        if (existingFileBytes <= 0L || existingFileBytes < cp.downloadedBytes) return 0
+        return cp.completedCount
+    }
+
+    /** Computes the safe byte append decision for a direct HTTP resume response. */
+    sealed interface DirectResumeDecision {
+        data class Append(val expectedTotal: Long) : DirectResumeDecision
+        data class Restart(val expectedTotal: Long) : DirectResumeDecision
+        data class AlreadyComplete(val total: Long) : DirectResumeDecision
+    }
+
+    fun decideDirectResume(
+        statusCode: Int,
+        existingBytes: Long,
+        knownTotal: Long,
+        contentLength: Long,
+        contentRangeHeader: String?,
+    ): DirectResumeDecision {
+        if (statusCode == 416 && knownTotal > 0L && existingBytes >= knownTotal) {
+            return DirectResumeDecision.AlreadyComplete(knownTotal)
+        }
+        val parsedRange = Downloads.parseContentRange(contentRangeHeader)
+        if (existingBytes > 0L && statusCode == 206) {
+            if (parsedRange == null || parsedRange.start == existingBytes) {
+                val expectedTotal = when {
+                    parsedRange != null -> parsedRange.total
+                    contentLength > 0L -> existingBytes + contentLength
+                    else -> knownTotal
+                }
+                return DirectResumeDecision.Append(expectedTotal)
+            }
+        }
+        val total = if (contentLength > 0L) contentLength else -1L
+        return DirectResumeDecision.Restart(total)
+    }
+
+    /** Exponential backoff with cap for transient network errors without throwing away progress. */
+    fun retryBackoffMs(attempt: Int, baseMs: Long = 350L, maxMs: Long = 8_000L): Long {
+        val exp = attempt.coerceIn(0, 6)
+        return (baseMs * (1L shl exp)).coerceAtMost(maxMs)
+    }
+}

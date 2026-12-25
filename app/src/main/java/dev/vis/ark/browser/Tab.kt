@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -79,7 +80,7 @@ class Tab(
     var panelEnd by mutableStateOf(false)
         private set
     fun end(at: Boolean, panel: Boolean = false) { atEnd = at; panelEnd = at && panel }
-    var lastUsed = System.currentTimeMillis()
+    var lastUsed by mutableLongStateOf(System.currentTimeMillis())
     /** The page's web app manifest (Menu › Install app), as Gecko processed it. */
     var manifest by mutableStateOf<JSONObject?>(null)
     /** Set for an installed web app's window: addresses outside it open in Ark instead. */

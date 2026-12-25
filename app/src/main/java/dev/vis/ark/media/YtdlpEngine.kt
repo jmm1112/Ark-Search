@@ -10,6 +10,7 @@ import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import dev.vis.ark.browser.DownloadEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -365,6 +366,7 @@ object YtdlpEngine {
         userAgent: String,
         cookieNetscape: String,
         useAria2c: Boolean,
+        isCancelled: () -> Boolean = { false },
         onProgress: (percent: Float, etaSec: Long, detail: String) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         if (!ensureInitialized(ctx)) throw IllegalStateException("Media extractor unavailable")
@@ -382,13 +384,13 @@ object YtdlpEngine {
             return YoutubeDLRequest(option.url).apply {
                 addOption("--no-playlist")
                 addOption("--newline")
-                addOption("--no-part")
-                addOption("--force-overwrites")
+                addOption("--continue")
+                addOption("--part")
                 addOption("--retries", "20")
                 addOption("--fragment-retries", "20")
                 addOption("--file-access-retries", "5")
                 addOption("--retry-sleep", "fragment:exp=1:15")
-                addOption("--concurrent-fragments", "6")
+                addOption("--concurrent-fragments", "8")
                 addOption("--socket-timeout", "30")
                 if (isYouTube) {
                     // Flow-inspired Android InnerTube client preference to avoid 403 throttling on long videos
@@ -414,7 +416,10 @@ object YtdlpEngine {
                 }
                 if (allowAria2c && option.audioConvertFormat.isBlank() && !isAdaptiveStream) {
                     addOption("--downloader", "aria2c")
-                    addOption("--downloader-args", "aria2c:-x 8 -s 8 -k 1M --file-allocation=none")
+                    addOption(
+                        "--downloader-args",
+                        "aria2c:-x 8 -s 8 -k 1M --continue=true --auto-file-renaming=false --file-allocation=none",
+                    )
                 }
             }
         }
@@ -447,15 +452,16 @@ object YtdlpEngine {
         }
 
         try {
+            if (isCancelled()) throw IllegalStateException("Cancelled")
             if (useAria2c) {
                 try {
                     return@withContext runAndLocate(allowAria2c = true)
                 } catch (t: Throwable) {
-                    if (isDrmErrorText(t.message.orEmpty())) throw t
+                    if (isCancelled() || isDrmErrorText(t.message.orEmpty())) throw t
                     Log.w(TAG, "aria2c download failed, retrying with native yt-dlp downloader", t)
-                    outParent.listFiles()?.filter { it.name.startsWith(targetBaseNoExt.name + ".") }?.forEach { it.delete() }
                 }
             }
+            if (isCancelled()) throw IllegalStateException("Cancelled")
             runAndLocate(allowAria2c = false)
         } finally {
             cookieFile?.delete()
@@ -479,9 +485,17 @@ object YtdlpEngine {
      * ALWAYS prefers bundled FFmpeg first (Android MediaMuxer frequently truncates fMP4 streams to a ~2.4 KB moov header)
      * and validates output size plausibility before accepting any remuxed file.
      */
-    fun remuxToMp4(ctx: Context, videoFile: File, audioFile: File?, outFile: File): Boolean {
+    fun remuxToMp4(
+        ctx: Context,
+        videoFile: File,
+        audioFile: File?,
+        outFile: File,
+        downloadId: Long = -1L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
         val isTs = videoFile.name.endsWith(".ts", true) || (audioFile?.name?.endsWith(".ts", true) == true)
         val inputLen = videoFile.length()
+        if (isCancelled()) return false
 
         if (ensureInitialized(ctx)) {
             val ffmpegBin = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so")
@@ -494,19 +508,30 @@ object YtdlpEngine {
                 ).joinToString(":")
 
                 fun runFfmpeg(args: List<String>): Boolean = runCatching {
+                    if (isCancelled()) return false
                     outFile.delete()
                     val pb = ProcessBuilder(listOf(ffmpegBin.absolutePath, "-y", "-fflags", "+genpts+discardcorrupt") + args).apply {
                         redirectErrorStream(true)
                         environment()["LD_LIBRARY_PATH"] = ldPath
                     }
                     val proc = pb.start()
-                    proc.inputStream.bufferedReader().use { r ->
-                        while (r.readLine() != null) { /* drain stdout/stderr so process never blocks */ }
+                    if (downloadId >= 0L) DownloadEngine.registry.registerProcess(downloadId, proc)
+                    try {
+                        proc.inputStream.bufferedReader().use { r ->
+                            while (!isCancelled() && r.readLine() != null) { /* drain stdout/stderr so process never blocks */ }
+                        }
+                        if (isCancelled()) {
+                            runCatching { proc.destroyForcibly() }
+                            outFile.delete()
+                            return false
+                        }
+                        val code = proc.waitFor()
+                        val ok = code == 0 && MediaOutputValidator.isPlausibleMuxedOutput(inputLen, outFile.length())
+                        if (!ok) outFile.delete()
+                        ok
+                    } finally {
+                        if (downloadId >= 0L) DownloadEngine.registry.unregisterProcess(downloadId, proc)
                     }
-                    val code = proc.waitFor()
-                    val ok = code == 0 && MediaOutputValidator.isPlausibleMuxedOutput(inputLen, outFile.length())
-                    if (!ok) outFile.delete()
-                    ok
                 }.onFailure {
                     Log.w(TAG, "FFmpeg remux attempt failed", it)
                     outFile.delete()

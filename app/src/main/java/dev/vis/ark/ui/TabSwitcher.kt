@@ -1001,6 +1001,16 @@ fun TabSwitcher(
                                     viewMenuOpen = false
                                 },
                             )
+                            PopupViewRow(
+                                label = "Recent tabs first".t,
+                                icon = Sym.History,
+                                selected = Prefs.tabSortRecent,
+                                modifier = Modifier.testTag("switcher_recent_first_toggle"),
+                                onClick = {
+                                    Prefs.tabSortRecent = !Prefs.tabSortRecent
+                                    viewMenuOpen = false
+                                },
+                            )
                             if (viewMode == 3) {
                                 PopupViewRow(
                                     label = "Recent tabs at the bottom".t,

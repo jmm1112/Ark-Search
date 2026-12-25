@@ -143,6 +143,7 @@ object Downloads {
         /** Bytes a second, smoothed over the last few seconds; 0 until there's enough to measure, and while not running. */
         var rate by mutableLongStateOf(0L)
         @Volatile var cancel = false
+        @Volatile var runGen = 0L
         val progress: Float
             get() = when {
                 segmentsTotal > 0 -> (segmentsDone.toFloat() / segmentsTotal).coerceIn(0f, 1f)
@@ -267,15 +268,25 @@ object Downloads {
                 else -> State.Paused
             }
             val restoredUri = o.optString("uri").ifBlank { null }
+            val restoredId = o.getLong("id")
+            val restoredTotal = o.optLong("total", -1)
+            val savedChunkManifest = if (restoredUri == null && appContext != null) {
+                DownloadEngine.ChunkManifest.load(File(appContext!!.cacheDir, "dl_chunks_$restoredId"))
+            } else null
+            val restoredWritten = when {
+                restoredUri != null -> o.optLong("written")
+                savedChunkManifest != null -> savedChunkManifest.totalWritten
+                else -> o.optLong("written").takeIf { it > 0L && o.optBoolean("hasChunks", false) } ?: 0L
+            }
             val d = Active(
-                id = o.getLong("id"),
+                id = restoredId,
                 name = o.getString("name"),
                 url = o.getString("url"),
                 mime = o.optString("mime"),
                 private = false,
                 referrer = o.optString("referrer").ifBlank { null },
-                total = o.optLong("total", -1),
-                written = if (restoredUri == null) 0L else o.optLong("written"),
+                total = restoredTotal,
+                written = restoredWritten,
                 uri = restoredUri,
                 state = restoredState,
                 etag = o.optString("etag"),
@@ -285,6 +296,9 @@ object Downloads {
                 forceSingleStream = o.optBoolean("forceSingleStream", false),
                 collection = dev.vis.ark.media.MediaCollection.fromStored(o.optString("collection")),
             )
+            if (savedChunkManifest != null) {
+                d.segments = DownloadEngine.recommendedConnections(d.total)
+            }
             val ctxSnap = appContext
             if (d.total > 0 && d.written >= d.total && d.uri != null && ctxSnap != null) {
                 finish(ctxSnap, d, notify = false)
@@ -329,12 +343,14 @@ object Downloads {
         resumable: Boolean,
         uri: String?,
         state: State,
-    ): Boolean = !isPrivate && resumable && (!uri.isNullOrBlank() || state == State.WaitingWifi || state == State.Queued || state == State.Failed)
+        written: Long = 0L,
+    ): Boolean = !isPrivate && resumable && (!uri.isNullOrBlank() || written > 0L || state == State.WaitingWifi || state == State.Queued || state == State.Failed)
 
     private fun persistActive() {
         if (!Prefs.isReady) return
         val arr = JSONArray()
-        active.values.filter { shouldPersistActiveDownload(it.private, it.resumable, it.uri, it.state) }.forEach {
+        active.values.filter { shouldPersistActiveDownload(it.private, it.resumable, it.uri, it.state, it.written) }.forEach {
+            val hasChunks = it.uri.isNullOrBlank() && it.segments > 1 && it.written > 0L
             arr.put(
                 JSONObject()
                     .put("id", it.id)
@@ -351,6 +367,7 @@ object Downloads {
                     .put("waitingForWifi", it.waitingForWifi)
                     .put("acceptRanges", it.acceptRanges)
                     .put("forceSingleStream", it.forceSingleStream)
+                    .put("hasChunks", hasChunks)
                     .put("collection", it.collection.name),
             )
         }
@@ -1395,12 +1412,19 @@ object Downloads {
     }
 
     fun pauseAll() {
-        active.values.filter { it.state == State.Running || it.state == State.Queued }.forEach {
-            it.cancel = true
-            if (it.state == State.Queued) it.state = State.Paused
+        active.values.filter { it.state == State.Running || it.state == State.Queued }.forEach { d ->
+            d.cancel = true
+            d.rate = 0L
+            if (d.state != State.WaitingWifi) d.state = State.Paused
+            d.statusDetail = ""
+            DownloadEngine.registry.abort(d.id)
+            dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
         }
         persistActive()
-        appContext?.let { DownloadService.sync(it) }
+        appContext?.let { ctx ->
+            active.values.filter { it.state == State.Paused }.forEach { Notifier.cancel(ctx, it.id) }
+            DownloadService.sync(ctx)
+        }
     }
 
     fun resumeAll(ctx: Context) {
@@ -1427,145 +1451,307 @@ object Downloads {
             main.post { startSegmented(ctx, d) }
             return
         }
-        val parts = planSegments(d.total, parts = 4)
-        if (parts.size <= 1) {
-            resume(ctx, d)
+        val tempDir = File(ctx.cacheDir, "dl_chunks_${d.id}")
+        val existingManifest = DownloadEngine.ChunkManifest.load(tempDir)
+            ?.takeIf { it.matches(d.url, d.total, d.etag, d.lastModified) }
+        val maxConnections = DownloadEngine.recommendedConnections(d.total)
+        if (existingManifest == null && maxConnections <= 1) {
+            resume(ctx, d, forceSingleStream = true)
             return
         }
+
         Notifier.dismissFinished(ctx, notificationId(d.id))
         Notifier.ensureChannels(ctx)
+        val myGen = ++d.runGen
         d.state = State.Running
-        d.segments = parts.size
         d.cancel = false
-        d.written = 0L
+        d.rate = 0L
+        d.segments = existingManifest?.chunks?.count { !it.isComplete }?.coerceIn(1, maxConnections) ?: maxConnections
+        if (existingManifest != null) {
+            d.written = existingManifest.totalWritten
+            d.statusDetail = "Resuming…"
+        }
         if (active[d.id] == null) {
             active[d.id] = d
-            Browser.host?.snack("Downloading %s (%sx)".t(d.name, parts.size))
+            Browser.host?.snack("Downloading %s (%sx)".t(d.name, maxConnections))
         }
         persistActive()
         DownloadService.sync(ctx)
 
-        thread(name = "dl-turbo-${d.id}") {
-            val tempDir = File(ctx.cacheDir, "dl_chunks_${d.id}").apply {
-                deleteRecursively()
-                mkdirs()
-            }
-            val chunkFiles = Array(parts.size) { idx -> File(tempDir, "part_$idx") }
-            val totalWritten = AtomicLong(0L)
-            val failed = AtomicBoolean(false)
-            val firstError = AtomicReference<String?>(null)
-            val fallbackToSingle = AtomicBoolean(false)
-            val activeStreams = Collections.synchronizedSet(HashSet<Closeable>())
-            val latch = CountDownLatch(parts.size)
+        fun isStopped() = d.cancel || d.runGen != myGen
 
-            parts.forEachIndexed { idx, range ->
-                thread(name = "dl-turbo-${d.id}-p$idx") {
-                    try {
-                        val (resp, fetchErr) = awaitGeckoResponse(
-                            timeoutMs = 30_000L,
-                            cancelled = { d.cancel || failed.get() },
-                        ) {
-                            requestRange(d.url, d.referrer, d.private, range.first, range.last, d)
-                        }
-                        if (d.cancel || failed.get()) {
-                            runCatching { resp?.body?.close() }
-                            return@thread
-                        }
-                        val validRange = resp != null && resp.body != null && isValidSegmentResponse(
-                            statusCode = resp.statusCode,
-                            contentRangeHeader = header(resp, "content-range"),
-                            contentLengthHeader = header(resp, "content-length"),
-                            expectedRange = range,
-                            expectedTotal = d.total,
-                        )
-                        if (!validRange) {
-                            runCatching { resp?.body?.close() }
+        thread(name = "dl-turbo-${d.id}") {
+            tempDir.mkdirs()
+            val lock = Any()
+            val chunks = ArrayList<DownloadEngine.ChunkState>()
+            val activeChunkIdx = HashSet<Int>()
+            var nextChunkIndex = 0
+
+            // Restore saved chunks from manifest, validating actual part file sizes on disk.
+            val restored = existingManifest?.let { m ->
+                val list = m.chunks.map { c ->
+                    val f = File(tempDir, c.filePart)
+                    val diskLen = if (f.isFile) f.length().coerceIn(0L, c.length) else 0L
+                    c.copy(written = diskLen)
+                }
+                if (DownloadEngine.verifyCoverage(list, d.total)) {
+                    nextChunkIndex = m.nextChunkIndex
+                    list
+                } else null
+            }
+            if (restored != null) {
+                chunks.addAll(restored)
+            } else {
+                // Clean stale mismatched partial files only when starting fresh or server file changed.
+                tempDir.listFiles()?.forEach { it.delete() }
+                val initial = DownloadEngine.planInitialChunks(d.total, maxConnections)
+                chunks.addAll(initial)
+                nextChunkIndex = initial.size
+            }
+
+            fun snapshotManifestLocked() = DownloadEngine.ChunkManifest(
+                url = d.url,
+                total = d.total,
+                etag = d.etag,
+                lastModified = d.lastModified,
+                chunks = chunks.toList(),
+                nextChunkIndex = nextChunkIndex,
+            )
+
+            fun saveManifest() {
+                if (d.runGen != myGen) return
+                val m = synchronized(lock) { snapshotManifestLocked() }
+                DownloadEngine.ChunkManifest.save(tempDir, m)
+            }
+
+            val totalWritten = AtomicLong(synchronized(lock) { chunks.sumOf { it.written } })
+            d.written = totalWritten.get()
+            saveManifest()
+
+            val failed = AtomicBoolean(false)
+            val fallbackToSingle = AtomicBoolean(false)
+            val firstError = AtomicReference<String?>(null)
+            val workerCount = maxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+            val latch = CountDownLatch(workerCount)
+            val activeWorkers = java.util.concurrent.atomic.AtomicInteger(0)
+
+            fun claimNextChunk(): DownloadEngine.ChunkState? = synchronized(lock) {
+                // 1) Pick an unclaimed incomplete chunk (prefer lowest offset so early playback/resume stays tidy).
+                val pendingIdx = chunks.indices
+                    .filter { i -> !chunks[i].isComplete && chunks[i].index !in activeChunkIdx }
+                    .minByOrNull { chunks[it].start }
+                if (pendingIdx != null) {
+                    val chosen = chunks[pendingIdx]
+                    activeChunkIdx.add(chosen.index)
+                    return chosen
+                }
+                // 2) Dynamic work-stealing (IDM / ABDM): split the largest active remaining chunk in half!
+                val donorIdx = chunks.indices
+                    .filter { i -> !chunks[i].isComplete && chunks[i].remaining >= DownloadEngine.MIN_WORK_STEAL_REMAINING }
+                    .maxByOrNull { chunks[it].remaining }
+                    ?: return null
+                val donor = chunks[donorIdx]
+                val split = DownloadEngine.computeSplit(donor, nextChunkIndex) ?: return null
+                chunks[donorIdx] = split.first
+                chunks.add(split.second)
+                nextChunkIndex++
+                activeChunkIdx.add(split.second.index)
+                return split.second
+            }
+
+            fun currentChunkEnd(chunkIndex: Int): Long = synchronized(lock) {
+                chunks.firstOrNull { it.index == chunkIndex }?.end ?: -1L
+            }
+
+            fun updateChunkWritten(chunkIndex: Int, written: Long) {
+                synchronized(lock) {
+                    val pos = chunks.indexOfFirst { it.index == chunkIndex }
+                    if (pos >= 0) {
+                        val c = chunks[pos]
+                        chunks[pos] = c.copy(written = written.coerceIn(0L, c.length))
+                    }
+                }
+            }
+
+            fun releaseChunk(chunkIndex: Int) {
+                synchronized(lock) { activeChunkIdx.remove(chunkIndex) }
+            }
+
+            fun runChunk(chunk: DownloadEngine.ChunkState) {
+                val partFile = File(tempDir, chunk.filePart)
+                var chunkWritten = if (partFile.isFile) partFile.length().coerceIn(0L, chunk.length) else 0L
+                var attempts = 0
+                while (!isStopped() && !failed.get()) {
+                    val endNow = currentChunkEnd(chunk.index)
+                    if (endNow < chunk.start) return
+                    val curStart = chunk.start + chunkWritten
+                    if (curStart > endNow) return
+                    val expectedRange = curStart..endNow
+                    val (resp, fetchErr) = awaitGeckoResponse(
+                        timeoutMs = 30_000L,
+                        cancelled = { isStopped() || failed.get() },
+                    ) {
+                        requestRange(d.url, d.referrer, d.private, expectedRange.first, expectedRange.last, d)
+                    }
+                    if (isStopped() || failed.get()) {
+                        runCatching { resp?.body?.close() }
+                        return
+                    }
+                    val validRange = resp != null && resp.body != null && isValidSegmentResponse(
+                        statusCode = resp.statusCode,
+                        contentRangeHeader = header(resp, "content-range"),
+                        contentLengthHeader = header(resp, "content-length"),
+                        expectedRange = expectedRange,
+                        expectedTotal = d.total,
+                    )
+                    if (!validRange) {
+                        runCatching { resp?.body?.close() }
+                        if (chunkWritten == 0L && totalWritten.get() == 0L) {
                             firstError.compareAndSet(null, fetchErr?.message?.takeIf { it.isNotBlank() } ?: "Invalid server byte range")
                             fallbackToSingle.set(true)
                             failed.set(true)
-                            return@thread
+                            return
                         }
-                        val expectedLen = range.last - range.first + 1L
-                        val bodyStream = resp.body!!
-                        activeStreams.add(bodyStream)
-                        var chunkBytes = 0L
-                        try {
-                            FileOutputStream(chunkFiles[idx]).use { out ->
-                                bodyStream.use { input ->
-                                    val buf = ByteArray(64 * 1024)
-                                    while (!d.cancel && !failed.get()) {
-                                        val n = input.read(buf)
-                                        if (n < 0) break
-                                        chunkBytes += n.toLong()
-                                        if (chunkBytes > expectedLen) {
-                                            firstError.compareAndSet(null, "Server returned too many bytes for segment")
-                                            fallbackToSingle.set(true)
-                                            failed.set(true)
-                                            return@thread
-                                        }
-                                        out.write(buf, 0, n)
-                                        totalWritten.addAndGet(n.toLong())
+                        if (++attempts >= 4) {
+                            firstError.compareAndSet(null, fetchErr?.message?.takeIf { it.isNotBlank() } ?: "Segment range rejected")
+                            failed.set(true)
+                            return
+                        }
+                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
+                        continue
+                    }
+
+                    val bodyStream = resp.body!!
+                    DownloadEngine.registry.registerCloseable(d.id, bodyStream)
+                    var lastSaveAt = System.currentTimeMillis()
+                    try {
+                        FileOutputStream(partFile, chunkWritten > 0L).use { out ->
+                            bodyStream.use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                while (!isStopped() && !failed.get()) {
+                                    val liveEnd = currentChunkEnd(chunk.index)
+                                    val maxRemaining = (liveEnd - (chunk.start + chunkWritten) + 1L).coerceAtLeast(0L)
+                                    if (maxRemaining <= 0L) break
+                                    val toRead = minOf(buf.size.toLong(), maxRemaining).toInt()
+                                    val n = input.read(buf, 0, toRead)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    chunkWritten += n.toLong()
+                                    totalWritten.addAndGet(n.toLong())
+                                    updateChunkWritten(chunk.index, chunkWritten)
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastSaveAt > 1_200L) {
+                                        lastSaveAt = now
+                                        out.flush()
+                                        saveManifest()
                                     }
                                 }
+                                out.flush()
                             }
-                            if (!d.cancel && !failed.get() && chunkBytes != expectedLen) {
-                                firstError.compareAndSet(null, "Segment ended early")
-                                failed.set(true)
-                            }
-                        } finally {
-                            activeStreams.remove(bodyStream)
                         }
+                        if (d.runGen != myGen) return
+                        // Truncate any overshoot if another worker stole the tail right as bytes arrived
+                        val finalEnd = currentChunkEnd(chunk.index)
+                        val maxLen = (finalEnd - chunk.start + 1L).coerceAtLeast(0L)
+                        if (chunkWritten > maxLen) {
+                            val diff = chunkWritten - maxLen
+                            chunkWritten = maxLen
+                            totalWritten.addAndGet(-diff)
+                            runCatching {
+                                java.io.RandomAccessFile(partFile, "rw").use { raf -> raf.setLength(maxLen) }
+                            }
+                        }
+                        updateChunkWritten(chunk.index, chunkWritten)
+                        saveManifest()
+                        if (isStopped() || failed.get() || chunkWritten >= maxLen) return
+                        if (++attempts >= 4) {
+                            firstError.compareAndSet(null, "Segment ended early")
+                            failed.set(true)
+                            return
+                        }
+                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
                     } catch (e: Exception) {
-                        firstError.compareAndSet(null, e.message)
-                        failed.set(true)
+                        updateChunkWritten(chunk.index, chunkWritten)
+                        saveManifest()
+                        if (isStopped() || failed.get()) return
+                        if (++attempts >= 4) {
+                            firstError.compareAndSet(null, e.message ?: "Connection interrupted")
+                            failed.set(true)
+                            return
+                        }
+                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
                     } finally {
+                        DownloadEngine.registry.unregisterCloseable(d.id, bodyStream)
+                    }
+                }
+            }
+
+            repeat(workerCount) { wIdx ->
+                thread(name = "dl-turbo-${d.id}-w$wIdx") {
+                    activeWorkers.incrementAndGet()
+                    try {
+                        while (!isStopped() && !failed.get()) {
+                            val next = claimNextChunk() ?: break
+                            try {
+                                runChunk(next)
+                            } finally {
+                                releaseChunk(next.index)
+                            }
+                        }
+                    } finally {
+                        activeWorkers.decrementAndGet()
                         latch.countDown()
                     }
                 }
             }
 
-            // Smooth speed & notification progress monitor while chunk workers run
+            // Smooth speed & notification progress monitor while workers run
             var sampleAt = System.nanoTime()
-            var sampleBytes = 0L
+            var sampleBytes = totalWritten.get()
             var smooth = 0.0
             var lastNotify = 0L
             while (latch.count > 0) {
-                if (d.cancel || failed.get()) break
-                val w = totalWritten.get()
+                if (isStopped() || failed.get()) break
+                val w = totalWritten.get().coerceAtMost(d.total)
                 d.written = w
+                val liveWorkers = activeWorkers.get().coerceAtLeast(1)
+                if (d.segments != liveWorkers) d.segments = liveWorkers
                 val t = System.nanoTime()
-                if (t - sampleAt >= 1_000_000_000L) {
+                if (t - sampleAt >= 900_000_000L) {
                     val nowRate = (w - sampleBytes) * 1e9 / (t - sampleAt)
                     smooth = if (smooth == 0.0) nowRate else smooth * 0.7 + nowRate * 0.3
-                    d.rate = smooth.toLong()
+                    d.rate = smooth.toLong().coerceAtLeast(0L)
                     sampleAt = t
                     sampleBytes = w
                 }
                 val nowMs = System.currentTimeMillis()
-                if (nowMs - lastNotify > 400) {
+                if (nowMs - lastNotify > 400L) {
                     lastNotify = nowMs
                     main.post {
-                        if (active[d.id] === d && d.state == State.Running) {
+                        if (active[d.id] === d && d.state == State.Running && !isStopped()) {
+                            if (d.statusDetail == "Resuming…" && d.rate > 0L) d.statusDetail = ""
                             Notifier.progress(ctx, d.id, d.name, d.progress, speedText(ctx, d))
                             DownloadService.sync(ctx)
                         }
                     }
                 }
-                runCatching { Thread.sleep(150) }
+                runCatching { Thread.sleep(120) }
             }
-            if (d.cancel || failed.get()) {
-                val snapshot = synchronized(activeStreams) { activeStreams.toList() }
-                snapshot.forEach { runCatching { it.close() } }
+            if (isStopped() || failed.get()) {
+                if (d.runGen == myGen) DownloadEngine.registry.abort(d.id)
             }
             latch.await()
+            if (d.runGen != myGen) return@thread
             d.rate = 0L
+            saveManifest()
+            val savedTotal = totalWritten.get().coerceIn(0L, d.total)
 
             if (d.cancel) {
-                runCatching { tempDir.deleteRecursively() }
+                // Keep tempDir & chunks.json intact so Resume continues from the exact saved bytes!
                 main.post {
                     if (active[d.id] === d) {
-                        d.written = 0L
-                        d.segments = 1
+                        d.written = savedTotal
+                        d.statusDetail = ""
                         if (d.state != State.WaitingWifi) d.state = State.Paused
                         persistActive()
                     }
@@ -1591,12 +1777,11 @@ object Downloads {
             }
 
             if (failed.get()) {
-                runCatching { tempDir.deleteRecursively() }
+                // Preserve tempDir & chunks.json so Retry resumes where each chunk stopped!
                 val reason = firstError.get()
                 main.post {
                     if (active[d.id] === d) {
-                        d.written = 0L
-                        d.segments = 1
+                        d.written = savedTotal
                         d.state = State.Failed
                         persistActive()
                         Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) { retry(ctx, d.id) }
@@ -1608,12 +1793,18 @@ object Downloads {
                 return@thread
             }
 
-            // Verify every segment file matches its exact expected range length before merging
+            // Verify ordered chunk coverage and exact file lengths before merging into MediaStore
             try {
-                val actualLengths = chunkFiles.map { if (it.isFile) it.length() else -1L }
-                if (!areSegmentsComplete(parts, actualLengths, d.total)) {
+                val ordered = synchronized(lock) { chunks.sortedBy { it.start } }
+                if (!DownloadEngine.verifyCoverage(ordered, d.total)) {
                     throw IllegalStateException("Download segments incomplete")
                 }
+                val chunkFiles = ordered.map { File(tempDir, it.filePart) }
+                val actualLengths = chunkFiles.map { if (it.isFile) it.length() else -1L }
+                if (!areSegmentsComplete(ordered.map { it.start..it.end }, actualLengths, d.total)) {
+                    throw IllegalStateException("Download segments incomplete")
+                }
+                main.post { d.statusDetail = "Merging…" }
                 val outUri = target(ctx, d)
                 var merged = 0L
                 val outStream = ctx.contentResolver.openOutputStream(outUri, "wt")
@@ -1638,13 +1829,11 @@ object Downloads {
                 runCatching { tempDir.deleteRecursively() }
                 main.post { finish(ctx, d, notify = true) }
             } catch (e: Exception) {
-                runCatching { tempDir.deleteRecursively() }
                 val reason = e.message?.takeIf { it.isNotBlank() }
                 main.post {
                     if (active[d.id] === d) {
-                        d.written = 0L
+                        d.written = savedTotal
                         d.state = State.Failed
-                        d.segments = 1
                         persistActive()
                         Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) {
                             resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
@@ -1679,6 +1868,7 @@ object Downloads {
         Notifier.ensureChannels(ctx)
         thread(name = "download-${d.id}") {
             var retryingExpiredStream = false
+            DownloadEngine.registry.registerCloseable(d.id, body)
             try {
                 val out = target(ctx, d)
                 main.post { persistActive() }
@@ -1699,7 +1889,7 @@ object Downloads {
                             val w = d.written + n
                             d.written = w
                             val t = System.nanoTime()
-                            if (t - sampleAt >= 1_000_000_000L) {
+                            if (t - sampleAt >= 900_000_000L) {
                                 val now = (w - sampleBytes) * 1e9 / (t - sampleAt)
                                 smooth = if (smooth == 0.0) now else smooth * 0.7 + now * 0.3
                                 d.rate = smooth.toLong()
@@ -1710,7 +1900,7 @@ object Downloads {
                             if (now - last > 400) {
                                 last = now
                                 main.post {
-                                    if (active[d.id] === d && d.state == State.Running) {
+                                    if (active[d.id] === d && d.state == State.Running && !d.cancel) {
                                         Notifier.progress(ctx, d.id, d.name, d.progress, speedText(ctx, d))
                                         DownloadService.sync(ctx)
                                     }
@@ -1718,6 +1908,7 @@ object Downloads {
                                 }
                             }
                         }
+                        o.flush()
                         d.rate = 0
                     }
                 }
@@ -1757,6 +1948,21 @@ object Downloads {
                     }
                 }
             } catch (e: Exception) {
+                // Closing the stream from pause(d) raises SocketException/IOException immediately:
+                // treat it as a clean instant pause instead of a download failure!
+                if (d.cancel) {
+                    main.post {
+                        if (active[d.id] === d) {
+                            d.rate = 0L
+                            if (d.state != State.WaitingWifi) d.state = State.Paused
+                            persistActive()
+                        }
+                        Notifier.cancel(ctx, d.id)
+                        DownloadService.sync(ctx)
+                        pumpQueue(ctx)
+                    }
+                    return@thread
+                }
                 // If user lingered in the pre-download confirmation sheet and WebResponse.body timed out/closed
                 // before any bytes wrote, silently re-fetch at most once per attempt sequence.
                 if (shouldAutoRefetchZeroByteFailure(
@@ -1794,6 +2000,8 @@ object Downloads {
                         pumpQueue(ctx)
                     }
                 }
+            } finally {
+                DownloadEngine.registry.unregisterCloseable(d.id, body)
             }
         }
     }
@@ -1937,6 +2145,17 @@ object Downloads {
 
     fun pause(d: Active) {
         d.cancel = true
+        onMain {
+            d.rate = 0L
+            d.statusDetail = ""
+            if (d.state != State.WaitingWifi) d.state = State.Paused
+            persistActive()
+            appContext?.let { ctx ->
+                Notifier.cancel(ctx, d.id)
+                DownloadService.sync(ctx)
+            }
+        }
+        DownloadEngine.registry.abort(d.id)
         dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
     }
 
@@ -2024,6 +2243,14 @@ object Downloads {
             persistActive()
             DownloadService.sync(ctx)
             return
+        }
+        // If a saved chunk manifest exists on disk, resume all saved chunks directly without restarting from 0!
+        if (!d.forceSingleStream && !d.private && d.uri == null && d.total > 0L) {
+            val savedChunks = DownloadEngine.ChunkManifest.load(File(ctx.cacheDir, "dl_chunks_${d.id}"))
+            if (savedChunks != null && savedChunks.matches(d.url, d.total, d.etag, d.lastModified)) {
+                startSegmented(ctx, d)
+                return
+            }
         }
         d.state = State.Running
         d.cancel = false
@@ -2146,7 +2373,8 @@ object Downloads {
     /** Stops a download and deletes what it had saved so far. */
     fun discard(ctx: Context, d: Active) {
         d.cancel = true
-        dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
+        DownloadEngine.registry.abort(d.id)
+        dev.vis.ark.media.MediaDownloadRunner.removeJob(d.id)
         active.remove(d.id)
         persistActive()
         Notifier.cancel(ctx, d.id)

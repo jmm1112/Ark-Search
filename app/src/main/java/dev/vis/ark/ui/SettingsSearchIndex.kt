@@ -588,6 +588,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         onToggle = { on, _ -> Prefs.keepSwitcherPosition = on },
     ))
     add(SettingsSearchEntry(
+        title = "Recent tabs first".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "recent tab order sort mru first place move opened tab",
+        targetKey = "tabs_recent_first", englishTitle = "Recent tabs first",
+        toggle = { Prefs.tabSortRecent },
+        onToggle = { on, _ -> Prefs.tabSortRecent = on },
+    ))
+    add(SettingsSearchEntry(
         title = "JavaScript".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
         keywords = "scripts js sites disable",
         targetKey = "sites_js", englishTitle = "JavaScript",

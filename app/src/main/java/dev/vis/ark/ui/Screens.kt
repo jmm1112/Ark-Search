@@ -903,10 +903,10 @@ fun SettingsScreen(
                         SettingsCategory.TABS_SITES -> {
                             item(key = "sec_tabs") { SectionLabel("Tabs & speed".t) }
                             item(key = "tabs_sleep") {
-                                ChoiceGroup("Put idle tabs to sleep".t, listOf("5 min".t, "30 min".t, "2 hours".t, "Never".t), Prefs.sleepAfter, index = 0, count = 5, modifier = Modifier.settingsPulseHighlight("tabs_sleep")) { Prefs.sleepAfter = it; Browser.sleepCheck() }
+                                ChoiceGroup("Put idle tabs to sleep".t, listOf("5 min".t, "30 min".t, "2 hours".t, "Never".t), Prefs.sleepAfter, index = 0, count = 6, modifier = Modifier.settingsPulseHighlight("tabs_sleep")) { Prefs.sleepAfter = it; Browser.sleepCheck() }
                             }
                             item(key = "tabs_sleep_info") {
-                                SettingBlock("How sleeping works".t, 1, 5) {
+                                SettingBlock("How sleeping works".t, 1, 6) {
                                     Text(
                                         "A sleeping tab keeps its place, history and scroll position but uses no memory or battery, and reloads when you open it. ".t +
                                             "Tabs playing audio or video, on a call, private tabs and sites you keep awake never sleep. Ark also sleeps tabs when the phone runs short of memory.".t,
@@ -915,11 +915,11 @@ fun SettingsScreen(
                                 }
                             }
                             item(key = "tabs_close_after") {
-                                ChoiceGroup("Close tabs you haven't used for".t, listOf("Never".t, "A day".t, "A week".t, "A month".t), Prefs.closeAfter, index = 2, count = 5, modifier = Modifier.settingsPulseHighlight("tabs_close_after")) { Prefs.closeAfter = it; Browser.sleepCheck() }
+                                ChoiceGroup("Close tabs you haven't used for".t, listOf("Never".t, "A day".t, "A week".t, "A month".t), Prefs.closeAfter, index = 2, count = 6, modifier = Modifier.settingsPulseHighlight("tabs_close_after")) { Prefs.closeAfter = it; Browser.sleepCheck() }
                             }
                             item(key = "tabs_preconnect") {
                                 ToggleRow(
-                                    "Connect ahead while typing".t, Prefs.preconnect, 3, 5,
+                                    "Connect ahead while typing".t, Prefs.preconnect, 3, 6,
                                     "Opens the connection to your search engine, and to a site whose address Ark recognises, before you press Go. Never in private tabs.".t,
                                     modifier = Modifier.settingsPulseHighlight("tabs_preconnect"),
                                 ) { Prefs.preconnect = it }
@@ -929,10 +929,20 @@ fun SettingsScreen(
                                     "Keep switcher position".t,
                                     Prefs.keepSwitcherPosition,
                                     4,
-                                    5,
+                                    6,
                                     "Closing a tab stays on the card you're viewing instead of jumping to the current tab".t,
                                     modifier = Modifier.testTag("settings_keep_switcher_position_toggle").settingsPulseHighlight("tabs_keep_position"),
                                 ) { Prefs.keepSwitcherPosition = it }
+                            }
+                            item(key = "tabs_recent_first") {
+                                ToggleRow(
+                                    "Recent tabs first".t,
+                                    Prefs.tabSortRecent,
+                                    5,
+                                    6,
+                                    "Move the tab you open to the first spot in the tab switcher (pinned tabs stay first)".t,
+                                    modifier = Modifier.testTag("settings_recent_tabs_first_toggle").settingsPulseHighlight("tabs_recent_first"),
+                                ) { Prefs.tabSortRecent = it }
                             }
 
                             item(key = "sec_sites") { SectionLabel("Sites".t) }
@@ -2556,12 +2566,12 @@ fun DownloadsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        if (d.segments > 1 && d.state == Downloads.State.Running) {
+                                        if (d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed)) {
                                             Spacer(Modifier.width(6.dp))
                                             Surface(
                                                 shape = CircleShape,
-                                                color = cs.primaryContainer,
-                                                contentColor = cs.onPrimaryContainer,
+                                                color = if (d.state == Downloads.State.Running) cs.primaryContainer else cs.surfaceContainerHighest,
+                                                contentColor = if (d.state == Downloads.State.Running) cs.onPrimaryContainer else cs.onSurfaceVariant,
                                             ) {
                                                 Text(
                                                     "${d.segments}x",
@@ -2575,11 +2585,11 @@ fun DownloadsScreen(
                                     val progressSummary = Downloads.activeProgressDetail(activity, d)
                                     Text(
                                         when (d.state) {
-                                            Downloads.State.Queued -> "Queued · %s".t(progressSummary)
-                                            Downloads.State.WaitingWifi -> "Waiting for Wi‑Fi · %s".t(progressSummary)
+                                            Downloads.State.Queued -> if (progressSummary.isNotBlank()) "Queued · %s".t(progressSummary) else "Queued".t
+                                            Downloads.State.WaitingWifi -> if (progressSummary.isNotBlank()) "Waiting for Wi‑Fi · %s".t(progressSummary) else "Waiting for Wi‑Fi".t
                                             Downloads.State.Running -> progressSummary
-                                            Downloads.State.Paused -> "Paused · %s".t(progressSummary)
-                                            Downloads.State.Failed -> if (detailText.isNotBlank()) detailText else "Stopped · %s".t(progressSummary)
+                                            Downloads.State.Paused -> if (progressSummary.isNotBlank()) "Paused · %s".t(progressSummary) else "Paused".t
+                                            Downloads.State.Failed -> if (detailText.isNotBlank()) detailText else if (progressSummary.isNotBlank()) "Stopped · %s".t(progressSummary) else "Stopped".t
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (d.state == Downloads.State.Failed) cs.error else cs.onSurfaceVariant,

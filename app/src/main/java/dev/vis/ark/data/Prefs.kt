@@ -292,6 +292,7 @@ object Prefs {
     var tabView by Pref("tabView", 0)              // 0 auto (grid on wide screens, cards on phones), 1 cards, 2 grid, 3 list
     var tabGroups by Pref("tabGroups", false)      // group tabs by site in grid/list views
     var tabListBottom by Pref("tabListBottom", false) // anchor recent tabs at bottom in list view (thumb-friendly)
+    var tabSortRecent by Pref("tabSortRecent", false) // true: move the tab you open to the first spot in tab switcher (pinned tabs stay first)
     var tabSwipe by Pref("tabSwipe", 0)            // 0 swipe sideways closes a tab, 1 switches between Tabs and Private
     var switcherBottom by Pref("switcherBottom", false) // put tab switcher controls at the bottom for one-handed reach
     var keepSwitcherPosition by Pref("keepSwitcherPosition", true) // keep current card/scroll position when closing a tab in switcher
