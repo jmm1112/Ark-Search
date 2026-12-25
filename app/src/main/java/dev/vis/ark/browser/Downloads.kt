@@ -770,6 +770,12 @@ object Downloads {
             val dupOnDisk = dupItem != null || diskNames.any { it.equals(rawName, ignoreCase = true) }
             val suggested = suggestUniqueName(rawName, diskNames)
             main.post {
+                if (!private && Prefs.isReady && Prefs.downloadExternalByDefault && canDownloadExternally(r.uri)) {
+                    if (downloadWith(appCtx, r.uri, rawName)) {
+                        runCatching { body.close() }
+                        return@post
+                    }
+                }
                 if (!askBefore && !risky && !defaultWaitWifi) {
                     val finalName = if (dupOnDisk && autoRename) suggested else rawName
                     val activeItem = Active(
@@ -2075,26 +2081,42 @@ object Downloads {
             .onFailure { Browser.host?.snack("No app can open this file".t) }
     }
 
+    /** Opens a completed download from its notification, preserving APK permission prompts and chooser fallbacks. */
+    fun openFromNotification(ctx: Context, id: Long): Boolean {
+        val item = all().firstOrNull { it.id == id } ?: return false
+        open(ctx, item)
+        return true
+    }
+
     /** Hands an HTTP(S) download URL to another app or download manager, excluding Ark itself. */
     fun downloadWith(ctx: Context, url: String, name: String = ""): Boolean {
         if (!canDownloadExternally(url)) {
             Browser.host?.snack("Only web links can be sent to another app".t)
             return false
         }
-        val target = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+        val cleanUrl = url.trim()
+        val target = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (name.isNotBlank()) putExtra(Intent.EXTRA_TITLE, name)
         }
-        val selfComponents = runCatching {
-            ctx.packageManager.queryIntentActivities(target, 0)
-                .filter { it.activityInfo?.packageName == ctx.packageName }
-                .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-                .toTypedArray()
-        }.getOrDefault(emptyArray())
+        val sendTarget = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, cleanUrl)
+            if (name.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val selfComponents = (listOf(target, sendTarget)).flatMap { intent ->
+            runCatching {
+                ctx.packageManager.queryIntentActivities(intent, 0)
+                    .filter { it.activityInfo?.packageName == ctx.packageName }
+                    .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            }.getOrDefault(emptyList())
+        }.distinct().toTypedArray()
         val chooserTitle = if (name.isNotBlank()) "Download %s with…".t(name) else "Download with…".t
         val chooser = Intent.createChooser(target, chooserTitle).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_ALTERNATE_INTENTS, arrayOf(sendTarget))
             if (selfComponents.isNotEmpty()) putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, selfComponents)
         }
         return runCatching {
@@ -2262,10 +2284,14 @@ object Notifier : WebNotificationDelegate {
             .setAutoCancel(true)
             .setDeleteIntent(DownloadActionReceiver.dismissFinishedPending(ctx, entry.notifId))
         if (!entry.failed && entry.item != null) {
+            val openIntent = Intent(ctx, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_DOWNLOAD)
+                .putExtra(MainActivity.EXTRA_DOWNLOAD_ID, entry.item.id)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
             val pi = PendingIntent.getActivity(
                 ctx,
                 entry.notifId,
-                Downloads.openIntent(entry.item, ctx),
+                openIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val detail = if (entry.item.size > 0L) {

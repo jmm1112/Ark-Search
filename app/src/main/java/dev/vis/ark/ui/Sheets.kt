@@ -463,6 +463,9 @@ fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement
                 add(Triple(Sym.Link, "Copy link".t) { copy(link); onDone() })
                 add(Triple(Sym.Share, "Share link".t) { Browser.host?.share(el.linkText, link); onDone() })
                 add(Triple(Sym.Download, "Download link".t) { Downloads.requestFetch(Browser.app, link, tab.url, tab.private); onDone() })
+                if (Downloads.canDownloadExternally(link)) {
+                    add(Triple(Sym.OpenInNew, "Download link with…".t) { Downloads.downloadWith(Browser.app, link); onDone() })
+                }
             }
             if (src != null && el.type != GeckoSession.ContentDelegate.ContextElement.TYPE_NONE) {
                 val what = when (el.type) { GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE -> "image".t; GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO -> "video".t; else -> "audio".t }

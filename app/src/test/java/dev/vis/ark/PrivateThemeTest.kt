@@ -59,6 +59,18 @@ class PrivateThemeTest {
     }
 
     @Test
+    fun darkNeutralPrivateGradientHasBlackEdgesAndBrighterCenter() {
+        val stops = dev.vis.ark.ui.resolveArkGradientStops(
+            privateMode = true,
+            darkNeutralPrivate = true,
+            cs = ArkDark,
+        )
+        assertEquals(Color(0xFF0A0A0C), stops.top)
+        assertEquals(Color(0xFF0A0A0C), stops.bottom)
+        assertTrue(stops.middle.red > stops.top.red && stops.middle.red > stops.bottom.red)
+    }
+
+    @Test
     fun everyLanguageHasPrivateThemeTranslations() {
         val keys = listOf(
             "Dark",

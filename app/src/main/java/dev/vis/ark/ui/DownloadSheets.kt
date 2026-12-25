@@ -646,7 +646,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Ask before downloading".t,
                     checked = Prefs.downloadAskBefore,
                     index = 0,
-                    count = 4,
+                    count = 5,
                     subtitle = "Preview filename, size and duplicate warnings first".t,
                     modifier = Modifier.testTag("download_setting_ask_before"),
                 ) { Prefs.downloadAskBefore = it }
@@ -654,7 +654,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Auto-rename duplicates".t,
                     checked = Prefs.downloadAutoRenameDupes,
                     index = 1,
-                    count = 4,
+                    count = 5,
                     subtitle = "Append (1), (2)… when a file already exists".t,
                     modifier = Modifier.testTag("download_setting_auto_rename"),
                 ) { Prefs.downloadAutoRenameDupes = it }
@@ -662,7 +662,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Wait for Wi‑Fi on large files".t,
                     checked = Prefs.downloadWifiOnlyLarge,
                     index = 2,
-                    count = 4,
+                    count = 5,
                     subtitle = "Default 25 MB+ downloads to wait on mobile data".t,
                     modifier = Modifier.testTag("download_setting_wifi_large"),
                 ) { Prefs.downloadWifiOnlyLarge = it }
@@ -670,10 +670,18 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Multi-connection boost".t,
                     checked = Prefs.downloadTurbo,
                     index = 3,
-                    count = 4,
+                    count = 5,
                     subtitle = "Split large supported files across up to 4 streams".t,
                     modifier = Modifier.testTag("download_setting_turbo"),
                 ) { Prefs.downloadTurbo = it }
+                ToggleRow(
+                    title = "Download with external app".t,
+                    checked = Prefs.downloadExternalByDefault,
+                    index = 4,
+                    count = 5,
+                    subtitle = "Send web downloads to another download manager automatically".t,
+                    modifier = Modifier.testTag("download_setting_external_default"),
+                ) { Prefs.downloadExternalByDefault = it }
             }
         },
         confirmButton = {

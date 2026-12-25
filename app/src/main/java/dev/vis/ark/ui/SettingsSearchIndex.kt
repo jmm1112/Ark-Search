@@ -644,7 +644,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Downloads".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "files saved downloads",
+        keywords = "files saved downloads external download manager chooser open",
         directScreen = Screen.Downloads, englishTitle = "Downloads",
     ))
     add(SettingsSearchEntry(

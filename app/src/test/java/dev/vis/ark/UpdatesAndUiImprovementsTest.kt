@@ -98,6 +98,11 @@ class UpdatesAndUiImprovementsTest {
         assertEquals("2.1.0", valid!!.first)
         assertEquals("https://github.com/jmm1112/Ark-Search/releases/tag/v2.1.0", valid.second)
 
+        val validNoPrefix = Updater.parseReleaseFromRedirect("https://github.com/jmm1112/Ark-Search/releases/tag/2.1.0")
+        assertNotNull(validNoPrefix)
+        assertEquals("2.1.0", validNoPrefix!!.first)
+        assertEquals("https://github.com/jmm1112/Ark-Search/releases/tag/2.1.0", validNoPrefix.second)
+
         val validRelative = Updater.parseReleaseFromRedirect("/jmm1112/Ark-Search/releases/tag/v2.1.3?foo=bar")
         assertNotNull(validRelative)
         assertEquals("2.1.3", validRelative!!.first)
@@ -112,24 +117,55 @@ class UpdatesAndUiImprovementsTest {
     }
 
     @Test
-    fun updaterCandidatesCoverBothAbiAndUniversalApksAndRetryFailureAfter15Minutes() {
+    fun updaterCandidatesCoverAbiForkNamesAndRefreshCadence() {
         val candidates = Updater.apkCandidateNames(arrayOf("arm64-v8a", "armeabi-v7a"))
         assertEquals("Ark-arm64-v8a.apk", candidates.first())
+        assertTrue("Ark-Search-arm64-v8a.apk" in candidates)
         assertTrue("Ark.apk" in candidates)
+        assertTrue("Ark-Search.apk" in candidates)
         assertTrue("Ark-universal.apk" in candidates)
+        assertTrue("Ark-Search-universal.apk" in candidates)
         assertTrue("app-release.apk" in candidates)
 
         val now = 1_700_000_000_000L
         val min = 60_000L
-        val hour = 60 * min
 
-        // Failed check waits 15 minutes, not 24 hours
-        assertFalse(Updater.isDue(now, lastSuccess = now - 2 * hour, lastFailure = now - 14 * min))
-        assertTrue(Updater.isDue(now, lastSuccess = now - 2 * hour, lastFailure = now - 15 * min))
+        // Cold app open checks immediately without waiting for the cooldown interval
+        assertTrue(Updater.isDue(now, lastSuccess = now - 2 * min, lastFailure = 0L, firstCheckInSession = true))
 
-        // Successful check waits 24 hours
-        assertFalse(Updater.isDue(now, lastSuccess = now - 23 * hour, lastFailure = 0L))
-        assertTrue(Updater.isDue(now, lastSuccess = now - 24 * hour, lastFailure = 0L))
+        // Failed check waits 15 minutes within an active session
+        assertFalse(Updater.isDue(now, lastSuccess = now - 90 * min, lastFailure = now - 14 * min, firstCheckInSession = false))
+        assertTrue(Updater.isDue(now, lastSuccess = now - 90 * min, lastFailure = now - 15 * min, firstCheckInSession = false))
+
+        // Successful check refreshes every hour while the app stays open
+        assertFalse(Updater.isDue(now, lastSuccess = now - 59 * min, lastFailure = 0L, firstCheckInSession = false))
+        assertTrue(Updater.isDue(now, lastSuccess = now - 60 * min, lastFailure = 0L, firstCheckInSession = false))
+    }
+
+    @Test
+    fun updaterPersistsCachedReleaseJsonAndDeduplicatesNotifications() {
+        val rel = Release(
+            version = "1.2.2",
+            notes = "## What's New\n- Faster updates\n- Better `size` display",
+            apkUrl = "https://github.com/jmm1112/Ark-Search/releases/download/v1.2.2/Ark-arm64-v8a.apk",
+            apkSize = 84_512_345L,
+            page = "https://github.com/jmm1112/Ark-Search/releases/tag/v1.2.2",
+        )
+        val encoded = Updater.encodeReleaseJson(rel)
+        assertEquals(rel, Updater.decodeReleaseJson(encoded))
+        assertNull(Updater.decodeReleaseJson(""))
+        assertNull(Updater.decodeReleaseJson("{}"))
+
+        assertTrue(Updater.shouldNotify("1.2.2", ""))
+        assertTrue(Updater.shouldNotify("1.2.2", "1.2.1"))
+        assertFalse(Updater.shouldNotify("1.2.2", "1.2.2"))
+        assertFalse(Updater.shouldNotify("", ""))
+
+        val summary = Updater.summarizeReleaseNotes(rel.notes)
+        assertEquals("What's New · Faster updates · Better size display", summary)
+
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateCachedRelease"))
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateNotifiedVersion"))
     }
 
     // ------------------------------------------------------------------ Independent Interface Text Scaling

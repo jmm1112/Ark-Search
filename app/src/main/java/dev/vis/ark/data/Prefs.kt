@@ -274,6 +274,7 @@ object Prefs {
     var downloadWifiOnlyLarge by Pref("downloadWifiOnlyLarge", false)  // wait for unmetered Wi-Fi for >= 25 MB downloads
     var downloadTurbo by Pref("downloadTurbo", true)                   // multi-connection segmented downloads when server supports ranges
     var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", false) // automatically suffix duplicate filenames
+    var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
 
     // Tabs
     var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never
@@ -294,6 +295,8 @@ object Prefs {
     var autoUpdate by Pref("autoUpdate", true)
     var updateLastCheck by Pref("updateLastCheck", "0")
     var updateLastFailure by Pref("updateLastFailure", "0")
+    var updateCachedRelease by Pref("updateCachedRelease", "")
+    var updateNotifiedVersion by Pref("updateNotifiedVersion", "")
 
     // Customize site (see Looks, Restyler)
     var webLook by Pref("webLook", 0)              // every website: 0 as it was made, 1 in Ark's colours, 2 tinted
@@ -319,7 +322,8 @@ object Prefs {
     var backupReminderDismissedAt by Pref("backupReminderDismissedAt", 0L)
 
     private val NON_PORTABLE_KEYS = setOf(
-        "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "adBlockChecked", "downloadsActive",
+        "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "updateCachedRelease", "updateNotifiedVersion",
+        "adBlockChecked", "downloadsActive",
         "downloads", "askedNotifications", "tabs", "handover", "siteRoles",
         "syncEnabled", "syncLastAt", "syncEngines", "syncDeviceName", "syncDeviceId", "syncProfileIds", "syncSettingsUpdatedAt",
         "syncSettingsKeyTimestamps", "syncDomainRuleMeta", "syncSiteLookMeta", "syncZoomMeta", "syncHiddenMeta", "syncAddonsState",

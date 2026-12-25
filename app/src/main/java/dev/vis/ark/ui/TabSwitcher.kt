@@ -597,7 +597,11 @@ fun TabSwitcher(
                             } else {
                                 "Use your fingerprint, face, or screen lock to view open private tabs.".t
                             },
-                            color = if (privateAuthCancelled) cs.error else cs.onSurfaceVariant,
+                            color = when {
+                                privateAuthCancelled -> cs.error
+                                darkNeutralPrivate -> androidx.compose.ui.graphics.Color(0xFFD8D8E0)
+                                else -> cs.onSurfaceVariant
+                            },
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(20.dp))
@@ -641,7 +645,10 @@ fun TabSwitcher(
                         Spacer(Modifier.height(20.dp))
                         val nothingFound = searching && needle.isNotEmpty()
                         Text(if (nothingFound) "No tab matches".t else if (isPriv) "No private tabs".t else "No open tabs".t, style = MaterialTheme.typography.headlineSmall)
-                        Text(if (nothingFound) "Try a word from its title or address".t else "Tap + to start browsing".t, color = cs.onSurfaceVariant)
+                        Text(
+                            if (nothingFound) "Try a word from its title or address".t else "Tap + to start browsing".t,
+                            color = if (isPriv && darkNeutralPrivate) androidx.compose.ui.graphics.Color(0xFFD8D8E0) else cs.onSurfaceVariant,
+                        )
                     }
                 } else if (viewMode == 3) {
                     val recentAtBottom = Prefs.tabListBottom

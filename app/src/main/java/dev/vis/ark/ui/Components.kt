@@ -492,34 +492,62 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+internal data class ArkGradientStops(
+    val top: Color,
+    val middle: Color,
+    val bottom: Color,
+    val base: Color,
+)
+
+internal fun resolveArkGradientStops(
+    privateMode: Boolean,
+    darkNeutralPrivate: Boolean,
+    cs: androidx.compose.material3.ColorScheme,
+): ArkGradientStops = when {
+    privateMode && darkNeutralPrivate -> ArkGradientStops(
+        top = Color(0xFF0A0A0C),
+        middle = Color(0xFF58585E),
+        bottom = Color(0xFF0A0A0C),
+        base = Color(0xFF0A0A0C),
+    )
+    privateMode -> ArkGradientStops(
+        top = cs.tertiaryContainer,
+        middle = cs.surface,
+        bottom = cs.tertiaryContainer.copy(alpha = 0.6f),
+        base = cs.surface,
+    )
+    else -> ArkGradientStops(
+        top = cs.primaryContainer.copy(alpha = 0.55f),
+        middle = cs.surface,
+        bottom = cs.secondaryContainer.copy(alpha = 0.5f),
+        base = cs.surface,
+    )
+}
+
 /** Shared Ark vertical gradient used on the Tab Switcher and Home screens; adapts to light, dark, OLED, and accent themes. */
 @Composable
 fun Modifier.arkGradientBackground(
     privateMode: Boolean = false,
     darkNeutralPrivate: Boolean = isDarkNeutralPrivateTheme(),
 ): Modifier {
-    val cs = MaterialTheme.colorScheme
-    val useDarkNeutral = privateMode && darkNeutralPrivate
+    val stops = resolveArkGradientStops(privateMode, darkNeutralPrivate, MaterialTheme.colorScheme)
     val topColor by animateColorAsState(
-        targetValue = when {
-            useDarkNeutral -> Color(0xFF58585E)
-            privateMode -> cs.tertiaryContainer
-            else -> cs.primaryContainer.copy(alpha = 0.55f)
-        },
+        targetValue = stops.top,
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "arkGradTop",
     )
+    val midColor by animateColorAsState(
+        targetValue = stops.middle,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "arkGradMid",
+    )
     val bottomColor by animateColorAsState(
-        targetValue = when {
-            useDarkNeutral -> Color(0xFF242428)
-            privateMode -> cs.tertiaryContainer.copy(alpha = 0.6f)
-            else -> cs.secondaryContainer.copy(alpha = 0.5f)
-        },
+        targetValue = stops.bottom,
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "arkGradBottom",
     )
     val baseColor by animateColorAsState(
-        targetValue = if (useDarkNeutral) Color(0xFF0A0A0C) else cs.surface,
+        targetValue = stops.base,
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "arkGradBase",
     )
@@ -527,7 +555,7 @@ fun Modifier.arkGradientBackground(
         .background(baseColor)
         .background(
             androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(topColor, baseColor, bottomColor),
+                listOf(topColor, midColor, bottomColor),
             ),
         )
 }

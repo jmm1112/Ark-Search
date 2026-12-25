@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity(), Host {
     companion object {
         const val ACTION_WEB_NOTIFICATION = "jm.ark.search.WEB_NOTIFICATION"
         const val ACTION_DOWNLOADS = "jm.ark.search.DOWNLOADS"
+        const val ACTION_OPEN_DOWNLOAD = "jm.ark.search.OPEN_DOWNLOAD"
+        const val EXTRA_DOWNLOAD_ID = "download_id"
         const val ACTION_NEW_TAB = "jm.ark.search.NEW_TAB"
         const val ACTION_NEW_PRIVATE = "jm.ark.search.NEW_PRIVATE"
         const val EXTRA_RESTART_SNACK = "jm.ark.search.extra.RESTART_SNACK"
@@ -91,7 +93,7 @@ class MainActivity : ComponentActivity(), Host {
         ): Boolean = !isChangingConfigurations && !keepActive && !leftViaUserHint && screenInteractive && !hasOpenTabs
 
         private val LINK_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH, Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT)
-        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, dev.vis.ark.update.Updater.ACTION_SHOW)
+        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, dev.vis.ark.update.Updater.ACTION_SHOW)
     }
 
     /** Reference-counted system sheets opened by Ark (file picker, camera, voice, permissions, print, passkey) so returning from them does not trigger a background lock. */
@@ -714,6 +716,12 @@ class MainActivity : ComponentActivity(), Host {
             Intent.ACTION_ASSIST -> pendingSearch = ""
             ACTION_WEB_NOTIFICATION -> Notifier.click(i.getStringExtra("tag"))
             ACTION_DOWNLOADS -> pendingDownloads = true
+            ACTION_OPEN_DOWNLOAD -> {
+                val id = i.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
+                if (id < 0L || !dev.vis.ark.browser.Downloads.openFromNotification(this, id)) {
+                    pendingDownloads = true
+                }
+            }
             dev.vis.ark.update.Updater.ACTION_SHOW -> pendingUpdate = true
             ACTION_NEW_TAB -> pendingSearch = ""
             ACTION_NEW_PRIVATE -> pendingSearch = "\u0000private"
@@ -723,6 +731,7 @@ class MainActivity : ComponentActivity(), Host {
     override fun onPause() {
         super.onPause()
         Browser.saveNow()
+        dev.vis.ark.update.Updater.onBackground()
     }
 
     /** Whether Ark currently handles web links. Refreshed every time the app comes back to the foreground. */
@@ -738,7 +747,7 @@ class MainActivity : ComponentActivity(), Host {
         // only Settings shows the answer, so it's looked up after the frame is out.
         window.decorView.post { isDefaultBrowser = checkDefaultBrowser() }
         dev.vis.ark.update.Updater.init(this)
-        dev.vis.ark.update.Updater.checkIfDue()
+        dev.vis.ark.update.Updater.onForeground()
     }
 
     @Deprecated("Deprecated in Java")

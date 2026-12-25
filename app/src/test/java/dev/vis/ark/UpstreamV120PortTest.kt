@@ -199,4 +199,22 @@ class UpstreamV120PortTest {
             localWins.pins.map { it.url },
         )
     }
+
+    @Test
+    fun externalDownloadPrefIsPortableAndTranslatedAcrossAllLanguages() {
+        assertFalse("downloadExternalByDefault should sync with other user preferences", dev.vis.ark.data.Prefs.isNonPortableKey("downloadExternalByDefault"))
+        val keys = listOf(
+            "Download link with…",
+            "Download with external app",
+            "Send web downloads to another download manager automatically",
+        )
+        val missing = mutableListOf<String>()
+        for (code in Lang.NAMES.keys - "en") {
+            val translations = org.json.JSONObject(java.io.File("src/main/assets/lang/$code.json").readText())
+            for (k in keys) {
+                if (translations.optString(k).isBlank()) missing += "$code – $k"
+            }
+        }
+        assertTrue("Missing download manager translations: $missing", missing.isEmpty())
+    }
 }

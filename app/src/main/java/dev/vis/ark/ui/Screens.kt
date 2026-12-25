@@ -212,6 +212,10 @@ fun SettingsScreen(
         if (activeCategory != null) activeCategory = null else searchQuery = ""
     }
 
+    LaunchedEffect(isActive, Prefs.autoUpdate) {
+        if (isActive && Prefs.autoUpdate) dev.vis.ark.update.Updater.checkIfDue()
+    }
+
     AnimatedContent(
         targetState = activeCategory,
         label = "settingsCategoryNav",
@@ -1044,7 +1048,12 @@ fun SettingsScreen(
                             item(key = "adv_about_config") { ClickRow("about:config", "Every Gecko preference, for experts".t, 3, 4, modifier = Modifier.settingsPulseHighlight("adv_about_config")) { Browser.newTab("about:config"); onCloseAll() } }
 
                             item(key = "sec_updates") { SectionLabel("Updates".t) }
-                            item(key = "adv_updates") { Box(Modifier.settingsPulseHighlight("adv_updates")) { UpdateSection(onOpenPage = { Browser.open(it, inNewTab = true); onCloseAll() }) } }
+                            item(key = "adv_updates") {
+                                UpdateSection(
+                                    onOpenPage = { Browser.open(it, inNewTab = true); onCloseAll() },
+                                    modifier = Modifier.settingsPulseHighlight("adv_updates"),
+                                )
+                            }
 
                             item(key = "sec_about") { SectionLabel("About".t) }
                             item(key = "adv_about") {

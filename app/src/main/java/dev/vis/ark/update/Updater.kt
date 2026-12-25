@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.format.Formatter
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import dev.vis.ark.BuildConfig
@@ -20,7 +21,10 @@ import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -37,9 +41,9 @@ object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
     private const val RELEASES = "https://github.com/${BuildConfig.UPDATE_REPO}/releases"
     const val LATEST_PAGE = "$RELEASES/latest"
-    private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L
-    private const val RETRY_INTERVAL = 15 * 60 * 1000L
-    private val STABLE_TAG = Regex("""v[0-9]+\.[0-9]+\.[0-9]+""")
+    internal const val CHECK_INTERVAL = 60 * 60 * 1000L
+    internal const val RETRY_INTERVAL = 15 * 60 * 1000L
+    private val STABLE_TAG = Regex("""v?[0-9]+\.[0-9]+\.[0-9]+""")
     private const val CHANNEL = "updates"
     const val ACTION_SHOW = "jm.ark.search.SHOW_UPDATE"
 
@@ -50,49 +54,156 @@ object Updater {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var ctx: Context
+    @Volatile private var checkedThisSession = false
+    private var foregroundWatchJob: Job? = null
 
     fun init(c: Context) {
-        if (::ctx.isInitialized) return
-        ctx = c.applicationContext
-        val old = File(ctx.cacheDir, "update")
-        kotlin.concurrent.thread(name = "ark-update-clean") { runCatching { old.deleteRecursively() } }
+        if (!::ctx.isInitialized) {
+            ctx = c.applicationContext
+            val old = File(ctx.cacheDir, "update")
+            kotlin.concurrent.thread(name = "ark-update-clean") { runCatching { old.deleteRecursively() } }
+        }
+        if (Prefs.isReady) restoreCachedRelease()
     }
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    internal fun isDue(now: Long, lastSuccess: Long, lastFailure: Long): Boolean =
-        if (lastFailure > lastSuccess) now - lastFailure >= RETRY_INTERVAL
-        else now - lastSuccess >= CHECK_INTERVAL
+    internal fun encodeReleaseJson(rel: Release): String = JSONObject()
+        .put("version", rel.version)
+        .put("notes", rel.notes)
+        .put("apkUrl", rel.apkUrl)
+        .put("apkSize", rel.apkSize)
+        .put("page", rel.page)
+        .toString()
 
-    /** Background check, at most once a day (retries after 15 minutes if the last check failed). */
+    internal fun decodeReleaseJson(raw: String): Release? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val o = JSONObject(raw)
+            val version = o.optString("version", "").trim()
+            val apkUrl = o.optString("apkUrl", "").trim()
+            if (version.isEmpty() || apkUrl.isEmpty()) return null
+            Release(
+                version = version,
+                notes = o.optString("notes", ""),
+                apkUrl = apkUrl,
+                apkSize = o.optLong("apkSize", 0L).coerceAtLeast(0L),
+                page = o.optString("page", ""),
+            )
+        }.getOrNull()
+    }
+
+    internal fun restoreCachedRelease(installedVersion: String = currentVersion) {
+        val raw = Prefs.updateCachedRelease
+        val cached = decodeReleaseJson(raw)
+        if (cached != null && isNewer(cached.version, installedVersion)) {
+            if (latest.value == null) latest.value = cached
+            if (state.value == UpdateState.IDLE) state.value = UpdateState.AVAILABLE
+        } else {
+            if (raw.isNotBlank()) Prefs.updateCachedRelease = ""
+            if (Prefs.updateNotifiedVersion.isNotBlank() && !isNewer(Prefs.updateNotifiedVersion, installedVersion)) {
+                Prefs.updateNotifiedVersion = ""
+            }
+        }
+    }
+
+    internal fun isDue(
+        now: Long,
+        lastSuccess: Long,
+        lastFailure: Long,
+        firstCheckInSession: Boolean = false,
+    ): Boolean {
+        if (firstCheckInSession) return true
+        return if (lastFailure > lastSuccess) now - lastFailure >= RETRY_INTERVAL
+        else now - lastSuccess >= CHECK_INTERVAL
+    }
+
+    internal fun nextCheckDelayMs(now: Long, lastSuccess: Long, lastFailure: Long): Long {
+        val remaining = if (lastFailure > lastSuccess) {
+            RETRY_INTERVAL - (now - lastFailure)
+        } else {
+            CHECK_INTERVAL - (now - lastSuccess)
+        }
+        return remaining.coerceIn(60_000L, CHECK_INTERVAL)
+    }
+
+    /** Called when MainActivity enters the foreground: runs an automatic check if due and watches while active. */
+    fun onForeground() {
+        checkIfDue()
+        if (foregroundWatchJob?.isActive == true) return
+        foregroundWatchJob = scope.launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val lastSuccess = if (Prefs.isReady) Prefs.updateLastCheck.toLongOrNull() ?: 0L else 0L
+                val lastFailure = if (Prefs.isReady) Prefs.updateLastFailure.toLongOrNull() ?: 0L else 0L
+                delay(nextCheckDelayMs(now, lastSuccess, lastFailure))
+                checkIfDue()
+            }
+        }
+    }
+
+    /** Called when MainActivity leaves the foreground so periodic checks consume zero battery while backgrounded. */
+    fun onBackground() {
+        foregroundWatchJob?.cancel()
+        foregroundWatchJob = null
+    }
+
+    /**
+     * Automatic background check: checks once when opening Ark, then refreshes hourly while in use
+     * (retrying after 15 minutes if the last attempt failed).
+     */
     fun checkIfDue() {
-        if (!Prefs.autoUpdate) return
+        if (!Prefs.isReady || !Prefs.autoUpdate) return
         val now = System.currentTimeMillis()
         val lastSuccess = Prefs.updateLastCheck.toLongOrNull() ?: 0L
         val lastFailure = Prefs.updateLastFailure.toLongOrNull() ?: 0L
-        if (!isDue(now, lastSuccess, lastFailure)) return
+        if (!isDue(now, lastSuccess, lastFailure, firstCheckInSession = !checkedThisSession)) return
         check(notify = true)
     }
 
     fun check(notify: Boolean = false) {
         if (state.value == UpdateState.CHECKING || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
-        state.value = UpdateState.CHECKING
-        message.value = ""
+        checkedThisSession = true
+        val prevState = state.value
+        val prevLatest = latest.value
+        val keepBannerVisible = notify && prevState == UpdateState.AVAILABLE && prevLatest != null
+        if (!keepBannerVisible) state.value = UpdateState.CHECKING
+        if (!notify) message.value = ""
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
             val now = System.currentTimeMillis().toString()
             r.onSuccess { rel ->
-                Prefs.updateLastCheck = now
-                Prefs.updateLastFailure = "0"
-                latest.value = rel
+                if (Prefs.isReady) {
+                    Prefs.updateLastCheck = now
+                    Prefs.updateLastFailure = "0"
+                }
                 if (rel != null && isNewer(rel.version, currentVersion)) {
+                    if (Prefs.isReady) Prefs.updateCachedRelease = encodeReleaseJson(rel)
+                    latest.value = rel
                     state.value = UpdateState.AVAILABLE
+                    message.value = ""
                     if (notify) notifyAvailable(rel)
-                } else state.value = UpdateState.UP_TO_DATE
+                } else {
+                    if (Prefs.isReady) {
+                        Prefs.updateCachedRelease = ""
+                        Prefs.updateNotifiedVersion = ""
+                    }
+                    latest.value = rel
+                    state.value = UpdateState.UP_TO_DATE
+                }
             }.onFailure {
-                Prefs.updateLastFailure = now
-                message.value = "Couldn't reach GitHub. Check your connection.".t
-                state.value = UpdateState.ERROR
+                if (Prefs.isReady) Prefs.updateLastFailure = now
+                val hasCachedUpdate = prevLatest != null && isNewer(prevLatest.version, currentVersion)
+                if (hasCachedUpdate) {
+                    latest.value = prevLatest
+                    state.value = UpdateState.AVAILABLE
+                    if (!notify) message.value = "Couldn't reach GitHub. Check your connection.".t
+                } else if (notify) {
+                    state.value = if (prevState == UpdateState.UP_TO_DATE) UpdateState.UP_TO_DATE else UpdateState.IDLE
+                } else {
+                    message.value = "Couldn't reach GitHub. Check your connection.".t
+                    state.value = UpdateState.ERROR
+                }
             }
         }
     }
@@ -116,11 +227,14 @@ object Updater {
             val apks = (0 until assets.length()).map { assets.getJSONObject(it) }
                 .filter { it.getString("name").endsWith(".apk") }
             val asset = pickAsset(apks) ?: return null
+            val apkUrl = asset.getString("browser_download_url")
+            val rawSize = asset.optLong("size", 0L)
+            val apkSize = if (rawSize > 0L) rawSize else probeApkSize(apkUrl) ?: 0L
             return Release(
                 version = json.getString("tag_name").removePrefix("v"),
                 notes = json.optString("body", ""),
-                apkUrl = asset.getString("browser_download_url"),
-                apkSize = asset.optLong("size", 0L),
+                apkUrl = apkUrl,
+                apkSize = apkSize,
                 page = json.optString("html_url", ""),
             )
         } finally {
@@ -147,8 +261,9 @@ object Updater {
         if (code !in 300..399 || location.isNullOrBlank()) error("HTTP $code")
         val (version, page) = parseReleaseFromRedirect(location) ?: return null
         if (!isNewer(version, currentVersion)) return Release(version, "", "", 0L, page)
+        val rawTag = page.substringAfterLast('/')
         for (name in apkCandidateNames(Build.SUPPORTED_ABIS)) {
-            val url = "$RELEASES/download/v$version/$name"
+            val url = "$RELEASES/download/$rawTag/$name"
             val size = probeApkSize(url)
             if (size != null) return Release(version, "", url, size, page)
         }
@@ -194,13 +309,22 @@ object Updater {
     internal fun apkCandidateNames(abis: Array<String> = Build.SUPPORTED_ABIS): List<String> = buildList {
         for (abi in abis) {
             add("Ark-$abi.apk")
+            add("Ark-Search-$abi.apk")
             when (abi) {
-                "arm64-v8a" -> add("Ark.apk")
-                "x86_64" -> add("Ark-x86_64.apk")
+                "arm64-v8a" -> {
+                    add("Ark.apk")
+                    add("Ark-Search.apk")
+                }
+                "x86_64" -> {
+                    add("Ark-x86_64.apk")
+                    add("Ark-Search-x86_64.apk")
+                }
             }
         }
         add("Ark-universal.apk")
+        add("Ark-Search-universal.apk")
         add("Ark.apk")
+        add("Ark-Search.apk")
         add("app-release.apk")
     }.distinct()
 
@@ -476,7 +600,30 @@ object Updater {
         state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.ERROR
     }
 
+    fun formatSize(context: Context, bytes: Long): String =
+        if (bytes > 0L) Formatter.formatShortFileSize(context, bytes) else ""
+
+    internal fun shouldNotify(version: String, notifiedVersion: String): Boolean =
+        version.isNotBlank() && version != notifiedVersion
+
+    internal fun summarizeReleaseNotes(rawNotes: String, maxChars: Int = 220): String {
+        val cleaned = rawNotes.lineSequence()
+            .map { line ->
+                line.trim()
+                    .removePrefix("### ").removePrefix("## ").removePrefix("# ")
+                    .removePrefix("- ").removePrefix("* ")
+                    .replace("`", "")
+                    .replace("**", "")
+                    .trim()
+            }
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
+        if (cleaned.length <= maxChars) return cleaned
+        return cleaned.take(maxChars - 1).trimEnd() + "…"
+    }
+
     private fun notifyAvailable(rel: Release) {
+        if (Prefs.isReady && !shouldNotify(rel.version, Prefs.updateNotifiedVersion)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -486,14 +633,27 @@ object Updater {
             Intent(ctx, MainActivity::class.java).setAction(ACTION_SHOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = android.app.Notification.Builder(ctx, CHANNEL)
+        val sizeText = formatSize(ctx, rel.apkSize)
+        val summary = if (sizeText.isNotEmpty()) "%s · Tap to update".t(sizeText) else "Tap to update".t
+        val notesExcerpt = summarizeReleaseNotes(rel.notes)
+        val b = android.app.Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Ark %s is available".t(rel.version))
-            .setContentText("Tap to update".t)
+            .setContentText(summary)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
-        nm.notify(0x41524B, n)
+        if (notesExcerpt.isNotEmpty()) {
+            b.setStyle(android.app.Notification.BigTextStyle().bigText("$summary\n$notesExcerpt"))
+        }
+        nm.notify(0x41524B, b.build())
+        if (Prefs.isReady) Prefs.updateNotifiedVersion = rel.version
+    }
+
+    internal fun clearCachedReleaseOnInstall() {
+        if (Prefs.isReady) {
+            Prefs.updateCachedRelease = ""
+            Prefs.updateNotifiedVersion = ""
+        }
     }
 }
 
@@ -506,7 +666,7 @@ class UpdateReceiver : BroadcastReceiver() {
                     else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_SUCCESS -> Updater.clearCachedReleaseOnInstall()
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.fail("Update cancelled.".t)
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
                 Updater.fail("This install was signed with a different key. Uninstall it and install the APK from GitHub once.".t)
