@@ -1,3 +1,11 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.util.Properties
 
 plugins {
@@ -96,9 +104,69 @@ android {
     }
 }
 
+/**
+ * GeckoView before 163 never tells a page that Google Play services refused a passkey sign-in, so the page waits for
+ * minutes (Mozilla bug 2093295). Sends the two places that wait for Play services through browser/Passkeys.kt.
+ * The build stops here when a GeckoView update brings Mozilla's own fix or changes this code: then remove or redo it.
+ */
+abstract class PasskeyPatch : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) = classData.className == "org.mozilla.geckoview.WebAuthnTokenManager"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            private val patched = mutableListOf<String>()
+
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): MethodVisitor {
+                val next = super.visitMethod(access, name, descriptor, signature, exceptions)
+                val hook = when (name) { "getAssertion" -> "onSignIntent"; "makeCredential" -> "onRegisterIntent"; else -> return next }
+                return object : MethodVisitor(Opcodes.ASM9, next) {
+                    /** The local the listener was just made from: the GeckoResult the page waits for. */
+                    private var result = -1
+
+                    override fun visitVarInsn(opcode: Int, varIndex: Int) {
+                        if (opcode == Opcodes.ALOAD) result = varIndex
+                        super.visitVarInsn(opcode, varIndex)
+                    }
+
+                    override fun visitMethodInsn(opcode: Int, owner: String, method: String, desc: String, itf: Boolean) {
+                        if (owner == "com/google/android/gms/tasks/Task" && method == "addOnFailureListener" && name == "getAssertion")
+                            error("GeckoView now handles refused passkeys itself: remove PasskeyPatch")
+                        if (owner != "com/google/android/gms/tasks/Task" || method != "addOnSuccessListener") {
+                            super.visitMethodInsn(opcode, owner, method, desc, itf)
+                            return
+                        }
+                        super.visitVarInsn(Opcodes.ALOAD, result)
+                        super.visitMethodInsn(
+                            Opcodes.INVOKESTATIC, "dev/vis/ark/browser/Passkeys", hook,
+                            "(Lcom/google/android/gms/tasks/Task;Lcom/google/android/gms/tasks/OnSuccessListener;Lorg/mozilla/geckoview/GeckoResult;)Lcom/google/android/gms/tasks/Task;",
+                            false,
+                        )
+                        patched += name
+                    }
+
+                    override fun visitMaxs(maxStack: Int, maxLocals: Int) = super.visitMaxs(maxStack + 1, maxLocals)
+                }
+            }
+
+            override fun visitEnd() {
+                check(patched.sorted() == listOf("getAssertion", "makeCredential")) { "GeckoView's passkey code changed, PasskeyPatch fits only $patched" }
+                super.visitEnd()
+            }
+        }
+}
+
+androidComponents {
+    onVariants { it.instrumentation.transformClassesWith(PasskeyPatch::class.java, InstrumentationScope.ALL) {} }
+}
+
 dependencies {
     val gecko = "162.0.20261204170453"
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:$gecko")
+
+    // For browser/Passkeys.kt. The app already gets this through GeckoView.
+    compileOnly("com.google.android.gms:play-services-tasks:18.4.0") { isTransitive = false }
+    testImplementation("com.google.android.gms:play-services-tasks:18.4.0") { isTransitive = false }
+    androidTestCompileOnly("com.google.android.gms:play-services-tasks:18.4.0") { isTransitive = false }
 
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3:1.5.0-rc01")

@@ -1223,7 +1223,6 @@
   "Passkey not working?": "通行密钥不起作用？",
   "Passkeys": "通行密钥",
   "Passkeys & other password managers": "通行密钥和其他密码管理器",
-  "Passkeys come from Google Password Manager on this Android version": "在此 Android 版本上，通行密钥来自 Google 密码管理器",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "来自 Ark 的通行密钥，直到 Ark 被全新安装：导出你的密码（导入或导出），",
   "Passkeys in other apps": "其他应用中的通行密钥",
   "Password": "密码",
@@ -1617,7 +1616,6 @@
   "Site's own": "原本",
   "Site's own colours": "原本的颜色",
   "Sites": "网站",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "网站使用你在 Android 中选择的通行密钥提供商：Google 密码管理器、Bitwarden、1Password…",
   "Sites where you tap “Never for this site” show up here.": "你点按“此网站永不保存”的网站会显示在这里。",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "在网站使用深色模式时，没有深色模式的网站也会变暗。使用内置的 Dark Reader。",
   "skipped %s (profile limit reached)": "已跳过 %s（已达配置文件数量上限）",
@@ -2024,5 +2022,10 @@
   "Zoom in": "放大",
   "Zoom out": "缩小",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 及更多"
+  "… and more": "… 及更多",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "网站使用你在 Android 中选择的通行密钥应用，例如 Bitwarden 或 1Password。Google 自家的只在 Google 批准的浏览器中打开。",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "在此 Android 版本上，通行密钥只能由 Google 提供，而 Google 不允许 Ark 使用",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "保存在 Google 密码管理器中的通行密钥以及安全密钥都要经过 Google。Google 只响应其名单上的浏览器，而 Ark 不在名单上。请用其他方式登录，或将通行密钥保存在 Bitwarden 等应用中（Android 14 或更高版本）。",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google 不允许 Ark 使用其通行密钥或安全密钥。请选择其他登录方式。",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "无法在此手机上使用通行密钥或安全密钥。请选择其他登录方式。"
 }

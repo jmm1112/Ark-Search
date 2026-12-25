@@ -376,8 +376,8 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                     item {
                         ClickRow(
                             "Passkeys".t,
-                            if (Build.VERSION.SDK_INT >= 34) "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…".t
-                            else "Passkeys come from Google Password Manager on this Android version".t,
+                            if (Build.VERSION.SDK_INT >= 34) "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.".t
+                            else "On this Android version passkeys only come from Google, which doesn't let Ark use them".t,
                             2, 5,
                         ) {
                             val i = if (Build.VERSION.SDK_INT >= 34) Intent("android.settings.CREDENTIAL_PROVIDER").setData(android.net.Uri.parse("package:${activity.packageName}"))
@@ -509,6 +509,9 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                             )
                         }
                     }
+                    Text(
+                        "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).".t,
+                    )
                     if (check != null) Text(
                         "Ark's SHA-256 fingerprint:\n%s".t(check.current),
                         style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = cs.onSurfaceVariant,

@@ -1223,7 +1223,6 @@
   "Passkey not working?": "Toegangssleutel werkt niet?",
   "Passkeys": "Toegangssleutels",
   "Passkeys & other password managers": "Toegangssleutels en andere wachtwoordbeheerders",
-  "Passkeys come from Google Password Manager on this Android version": "Op deze Android-versie komen toegangssleutels van Google Wachtwoordbeheer",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "toegangssleutels van Ark totdat Ark opnieuw wordt geïnstalleerd: exporteer je wachtwoorden (Importeren of exporteren), ",
   "Passkeys in other apps": "Toegangssleutels in andere apps",
   "Password": "Wachtwoord",
@@ -1617,7 +1616,6 @@
   "Site's own": "Origineel",
   "Site's own colours": "Originele kleuren",
   "Sites": "Sites",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "Sites gebruiken de toegangssleutelproviders die je in Android kiest: Google Wachtwoordbeheer, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "Sites waar je „Nooit voor deze site” tikt, verschijnen hier.",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "Sites zonder donkere modus worden ook donker terwijl websites donker zijn. Gebruikt Dark Reader, ingebouwd.",
   "skipped %s (profile limit reached)": "%s overgeslagen (profiellimiet bereikt)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "Inzoomen",
   "Zoom out": "Uitzoomen",
   "· %s/%s": "· %s/%s",
-  "… and more": "… en meer"
+  "… and more": "… en meer",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "Sites gebruiken de apps voor toegangssleutels die je in Android kiest, zoals Bitwarden of 1Password. Die van Google opent alleen in browsers die Google heeft goedgekeurd.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "Op deze Android-versie komen toegangssleutels alleen van Google, en Google laat Ark ze niet gebruiken",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Toegangssleutels in Google Wachtwoordbeheer en beveiligingssleutels lopen via Google. Google antwoordt alleen browsers op de eigen lijst, en Ark staat daar niet op. Log op een andere manier in of bewaar de toegangssleutel in een app zoals Bitwarden (Android 14 of nieuwer).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google laat Ark zijn toegangssleutels en beveiligingssleutels niet gebruiken. Kies een andere manier om in te loggen.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "Er kon geen toegangssleutel of beveiligingssleutel worden gebruikt op deze telefoon. Kies een andere manier om in te loggen."
 }

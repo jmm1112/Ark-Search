@@ -1223,7 +1223,6 @@
   "Passkey not working?": "Přístupový klíč nefunguje?",
   "Passkeys": "Přístupové klíče",
   "Passkeys & other password managers": "Přístupové klíče a ostatní správci hesel",
-  "Passkeys come from Google Password Manager on this Android version": "Na této verzi Androidu přicházejí přístupové klíče ze Správce hesel Google",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "přístupové klíče z Arku, dokud se Ark nenainstaluje znovu: exportujte svá hesla (Import nebo export),",
   "Passkeys in other apps": "Přístupové klíče v jiných aplikacích",
   "Password": "Heslo",
@@ -1617,7 +1616,6 @@
   "Site's own": "Původní",
   "Site's own colours": "Původní barvy",
   "Sites": "Weby",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "Weby používají poskytovatele přístupových klíčů, které vyberete v Androidu: Správce hesel Google, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "Zde se zobrazí weby, u kterých jste klepli na „Nikdy pro tento web“.",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "Weby bez tmavého režimu také ztmavnou, když jsou weby v tmavém režimu. Používá vestavěný Dark Reader.",
   "skipped %s (profile limit reached)": "přeskočeno %s (dosažen limit profilů)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "Přiblížit",
   "Zoom out": "Oddálit",
   "· %s/%s": "· %s/%s",
-  "… and more": "… a další"
+  "… and more": "… a další",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "Weby používají aplikace pro přístupové klíče, které vyberete v Androidu, například Bitwarden nebo 1Password. Ta od Googlu se otevře jen v prohlížečích, které Google schválil.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "Na této verzi Androidu přicházejí přístupové klíče jen od Googlu, který je Arku nedovoluje používat",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Přístupové klíče uložené ve Správci hesel Google a bezpečnostní klíče jdou přes Google. Ten odpovídá jen prohlížečům na svém seznamu a Ark na něm není. Přihlaste se jiným způsobem, nebo mějte přístupový klíč v aplikaci, jako je Bitwarden (Android 14 nebo novější).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google nedovoluje Arku používat své přístupové ani bezpečnostní klíče. Zvolte jiný způsob přihlášení.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "Na tomto telefonu nešlo použít žádný přístupový ani bezpečnostní klíč. Zvolte jiný způsob přihlášení."
 }

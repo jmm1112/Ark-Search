@@ -1223,7 +1223,6 @@
   "Passkey not working?": "Geçiş anahtarı çalışmıyor mu?",
   "Passkeys": "Geçiş anahtarları",
   "Passkeys & other password managers": "Geçiş anahtarları ve diğer parola yöneticileri",
-  "Passkeys come from Google Password Manager on this Android version": "Bu Android sürümünde geçiş anahtarları Google Parola Yöneticisi'nden gelir",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "Ark yeniden temiz kurulana kadar Ark'ın geçiş anahtarlarını reddedecekler: parolalarını dışa aktar (İçe veya dışa aktar), ",
   "Passkeys in other apps": "Diğer uygulamalardaki geçiş anahtarları",
   "Password": "Parola",
@@ -1617,7 +1616,6 @@
   "Site's own": "Özgün",
   "Site's own colours": "Özgün renkler",
   "Sites": "Siteler",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "Siteler, Android'de seçtiğin geçiş anahtarı sağlayıcılarını kullanır: Google Parola Yöneticisi, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "«Bu site için hiçbir zaman» dokunduğun siteler burada görünür.",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "Koyu modu olmayan siteler, web siteleri koyuyken onlar da koyulaşır. Dahili Dark Reader'ı kullanır.",
   "skipped %s (profile limit reached)": "%s atlandı (profil sınırına ulaşıldı)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "Yakınlaştır",
   "Zoom out": "Uzaklaştır",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ve daha fazlası"
+  "… and more": "… ve daha fazlası",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "Siteler, Android'de seçtiğin Bitwarden veya 1Password gibi geçiş anahtarı uygulamalarını kullanır. Google'ınki yalnızca Google'ın onayladığı tarayıcılarda açılır.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "Bu Android sürümünde geçiş anahtarları yalnızca Google'dan gelir ve Google, Ark'ın bunları kullanmasına izin vermiyor",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Google Parola Yöneticisi'ndeki geçiş anahtarları ve güvenlik anahtarları Google üzerinden çalışır. Google yalnızca kendi listesindeki tarayıcılara yanıt verir ve Ark bu listede değil. Başka bir yolla oturum aç veya geçiş anahtarını Bitwarden gibi bir uygulamada sakla (Android 14 veya üstü).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google, Ark'ın geçiş anahtarlarını veya güvenlik anahtarlarını kullanmasına izin vermiyor. Oturum açmak için başka bir yol seç.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "Bu telefonda geçiş anahtarı veya güvenlik anahtarı kullanılamadı. Oturum açmak için başka bir yol seç."
 }

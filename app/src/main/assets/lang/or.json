@@ -1207,7 +1207,6 @@
   "Passkey not working?": "ପାସକୀ କାମ କରୁନାହିଁ କି?",
   "Passkeys": "ପାସକୀଗୁଡ଼ିକ",
   "Passkeys & other password managers": "ପାସକୀ ଏବଂ ଅନ୍ୟ ପାସୱାର୍ଡ ପରିଚାଳକ",
-  "Passkeys come from Google Password Manager on this Android version": "ଏହି Android ସଂସ୍କରଣରେ ପାସକୀ Google Password Manager ରୁ ଆସେ",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "Ark ନୂଆ ଭାବେ ଇନଷ୍ଟଲ୍ ନହେବା ପର୍ଯ୍ୟନ୍ତ Ark ର ପାସକୀ ଅସ୍ୱୀକାର କରିବେ: ଆପଣଙ୍କ ପାସୱାର୍ଡ ରପ୍ତାନି କରନ୍ତୁ (ଆମଦାନୀ କିମ୍ବା ରପ୍ତାନି), ",
   "Passkeys in other apps": "ଅନ୍ୟ ଆପ୍ରେ ପାସକୀ",
   "Password": "ପାସୱାର୍ଡ",
@@ -1594,7 +1593,6 @@
   "Site's own": "ସାଇଟର ନିଜସ୍ୱ",
   "Site's own colours": "ସାଇଟର ନିଜସ୍ୱ ରଙ୍ଗ",
   "Sites": "ସାଇଟ୍ଗୁଡ଼ିକ",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "ସାଇଟ୍ଗୁଡ଼ିକ ଆପଣ Android ରେ ବାଛିଥିବା ପାସକୀ ପ୍ରଦାନକାରୀ ବ୍ୟବହାର କରନ୍ତି: Google Password Manager, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "ଯେଉଁ ସାଇଟ୍ଗୁଡ଼ିକରେ ଆପଣ “ଏହି ସାଇଟ୍ ପାଇଁ କେବେ ନୁହେଁ” ଟ୍ୟାପ୍ କରିଛନ୍ତି ସେଗୁଡ଼ିକ ଏଠାରେ ଦେଖାଯାଏ।",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "ୱେବସାଇଟ୍ ଗାଢ଼ ଥିବା ସମୟରେ ଗାଢ଼ ମୋଡ୍ ନଥିବା ସାଇଟ୍ଗୁଡ଼ିକ ମଧ୍ୟ ଗାଢ଼ ହୋଇଯାଏ। ଅନ୍ତର୍ନିର୍ମିତ Dark Reader ବ୍ୟବହାର କରେ।",
   "skipped %s (profile limit reached)": "%s ବାଦ୍ ଦିଆଗଲା (ପ୍ରୋଫାଇଲ୍ ସୀମା ପୂରଣ ହୋଇଛି)",
@@ -1994,5 +1992,10 @@
   "Zoom in": "ଜୁମ୍ ଇନ୍",
   "Zoom out": "ଜୁମ୍ ଆଉଟ୍",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ଏବଂ ଅଧିକ"
+  "… and more": "… ଏବଂ ଅଧିକ",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "ସାଇଟ୍‌ଗୁଡ଼ିକ ଆପଣ Android ରେ ବାଛିଥିବା Bitwarden କିମ୍ବା 1Password ଭଳି ପାସକୀ ଆପ୍‌ଗୁଡ଼ିକୁ ବ୍ୟବହାର କରେ। Google ର ନିଜସ୍ୱ ଆପ୍ କେବଳ Google ଅନୁମୋଦିତ ବ୍ରାଉଜର୍‌ରେ ଖୋଲେ।",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "ଏହି Android ସଂସ୍କରଣରେ ପାସକୀ କେବଳ Google ରୁ ଆସେ, ଯାହା Ark କୁ ସେଗୁଡ଼ିକୁ ବ୍ୟବହାର କରିବାକୁ ଦିଏ ନାହିଁ",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Google Password Manager ରେ ସଞ୍ଚିତ ପାସକୀ ଏବଂ ସୁରକ୍ଷା କୀ Google ମାଧ୍ୟମରେ କାମ କରେ। ଏହା କେବଳ ନିଜ ତାଲିକାର ବ୍ରାଉଜର୍‌ଗୁଡ଼ିକୁ ଉତ୍ତର ଦିଏ, ଏବଂ Ark ସେହି ତାଲିକାରେ ନାହିଁ। ସାଇନ୍ ଇନ୍ କରିବା ପାଇଁ ଅନ୍ୟ ଏକ ଉପାୟ ବ୍ୟବହାର କରନ୍ତୁ, କିମ୍ବା ପାସକୀକୁ Bitwarden ଭଳି ଆପ୍‌ରେ ରଖନ୍ତୁ (Android 14 କିମ୍ବା ନୂତନ)।",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google Ark କୁ ତାହାର ପାସକୀ କିମ୍ବା ସୁରକ୍ଷା କୀ ବ୍ୟବହାର କରିବାକୁ ଦିଏ ନାହିଁ। ସାଇନ୍ ଇନ୍ କରିବା ପାଇଁ ଅନ୍ୟ ଏକ ଉପାୟ ବାଛନ୍ତୁ।",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "ଏହି ଫୋନ୍‌ରେ କୌଣସି ପାସକୀ କିମ୍ବା ସୁରକ୍ଷା କୀ ବ୍ୟବହାର କରାଯାଇପାରିଲା ନାହିଁ। ସାଇନ୍ ଇନ୍ କରିବା ପାଇଁ ଅନ୍ୟ ଏକ ଉପାୟ ବାଛନ୍ତୁ।"
 }

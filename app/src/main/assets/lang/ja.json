@@ -1223,7 +1223,6 @@
   "Passkey not working?": "パスキーが機能しませんか？",
   "Passkeys": "パスキー",
   "Passkeys & other password managers": "パスキーとその他のパスワードマネージャー",
-  "Passkeys come from Google Password Manager on this Android version": "この Android バージョンでは、パスキーは Google パスワード マネージャーから提供されます",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "Ark を新規にインストールするまで、Ark のパスキーを使えなくします。先にパスワードをエクスポート（インポート／エクスポート）してから、",
   "Passkeys in other apps": "他のアプリのパスキー",
   "Password": "パスワード",
@@ -1617,7 +1616,6 @@
   "Site's own": "元の色",
   "Site's own colours": "元の色",
   "Sites": "サイト",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "サイトは Android で選択したパスキーのプロバイダーを使用します: Google パスワード マネージャー、Bitwarden、1Password など",
   "Sites where you tap “Never for this site” show up here.": "「このサイトでは今後しない」をタップしたサイトがここに表示されます。",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "ダークモードのないサイトも、ウェブサイトがダークのときは暗くなります。内蔵の Dark Reader を使用します。",
   "skipped %s (profile limit reached)": "%s をスキップしました（プロファイル数の上限に達しました）",
@@ -2024,5 +2022,10 @@
   "Zoom in": "拡大",
   "Zoom out": "縮小",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ほか"
+  "… and more": "… ほか",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "サイトは、Bitwarden や 1Password など、Android で選択したパスキーアプリを使用します。Google のものは、Google が承認したブラウザでのみ開きます。",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "この Android バージョンでは、パスキーは Google からのみ提供され、Google は Ark での使用を許可していません",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Google パスワード マネージャーに保存したパスキーとセキュリティ キーは Google を経由します。Google は自社のリストにあるブラウザにのみ応答し、Ark はリストにありません。別の方法でログインするか、Bitwarden などのアプリにパスキーを保存してください(Android 14 以降)。",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google は Ark でのパスキーやセキュリティ キーの使用を許可していません。別のログイン方法を選んでください。",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "このスマートフォンではパスキーやセキュリティ キーを使用できませんでした。別のログイン方法を選んでください。"
 }

@@ -1223,7 +1223,6 @@
   "Passkey not working?": "Δεν λειτουργεί κάποιο κλειδί πρόσβασης;",
   "Passkeys": "Κλειδιά πρόσβασης",
   "Passkeys & other password managers": "Κλειδιά πρόσβασης και άλλοι διαχειριστές κωδικών",
-  "Passkeys come from Google Password Manager on this Android version": "Σε αυτή την έκδοση του Android, τα κλειδιά πρόσβασης προέρχονται από τον Διαχειριστή κωδικών Google",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "τα κλειδιά πρόσβασης του Ark μέχρι να εγκατασταθεί το Ark από την αρχή: εξαγάγετε τους κωδικούς σας (Εισαγωγή ή εξαγωγή), ",
   "Passkeys in other apps": "Κλειδιά πρόσβασης σε άλλες εφαρμογές",
   "Password": "Κωδικός πρόσβασης",
@@ -1617,7 +1616,6 @@
   "Site's own": "Αρχικά",
   "Site's own colours": "Αρχικά χρώματα",
   "Sites": "Ιστότοποι",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "Οι ιστότοποι χρησιμοποιούν τους παρόχους κλειδιών πρόσβασης που επιλέγετε στο Android: Google Password Manager, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "Εδώ εμφανίζονται οι ιστότοποι όπου πατάτε «Ποτέ για αυτόν τον ιστότοπο».",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "Οι ιστότοποι χωρίς σκούρα λειτουργία σκουραίνουν επίσης όσο οι ιστότοποι είναι σκούροι. Χρησιμοποιεί το Dark Reader, ενσωματωμένο.",
   "skipped %s (profile limit reached)": "παραλείφθηκε %s (συμπληρώθηκε το όριο προφίλ)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "Μεγέθυνση",
   "Zoom out": "Σμίκρυνση",
   "· %s/%s": "· %s/%s",
-  "… and more": "… και άλλα"
+  "… and more": "… και άλλα",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "Οι ιστότοποι χρησιμοποιούν τις εφαρμογές κλειδιών πρόσβασης που επιλέγετε στο Android, όπως το Bitwarden ή το 1Password. Της Google ανοίγει μόνο σε προγράμματα περιήγησης που έχει εγκρίνει η Google.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "Σε αυτή την έκδοση του Android, τα κλειδιά πρόσβασης προέρχονται μόνο από την Google, η οποία δεν επιτρέπει στο Ark να τα χρησιμοποιεί",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Τα κλειδιά πρόσβασης στον Διαχειριστή κωδικών Google και τα κλειδιά ασφαλείας περνούν από την Google. Απαντά μόνο σε προγράμματα περιήγησης της δικής της λίστας και το Ark δεν είναι σε αυτήν. Συνδεθείτε με άλλον τρόπο ή κρατήστε το κλειδί πρόσβασης σε εφαρμογή όπως το Bitwarden (Android 14 ή νεότερο).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Η Google δεν επιτρέπει στο Ark να χρησιμοποιεί τα κλειδιά πρόσβασης ή ασφαλείας της. Επιλέξτε άλλον τρόπο σύνδεσης.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "Δεν ήταν δυνατή η χρήση κλειδιού πρόσβασης ή ασφαλείας σε αυτό το τηλέφωνο. Επιλέξτε άλλον τρόπο σύνδεσης."
 }

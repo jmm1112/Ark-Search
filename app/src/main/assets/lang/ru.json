@@ -1223,7 +1223,6 @@
   "Passkey not working?": "Ключ доступа не работает?",
   "Passkeys": "Ключи доступа",
   "Passkeys & other password managers": "Ключи доступа и другие менеджеры паролей",
-  "Passkeys come from Google Password Manager on this Android version": "В этой версии Android ключи доступа берутся из Google Password Manager",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "ключи доступа из Ark, пока Ark не будет установлен заново: экспортируйте пароли (Импорт и экспорт), ",
   "Passkeys in other apps": "Ключи доступа в других приложениях",
   "Password": "Пароль",
@@ -1617,7 +1616,6 @@
   "Site's own": "Исходные",
   "Site's own colours": "Исходные цвета",
   "Sites": "Сайты",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "Сайты используют поставщиков ключей доступа, выбранных в Android: Google Password Manager, Bitwarden, 1Password…",
   "Sites where you tap “Never for this site” show up here.": "Здесь показываются сайты, для которых вы выбрали «Никогда для этого сайта».",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "Сайты без тёмной темы тоже темнеют, пока включён тёмный режим сайтов. Использует встроенный Dark Reader.",
   "skipped %s (profile limit reached)": "пропущен %s (достигнут лимит профилей)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "Увеличить",
   "Zoom out": "Уменьшить",
   "· %s/%s": "· %s/%s",
-  "… and more": "… и ещё"
+  "… and more": "… и ещё",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "Сайты используют приложения для ключей доступа, выбранные в Android, например Bitwarden или 1Password. Ключи от Google открываются только в браузерах, одобренных Google.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "В этой версии Android ключи доступа предоставляет только Google, а он не разрешает Ark их использовать",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Ключи доступа из Google Password Manager и электронные ключи работают через Google. Он отвечает только браузерам из своего списка, а Ark в нём нет. Войдите другим способом или храните ключ доступа в приложении вроде Bitwarden (Android 14 или новее).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google не разрешает Ark использовать свои ключи доступа и электронные ключи. Выберите другой способ входа.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "На этом телефоне не удалось использовать ключ доступа или электронный ключ. Выберите другой способ входа."
 }

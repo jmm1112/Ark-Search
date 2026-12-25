@@ -1223,7 +1223,6 @@
   "Passkey not working?": "패스키가 작동하지 않나요?",
   "Passkeys": "패스키",
   "Passkeys & other password managers": "패스키 및 기타 비밀번호 관리자",
-  "Passkeys come from Google Password Manager on this Android version": "이 Android 버전에서는 패스키가 Google 비밀번호 관리자에서 제공돼요",
   "passkeys from Ark until Ark is installed fresh: export your passwords (Import or export), ": "Ark를 새로 설치하기 전까지 Ark의 패스키를 거부할 거예요: 비밀번호를 내보내고(가져오기 또는 내보내기), ",
   "Passkeys in other apps": "다른 앱의 패스키",
   "Password": "비밀번호",
@@ -1617,7 +1616,6 @@
   "Site's own": "원본",
   "Site's own colours": "원래 색상",
   "Sites": "사이트",
-  "Sites use the passkey providers you pick in Android: Google Password Manager, Bitwarden, 1Password…": "사이트는 Android에서 선택한 패스키 제공업체(Google 비밀번호 관리자, Bitwarden, 1Password…)를 사용해요",
   "Sites where you tap “Never for this site” show up here.": "“이 사이트에서는 안 함”을 누른 사이트가 여기에 표시돼요.",
   "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.": "다크 모드가 없는 사이트도 웹사이트가 어두울 때 함께 어두워져요. 내장된 Dark Reader를 사용해요.",
   "skipped %s (profile limit reached)": "%s 건너뜀(프로필 한도 도달)",
@@ -2024,5 +2022,10 @@
   "Zoom in": "확대",
   "Zoom out": "축소",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 외 다수"
+  "… and more": "… 외 다수",
+  "Sites use the passkey apps you pick in Android, like Bitwarden or 1Password. Google's own only opens for browsers Google has approved.": "사이트는 Bitwarden이나 1Password처럼 Android에서 선택한 패스키 앱을 사용해요. Google의 패스키는 Google이 승인한 브라우저에서만 열려요.",
+  "On this Android version passkeys only come from Google, which doesn't let Ark use them": "이 Android 버전에서는 패스키가 Google에서만 제공되는데, Google은 Ark의 사용을 허용하지 않아요",
+  "Passkeys saved in Google Password Manager, and security keys, go through Google. It only answers browsers on its own list, and Ark isn't on it. Use another way to sign in, or keep the passkey in an app like Bitwarden (Android 14 or newer).": "Google 비밀번호 관리자에 저장된 패스키와 보안 키는 Google을 거쳐요. Google은 자체 목록에 있는 브라우저에만 응답하는데 Ark는 목록에 없어요. 다른 방법으로 로그인하거나 Bitwarden 같은 앱에 패스키를 보관하세요(Android 14 이상).",
+  "Google doesn't let Ark use its passkeys or security keys. Choose another way to sign in.": "Google은 Ark가 패스키나 보안 키를 사용하도록 허용하지 않아요. 다른 로그인 방법을 선택하세요.",
+  "No passkey or security key could be used on this phone. Choose another way to sign in.": "이 휴대전화에서 패스키나 보안 키를 사용할 수 없었어요. 다른 로그인 방법을 선택하세요."
 }
