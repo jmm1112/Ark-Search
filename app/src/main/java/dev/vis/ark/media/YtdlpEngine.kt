@@ -28,6 +28,7 @@ object YtdlpEngine {
     private const val TAG = "ArkYtdlp"
 
     @Volatile private var initialized = false
+    @Volatile private var lastInitError: String? = null
     private val initLock = Any()
 
     data class ProbeOutput(
@@ -42,20 +43,71 @@ object YtdlpEngine {
         val error: String? = null,
     )
 
+    internal fun formatThrowableReason(t: Throwable): String {
+        val chain = generateSequence(t) { cur -> cur.cause?.takeIf { it !== cur } }.toList()
+        val root = chain.last()
+        val rootMsg = root.message?.trim().orEmpty()
+        val typeName = root.javaClass.simpleName.ifBlank { "Error" }
+        return if (rootMsg.isNotBlank()) "$typeName: ${rootMsg.take(140)}" else typeName
+    }
+
+    private fun clearBundledState(app: Context) {
+        runCatching {
+            val baseDir = File(app.noBackupFilesDir, "youtubedl-android")
+            if (baseDir.exists()) baseDir.deleteRecursively()
+        }.onFailure { Log.w(TAG, "Failed clearing youtubedl-android dir", it) }
+        runCatching {
+            app.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE).edit().clear().commit()
+        }.onFailure { Log.w(TAG, "Failed clearing youtubedl-android prefs", it) }
+    }
+
     fun ensureInitialized(ctx: Context): Boolean {
         if (initialized) return true
         synchronized(initLock) {
             if (initialized) return true
-            return runCatching {
-                val app = ctx.applicationContext
+            val app = ctx.applicationContext
+            val libPythonZip = File(app.applicationInfo.nativeLibraryDir, "libpython.zip.so")
+            if (!libPythonZip.exists() || libPythonZip.length() <= 0L) {
+                val msg = "Missing libpython.zip.so in nativeLibraryDir"
+                lastInitError = msg
+                Log.e(TAG, msg)
+                return false
+            }
+
+            fun tryInitOnce(): Result<Unit> = runCatching {
+                val ytdlpBin = File(app.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+                if (ytdlpBin.exists() && ytdlpBin.length() == 0L) {
+                    ytdlpBin.delete()
+                }
                 YoutubeDL.getInstance().init(app)
                 runCatching { FFmpeg.getInstance().init(app) }
                     .onFailure { Log.w(TAG, "FFmpeg init warning", it) }
                 runCatching { Aria2c.getInstance().init(app) }
                     .onFailure { Log.w(TAG, "Aria2c init warning", it) }
+                Unit
+            }
+
+            val first = tryInitOnce()
+            if (first.isSuccess) {
+                lastInitError = null
+                initialized = true
+                return true
+            }
+            val firstErr = first.exceptionOrNull()!!
+            Log.w(TAG, "YoutubeDL init failed; wiping cached runtime and retrying once", firstErr)
+            clearBundledState(app)
+            val second = tryInitOnce()
+            return if (second.isSuccess) {
+                lastInitError = null
                 initialized = true
                 true
-            }.onFailure { Log.e(TAG, "YoutubeDL init failed", it) }.getOrDefault(false)
+            } else {
+                val err = second.exceptionOrNull() ?: firstErr
+                val reason = formatThrowableReason(err)
+                lastInitError = reason
+                Log.e(TAG, "YoutubeDL init failed after retry: $reason", err)
+                false
+            }
         }
     }
 
@@ -117,7 +169,12 @@ object YtdlpEngine {
         cookieNetscape: String,
     ): ProbeOutput = withContext(Dispatchers.IO) {
         if (!pageUrl.startsWith("http")) return@withContext ProbeOutput(error = "Unsupported URL")
-        if (!ensureInitialized(ctx)) return@withContext ProbeOutput(error = "Extractor unavailable")
+        if (!ensureInitialized(ctx)) {
+            val detail = lastInitError?.takeIf { it.isNotBlank() }
+            return@withContext ProbeOutput(
+                error = if (detail != null) "Extractor unavailable ($detail)" else "Extractor unavailable",
+            )
+        }
         val targetUrl = normalizeExtractorUrl(pageUrl)
         val isYouTube = isYouTubeUrl(targetUrl)
         val cookieFile = writeTempCookies(ctx, cookieNetscape)
@@ -589,11 +646,14 @@ object YtdlpEngine {
     }
 
     suspend fun updateExtractors(ctx: Context): String = withContext(Dispatchers.IO) {
-        if (!ensureInitialized(ctx)) return@withContext "Update failed"
+        if (!ensureInitialized(ctx)) {
+            val detail = lastInitError?.takeIf { it.isNotBlank() }
+            return@withContext if (detail != null) "Update failed: $detail" else "Update failed"
+        }
         runCatching {
             val status = YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext)
             status?.name ?: "DONE"
-        }.getOrElse { it.message ?: "Update failed" }
+        }.getOrElse { formatThrowableReason(it) }
     }
 
     /**

@@ -509,4 +509,14 @@ class MediaDownloaderTest {
         val dedupYtdlp = MediaAnalyzer.deduplicateVideoOptions(withYtdlp)
         assertEquals(listOf("yt1080"), dedupYtdlp.map { it.id })
     }
+
+    @Test
+    fun ytdlpInitFailureReasonUnwrapsRootCauseCleanly() {
+        val root = RuntimeException("ExtraFieldUtils registration failed")
+        val wrapped = IllegalStateException("failed to initialize", root)
+        assertEquals("RuntimeException: ExtraFieldUtils registration failed", YtdlpEngine.formatThrowableReason(wrapped))
+
+        val bare = UnsatisfiedLinkError()
+        assertEquals("UnsatisfiedLinkError", YtdlpEngine.formatThrowableReason(bare))
+    }
 }

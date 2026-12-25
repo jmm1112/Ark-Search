@@ -19,9 +19,20 @@
 # have this from 163 on (Mozilla bug 2093295).
 -keepnames class com.google.android.gms.fido.** implements android.os.Parcelable
 
-# Universal Media Downloader (youtubedl-android + FFmpeg + aria2c + Media3 Transformer)
+# Universal Media Downloader (youtubedl-android 0.18.1 + FFmpeg + aria2c + Media3 Transformer)
+# These AARs ship without consumer ProGuard rules; R8 full mode otherwise strips ExtraFieldUtils
+# reflective no-arg constructors used when ZipUtils unzips libpython.zip.so during YoutubeDL.init().
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep class com.yausername.** { *; }
+-keep class io.github.junkfood02.youtubedl_android.** { *; }
 -dontwarn com.yausername.**
+-dontwarn io.github.junkfood02.youtubedl_android.**
+-keep class org.apache.commons.compress.** { *; }
+-keep class org.apache.commons.io.** { *; }
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.apache.commons.io.**
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 
