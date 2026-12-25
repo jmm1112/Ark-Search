@@ -174,17 +174,27 @@ object Engine {
         ctrl.list().accept { list ->
             if (!Prefs.adBlock) return@accept
             val ext = list?.firstOrNull { it.id == UBO_ID }
-            if (ext == null) { installBundledUbo(ctx); return@accept }
+            if (ext == null) {
+                if (!adBlockInstalling.value) installBundledUbo(ctx)
+                return@accept
+            }
             cleanupBundledXpiCopy(ctx.filesDir, "ublock_origin.xpi")
             if (!ext.metaData.enabled) ctrl.enable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
-            if (!ext.metaData.allowedInPrivateBrowsing) ctrl.setAllowedInPrivateBrowsing(ext, true)
+            if (!ext.metaData.allowedInPrivateBrowsing) {
+                ctrl.setAllowedInPrivateBrowsing(ext, true).accept({ refreshExtensions() }, { })
+            }
             val now = System.currentTimeMillis()
             if (now - (Prefs.adBlockChecked.toLongOrNull() ?: 0L) > 24 * 3600_000L) {
-                ctrl.update(ext).accept({
-                    Prefs.adBlockChecked = now.toString()
-                    // An update reloads the add-on; read its state again once it has settled.
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ refreshExtensions() }, 5_000)
-                }, { })
+                // Defer the update check so uBlock Origin can finish opening storage.local on cold start
+                // without being shut down mid-initialization.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (!Prefs.adBlock || !isReady) return@postDelayed
+                    val cur = adBlocker ?: ext
+                    ctrl.update(cur).accept({
+                        Prefs.adBlockChecked = System.currentTimeMillis().toString()
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ refreshExtensions() }, 5_000)
+                    }, { })
+                }, 15_000)
             }
         }
     }
@@ -216,15 +226,26 @@ object Engine {
                 val ctrl = runtime.webExtensionController
                 val done = { ext: WebExtension? ->
                     adBlockInstalling.value = false
-                    if (ext != null) {
-                        ctrl.setAllowedInPrivateBrowsing(ext, true)
-                        if (!Prefs.adBlock) {
-                            ctrl.disable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
-                        }
-                    }
                     Prefs.adBlockChecked = System.currentTimeMillis().toString()
-                    refreshExtensions()
                     f.delete()
+                    if (ext != null) {
+                        val finishState = {
+                            if (!Prefs.adBlock) {
+                                ctrl.disable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
+                            } else {
+                                refreshExtensions()
+                            }
+                        }
+                        // onInstallPromptRequest already grants private browsing; avoid a redundant
+                        // setAllowedInPrivateBrowsing call that shuts uBlock Origin down mid-startup.
+                        if (!ext.metaData.allowedInPrivateBrowsing) {
+                            ctrl.setAllowedInPrivateBrowsing(ext, true).accept({ finishState() }, { finishState() })
+                        } else {
+                            finishState()
+                        }
+                    } else {
+                        refreshExtensions()
+                    }
                 }
                 ctrl.install("file://" + f.absolutePath, WebExtensionController.INSTALLATION_METHOD_FROM_FILE).accept({ done(it) }, { e ->
                     f.delete()
@@ -270,7 +291,17 @@ object Engine {
             when {
                 ext == null && want && !darkInstalling -> {
                     darkInstalling = true
-                    installBundled("darkreader.xpi") { e -> darkInstalling = false; if (e != null) { Prefs.darkOwned = true; ctrl.setAllowedInPrivateBrowsing(e, true); refreshExtensions() } }
+                    installBundled("darkreader.xpi") { e ->
+                        darkInstalling = false
+                        if (e != null) {
+                            Prefs.darkOwned = true
+                            if (!e.metaData.allowedInPrivateBrowsing) {
+                                ctrl.setAllowedInPrivateBrowsing(e, true).accept({ refreshExtensions() }, { refreshExtensions() })
+                            } else {
+                                refreshExtensions()
+                            }
+                        }
+                    }
                 }
                 // A Dark Reader the user added themselves (Ark 1.7 recommended it) is theirs to manage: only
                 // switched on when they ask Ark to darken sites, never switched off by Ark.

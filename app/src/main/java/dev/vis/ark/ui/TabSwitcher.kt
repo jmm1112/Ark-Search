@@ -115,8 +115,11 @@ import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
@@ -213,6 +216,20 @@ internal fun nextSwitcherPage(
     val keep = shown?.let { newIds.indexOf(it) } ?: -1
     return if (keep >= 0) keep else currentPage.coerceIn(0, newIds.lastIndex)
 }
+
+/**
+ * Guards switcher scroll/page sync effects across Card, Grid, and List views so opening a tab
+ * or dismissing the switcher never triggers a re-sort jump during the exit animation.
+ */
+internal fun shouldSyncSwitcherScroll(
+    isVisible: Boolean,
+    isClosing: Boolean,
+    shouldSyncPosition: Boolean,
+): Boolean = isVisible && !isClosing && shouldSyncPosition
+
+/** Crisper deck snap spring (~1px stop threshold) so lingering sub-pixel tails stop swallowing taps. */
+internal const val DECK_SNAP_STIFFNESS = Spring.StiffnessMedium
+internal const val DECK_SNAP_VISIBILITY_THRESHOLD_PX = 1f
 
 /** Bounds-safe key resolver for the Card deck [HorizontalPager] during close/undo list updates. */
 internal fun pagerTabKey(list: List<Tab>, index: Int): Long =
@@ -377,6 +394,16 @@ fun TabSwitcher(
     var heldTab by remember { mutableStateOf<Tab?>(null) }
     var sharingTab by remember { mutableStateOf<Tab?>(null) }
     var showSyncedTabsSheet by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(isVisible) {
+        if (isVisible) isClosing = false
+    }
+    fun openTab(t: Tab) {
+        if (isClosing) return
+        isClosing = true
+        Browser.select(t)
+        onClose()
+    }
     val list = Browser.visibleTabs(privateMode).filter {
         !searching || needle.isEmpty() ||
             it.displayTitle.contains(needle, true) ||
@@ -569,13 +596,16 @@ fun TabSwitcher(
                     modifier = Modifier.fillMaxSize(),
                     label = "switcherModeTransition",
                 ) { isPriv ->
-                val modeList = Browser.visibleTabs(isPriv).filter {
+                val liveModeList = Browser.visibleTabs(isPriv).filter {
                     !searching || needle.isEmpty() ||
                         it.displayTitle.contains(needle, true) ||
                         it.browseQuery.orEmpty().contains(needle, true) ||
                         it.title.contains(needle, true) ||
                         it.url.contains(needle, true)
                 }
+                val modeListHolder = remember(isPriv) { arrayOf(liveModeList) }
+                if (!isClosing) modeListHolder[0] = liveModeList
+                val modeList = if (isClosing) modeListHolder[0] else liveModeList
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (isPriv && privateLocked) {
                     Column(
@@ -683,12 +713,28 @@ fun TabSwitcher(
                     }
                     val listState = rememberLazyListState(initialFirstVisibleItemIndex = targetIndex)
                     var lastBottomMode by remember { mutableStateOf(recentAtBottom) }
-                    LaunchedEffect(recentAtBottom, modeList.size, grouped, Browser.currentId) {
-                        if (displayList.isEmpty()) return@LaunchedEffect
+                    LaunchedEffect(recentAtBottom, modeList.size, grouped, Browser.currentId, isVisible, isClosing) {
+                        if (displayList.isEmpty() || !isVisible || isClosing) return@LaunchedEffect
                         val modeFlipped = recentAtBottom != lastBottomMode
                         lastBottomMode = recentAtBottom
-                        if (modeFlipped || !Prefs.keepSwitcherPosition) {
+                        if (shouldSyncSwitcherScroll(isVisible, isClosing, modeFlipped || !Prefs.keepSwitcherPosition)) {
                             listState.scrollToItem(targetIndex)
+                        }
+                    }
+                    LaunchedEffect(listState, displayList, isVisible) {
+                        if (!isVisible) return@LaunchedEffect
+                        val byId = displayList.associateBy { it.id }
+                        snapshotFlow {
+                            listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }
+                        }.distinctUntilChanged().collectLatest { visibleIds ->
+                            val sleepingIds = visibleIds.filter { id ->
+                                val t = byId[id]
+                                t != null && !t.private && t.asleep && t.state == null
+                            }
+                            if (sleepingIds.isEmpty()) return@collectLatest
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                sleepingIds.forEach { dev.vis.ark.data.SessionStore.preloadState(it) }
+                            }
                         }
                     }
                     LazyColumn(
@@ -712,7 +758,7 @@ fun TabSwitcher(
                                         index = visualSegmentIndex(idx, orderedGroup.size, recentAtBottom),
                                         count = orderedGroup.size,
                                         swipeCloses = swipeCloses,
-                                        onOpen = { Browser.select(t); onClose() },
+                                        onOpen = { openTab(t) },
                                         onCloseTab = { Browser.close(t) },
                                         onHold = { heldTab = t },
                                     )
@@ -730,7 +776,7 @@ fun TabSwitcher(
                                     index = visualSegmentIndex(idx, displayList.size, recentAtBottom),
                                     count = displayList.size,
                                     swipeCloses = swipeCloses,
-                                    onOpen = { Browser.select(t); onClose() },
+                                    onOpen = { openTab(t) },
                                     onCloseTab = { Browser.close(t) },
                                     onHold = { heldTab = t },
                                 )
@@ -745,13 +791,29 @@ fun TabSwitcher(
                     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = targetIndex)
                     val ids = modeList.map { it.id }
                     var lastCurrent by remember { mutableStateOf(Browser.currentId) }
-                    LaunchedEffect(ids, grouped, targetIndex, Browser.currentId) {
-                        if (ids.isEmpty()) return@LaunchedEffect
+                    LaunchedEffect(ids, grouped, targetIndex, Browser.currentId, isVisible, isClosing) {
+                        if (ids.isEmpty() || !isVisible || isClosing) return@LaunchedEffect
                         val currentChanged = Browser.currentId != lastCurrent
                         lastCurrent = Browser.currentId
-                        if (currentChanged || !Prefs.keepSwitcherPosition) {
+                        if (shouldSyncSwitcherScroll(isVisible, isClosing, currentChanged || !Prefs.keepSwitcherPosition)) {
                             val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
                             if (!visible) gridState.animateScrollToItem(targetIndex)
+                        }
+                    }
+                    LaunchedEffect(gridState, modeList, isVisible) {
+                        if (!isVisible) return@LaunchedEffect
+                        val byId = modeList.associateBy { it.id }
+                        snapshotFlow {
+                            gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }
+                        }.distinctUntilChanged().collectLatest { visibleIds ->
+                            val sleepingIds = visibleIds.filter { id ->
+                                val t = byId[id]
+                                t != null && !t.private && t.asleep && t.state == null
+                            }
+                            if (sleepingIds.isEmpty()) return@collectLatest
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                sleepingIds.forEach { dev.vis.ark.data.SessionStore.preloadState(it) }
+                            }
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -776,7 +838,7 @@ fun TabSwitcher(
                                             t,
                                             compact = true,
                                             swipeCloses = swipeCloses,
-                                            onOpen = { Browser.select(t); onClose() },
+                                            onOpen = { openTab(t) },
                                             onCloseTab = { Browser.close(t) },
                                             onSpace = { movingTabs = listOf(t) },
                                             onHold = { heldTab = t },
@@ -789,7 +851,7 @@ fun TabSwitcher(
                                         t,
                                         compact = true,
                                         swipeCloses = swipeCloses,
-                                        onOpen = { Browser.select(t); onClose() },
+                                        onOpen = { openTab(t) },
                                         onCloseTab = { Browser.close(t) },
                                         onSpace = { movingTabs = listOf(t) },
                                         onHold = { heldTab = t },
@@ -804,8 +866,9 @@ fun TabSwitcher(
                     val ids = modeList.map { it.id }
                     var lastCurrent by remember { mutableStateOf(Browser.currentId) }
                     var previousIds by remember { mutableStateOf(ids) }
-                    LaunchedEffect(ids, Browser.currentId) {
+                    LaunchedEffect(ids, Browser.currentId, isVisible, isClosing) {
                         if (ids.isEmpty()) { previousIds = ids; return@LaunchedEffect }
+                        if (!isVisible || isClosing) return@LaunchedEffect
                         val currentChanged = Browser.currentId != lastCurrent
                         val wanted = nextSwitcherPage(
                             previousIds = previousIds,
@@ -819,7 +882,7 @@ fun TabSwitcher(
                         lastCurrent = Browser.currentId
                         previousIds = ids
                         if (pager.currentPage != wanted && wanted in 0 until pager.pageCount) {
-                            if (currentChanged || !Prefs.keepSwitcherPosition) {
+                            if (shouldSyncSwitcherScroll(isVisible, isClosing, currentChanged || !Prefs.keepSwitcherPosition)) {
                                 pager.animateScrollToPage(
                                     wanted,
                                     animationSpec = spring(
@@ -827,18 +890,23 @@ fun TabSwitcher(
                                         stiffness = Spring.StiffnessMedium,
                                     ),
                                 )
-                            } else {
+                            } else if (shouldSyncSwitcherScroll(isVisible, isClosing, true)) {
                                 pager.scrollToPage(wanted)
                             }
                         }
                     }
-                    LaunchedEffect(pager.settledPage, ids) {
-                        if (ids.isEmpty()) return@LaunchedEffect
+                    LaunchedEffect(pager.settledPage, ids, isVisible) {
+                        if (ids.isEmpty() || !isVisible) return@LaunchedEffect
                         val center = pager.settledPage.coerceIn(0, ids.lastIndex)
                         val neighbors = ((center - 3).coerceAtLeast(0)..(center + 3).coerceAtMost(ids.lastIndex))
                             .map { ids[it] }
+                        val sleepingNear = ((center - 1).coerceAtLeast(0)..(center + 1).coerceAtMost(ids.lastIndex))
+                            .mapNotNull { modeList.getOrNull(it) }
+                            .filter { !it.private && it.asleep && it.state == null }
+                            .map { it.id }
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             neighbors.forEach { id -> dev.vis.ark.data.SessionStore.loadThumb(id) }
+                            sleepingNear.forEach { id -> dev.vis.ark.data.SessionStore.preloadState(id) }
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -850,7 +918,8 @@ fun TabSwitcher(
                             pagerSnapDistance = PagerSnapDistance.atMost(3),
                             snapAnimationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
+                                stiffness = DECK_SNAP_STIFFNESS,
+                                visibilityThreshold = DECK_SNAP_VISIBILITY_THRESHOLD_PX,
                             ),
                         )
                         val recentFirst = Prefs.tabSortRecent
@@ -900,7 +969,7 @@ fun TabSwitcher(
                                     t,
                                     compact = false,
                                     swipeCloses = true,
-                                    onOpen = { Browser.select(t); onClose() },
+                                    onOpen = { openTab(t) },
                                     onCloseTab = { Browser.close(t) },
                                     onSpace = { movingTabs = listOf(t) },
                                     onHold = { heldTab = t },

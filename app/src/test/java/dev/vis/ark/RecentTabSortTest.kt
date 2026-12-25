@@ -70,4 +70,19 @@ class RecentTabSortTest {
         val normalTransform = dev.vis.ark.ui.computeDeckCardTransform(normalSd, cardWidthPx = 1000f, cascadeStepPx = 10f)
         assertEquals(-240f, normalTransform.translationX, 0.01f)
     }
+
+    @Test
+    fun switcherScrollSyncIsFrozenWhileClosingOrHidden() {
+        assertEquals(true, dev.vis.ark.ui.shouldSyncSwitcherScroll(isVisible = true, isClosing = false, shouldSyncPosition = true))
+        assertEquals(false, dev.vis.ark.ui.shouldSyncSwitcherScroll(isVisible = true, isClosing = false, shouldSyncPosition = false))
+        assertEquals(false, dev.vis.ark.ui.shouldSyncSwitcherScroll(isVisible = true, isClosing = true, shouldSyncPosition = true))
+        assertEquals(false, dev.vis.ark.ui.shouldSyncSwitcherScroll(isVisible = false, isClosing = false, shouldSyncPosition = true))
+        assertEquals(false, dev.vis.ark.ui.shouldSyncSwitcherScroll(isVisible = false, isClosing = true, shouldSyncPosition = true))
+    }
+
+    @Test
+    fun deckSnapSpringStopsCrisplyAtSubPixelThreshold() {
+        assertEquals(androidx.compose.animation.core.Spring.StiffnessMedium, dev.vis.ark.ui.DECK_SNAP_STIFFNESS, 0.01f)
+        assertEquals(1f, dev.vis.ark.ui.DECK_SNAP_VISIBILITY_THRESHOLD_PX, 0.01f)
+    }
 }

@@ -41,10 +41,22 @@ object SessionStore {
         thumbDir = File(ctx.cacheDir, if (Prefs.profile == 0) "thumbs" else "thumbs-p${Prefs.profile}").apply { mkdirs() }
     }
 
+    // Bounded cache of sleeping tab states (~3 MB max UTF-16) so waking a sleeping tab avoids main-thread disk reads.
+    private const val STATE_CACHE_MAX_CHARS = 1_500_000
+    private val stateCache = object : LruCache<Long, String>(STATE_CACHE_MAX_CHARS) {
+        override fun sizeOf(key: Long, value: String): Int = value.length.coerceAtLeast(1)
+    }
+
+    private fun cacheState(id: Long, state: String) {
+        if (state.length <= STATE_CACHE_MAX_CHARS / 2) stateCache.put(id, state)
+        else stateCache.remove(id)
+    }
+
     /** Switches to another profile's tabs, once everything queued for the current one is written. */
     fun use(ctx: Context, profile: Int) {
         flush(3_000)
         pending.clear()
+        stateCache.evictAll()
         thumbs.evictAll()
         dir = File(ctx.filesDir, Profiles.sessionDir(profile)).apply { mkdirs() }
         thumbDir = File(ctx.cacheDir, if (profile == 0) "thumbs" else "thumbs-p$profile").apply { mkdirs() }
@@ -85,12 +97,32 @@ object SessionStore {
     fun readClosed(): String? = read("closed.json")
     fun writeClosed(json: String) = write("closed.json", json)
 
-    fun readState(id: Long): String? = read("$id.state")
-    fun writeState(id: Long, state: String) = write("$id.state", state)
-    fun deleteState(id: Long) = delete("$id.state")
+    fun readState(id: Long): String? {
+        pending["$id.state"]?.let { return it }
+        stateCache.get(id)?.let { return it }
+        return read("$id.state")?.also { cacheState(id, it) }
+    }
+
+    /** Blocking: warms [stateCache] from a background thread so opening a sleeping tab does not stall the UI thread. */
+    fun preloadState(id: Long) {
+        if (!ready) return
+        if (pending.containsKey("$id.state") || stateCache.get(id) != null) return
+        read("$id.state")?.let { cacheState(id, it) }
+    }
+
+    fun writeState(id: Long, state: String) {
+        cacheState(id, state)
+        write("$id.state", state)
+    }
+
+    fun deleteState(id: Long) {
+        stateCache.remove(id)
+        delete("$id.state")
+    }
 
     /** Drops state files and previews that no open or recently closed tab refers to any more. */
     fun prune(keep: Set<Long>) {
+        stateCache.snapshot().keys.forEach { if (it !in keep) stateCache.remove(it) }
         io.execute {
             fun stale(f: File, ext: String) = f.name.endsWith(ext) && f.name.removeSuffix(ext).toLongOrNull()?.let { it !in keep } == true
             dir.listFiles()?.forEach { f -> if (stale(f, ".state") && !pending.containsKey(f.name)) f.delete() }
@@ -101,6 +133,7 @@ object SessionStore {
     /** Forget everything (fire mode, or "Open tabs" in Clear browsing data). */
     fun wipe() {
         pending.clear()
+        stateCache.evictAll()
         thumbs.evictAll()
         io.execute {
             dir.listFiles()?.forEach { it.delete() }
@@ -164,6 +197,9 @@ object SessionStore {
         io.execute { File(thumbDir, "$id.jpg").delete() }
     }
 
-    /** Under memory pressure the previews are the first thing to go; they come back from disk. */
-    fun trimMemory() = thumbs.evictAll()
+    /** Under memory pressure the previews and cached tab states are the first to go; they come back from disk. */
+    fun trimMemory() {
+        thumbs.evictAll()
+        stateCache.evictAll()
+    }
 }
