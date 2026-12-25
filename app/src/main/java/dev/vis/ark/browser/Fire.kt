@@ -78,6 +78,7 @@ object Fire {
         Browser.wipeTabs()
         HistoryStore.clear(recordSyncTombstone = false)
         dev.vis.ark.data.AiHistoryStore.clear()
+        dev.vis.ark.media.MediaRegistry.clearAll()
         Downloads.clear()
         Prefs.forgetZoom { isFireproof(it) }
         Prefs.forgetHidden { isFireproof(it) }
@@ -123,19 +124,26 @@ object Fire {
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, port: WebExtension.Port) {
                     val o = message as? JSONObject ?: return
-                    if (o.optString("type") == "fetched") { GeckoFetch.onReply(o); return }
-                    if (o.optString("type") != "cookieSites") return
-                    val arr = o.optJSONArray("sites")
-                    val set = HashSet<String>()
-                    if (arr != null) for (i in 0 until arr.length()) arr.optString(i).trim('.').takeIf { it.isNotBlank() }?.let { set += it }
-                    val cbs = wantSites.toList(); wantSites.clear()
-                    cbs.forEach { it(set) }
+                    when (o.optString("type")) {
+                        "fetched" -> { GeckoFetch.onReply(o); return }
+                        "webMedia" -> { dev.vis.ark.media.MediaRegistry.onNetworkMedia(o); return }
+                        "cookiesExported" -> { dev.vis.ark.media.MediaRegistry.onCookiesExported(o); return }
+                        "imageFetched" -> { dev.vis.ark.media.MediaRegistry.onImageFetched(o); return }
+                        "cookieSites" -> {
+                            val arr = o.optJSONArray("sites")
+                            val set = HashSet<String>()
+                            if (arr != null) for (i in 0 until arr.length()) arr.optString(i).trim('.').takeIf { it.isNotBlank() }?.let { set += it }
+                            val cbs = wantSites.toList(); wantSites.clear()
+                            cbs.forEach { it(set) }
+                        }
+                    }
                 }
 
                 override fun onDisconnect(port: WebExtension.Port) { if (bgPort === port) bgPort = null }
             })
             if (wantSites.isNotEmpty()) ask(port)
             Engine.pushCurtain()
+            Engine.pushMediaConfig()
             Restyler.push()
         }
     }

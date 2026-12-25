@@ -275,6 +275,11 @@ object Prefs {
     var downloadTurbo by Pref("downloadTurbo", true)                   // multi-connection segmented downloads when server supports ranges
     var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", false) // automatically suffix duplicate filenames
     var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
+    var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
+    var mediaYtdlpEnabled by Pref("mediaYtdlpEnabled", true)             // bundled yt-dlp extractor for streaming & obfuscated sites
+    var mediaMseCaptureEnabled by Pref("mediaMseCaptureEnabled", true)   // buffered MediaSource segment fallback for blob: players
+    var mediaDefaultAudioFormat by Pref("mediaDefaultAudioFormat", "m4a") // m4a | mp3 | opus
+    var mediaDefaultVideoQuality by Pref("mediaDefaultVideoQuality", "1080p") // 2160p | 1080p | 720p | 480p | 360p
 
     // Tabs
     var sleepAfter by Pref("sleepAfter", 1)        // put idle tabs to sleep after: 0 five minutes, 1 half an hour, 2 two hours, 3 never

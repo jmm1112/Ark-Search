@@ -35,7 +35,9 @@
     "nativeMessagingFromContent",
     "cookies",
     "scripting",
+    "tabs",
     "webNavigation",
+    "webRequest",
     "geckoViewAddons",
     "<all_urls>"
   ],

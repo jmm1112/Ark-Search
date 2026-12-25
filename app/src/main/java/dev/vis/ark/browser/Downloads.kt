@@ -73,6 +73,7 @@ object Downloads {
         val size: Long,
         val time: Long,
         val source: String,
+        val collection: dev.vis.ark.media.MediaCollection = dev.vis.ark.media.MediaCollection.DOWNLOADS,
     )
 
     enum class State { Queued, Running, Paused, WaitingWifi, Failed }
@@ -119,6 +120,7 @@ object Downloads {
         waitingForWifi: Boolean = false,
         acceptRanges: Boolean = false,
         forceSingleStream: Boolean = false,
+        val collection: dev.vis.ark.media.MediaCollection = dev.vis.ark.media.MediaCollection.DOWNLOADS,
     ) {
         var name by mutableStateOf(name)
         var total by mutableLongStateOf(total)
@@ -131,17 +133,34 @@ object Downloads {
         var lastModified: String = lastModified
         var acceptRanges: Boolean = acceptRanges
         var forceSingleStream: Boolean = forceSingleStream
+        var statusDetail by mutableStateOf("")
+        var downloadedBytes by mutableLongStateOf(0L)
+        var estimatedTotalBytes by mutableLongStateOf(0L)
+        var segmentsDone by mutableIntStateOf(0)
+        var segmentsTotal by mutableIntStateOf(0)
         @Volatile var autoRefetchUsed: Boolean = false
 
         /** Bytes a second, smoothed over the last few seconds; 0 until there's enough to measure, and while not running. */
         var rate by mutableLongStateOf(0L)
         @Volatile var cancel = false
-        val progress: Float get() = if (total > 0) (written.toFloat() / total).coerceIn(0f, 1f) else -1f
-        val percent: Int? get() = percentOf(written, total)
+        val progress: Float
+            get() = when {
+                segmentsTotal > 0 -> (segmentsDone.toFloat() / segmentsTotal).coerceIn(0f, 1f)
+                total > 0 -> (written.toFloat() / total).coerceIn(0f, 1f)
+                else -> -1f
+            }
+        val percent: Int?
+            get() = if (segmentsTotal > 0) percentOf(segmentsDone.toLong(), segmentsTotal.toLong()) else percentOf(written, total)
 
         /** Seconds until done at the current speed, or null when the size or the speed isn't known. */
         val secondsLeft: Long?
-            get() = if (total > 0 && rate > 0 && written < total) (total - written + rate - 1) / rate else null
+            get() = when {
+                segmentsTotal > 0 && estimatedTotalBytes > 0 && rate > 0 && downloadedBytes < estimatedTotalBytes ->
+                    (estimatedTotalBytes - downloadedBytes + rate - 1) / rate
+                total > 0 && rate > 0 && written < total ->
+                    (total - written + rate - 1) / rate
+                else -> null
+            }
 
         /** Only an http(s) address can be fetched again; a PDF of a page or a blob can't. */
         val resumable get() = url.startsWith("http") && profile == 0
@@ -233,6 +252,7 @@ object Downloads {
                 o.optLong("size"),
                 o.optLong("time"),
                 o.optString("source"),
+                dev.vis.ark.media.MediaCollection.fromStored(o.optString("collection")),
             )
         }
         // Downloads that were still going when Ark was closed come back paused (or, if every byte had already
@@ -263,6 +283,7 @@ object Downloads {
                 waitingForWifi = o.optBoolean("waitingForWifi", restoredState == State.WaitingWifi),
                 acceptRanges = o.optBoolean("acceptRanges", false),
                 forceSingleStream = o.optBoolean("forceSingleStream", false),
+                collection = dev.vis.ark.media.MediaCollection.fromStored(o.optString("collection")),
             )
             val ctxSnap = appContext
             if (d.total > 0 && d.written >= d.total && d.uri != null && ctxSnap != null) {
@@ -296,7 +317,8 @@ object Downloads {
                     .put("mime", it.mime)
                     .put("size", it.size)
                     .put("time", it.time)
-                    .put("source", it.source),
+                    .put("source", it.source)
+                    .put("collection", it.collection.name),
             )
         }
         Prefs.putString("downloads", arr.toString())
@@ -328,7 +350,8 @@ object Downloads {
                     .put("lastModified", it.lastModified)
                     .put("waitingForWifi", it.waitingForWifi)
                     .put("acceptRanges", it.acceptRanges)
-                    .put("forceSingleStream", it.forceSingleStream),
+                    .put("forceSingleStream", it.forceSingleStream)
+                    .put("collection", it.collection.name),
             )
         }
         Prefs.putString("downloadsActive", arr.toString())
@@ -685,28 +708,44 @@ object Downloads {
         }
     }
 
+    private fun mediaStoreUriFor(collection: dev.vis.ark.media.MediaCollection): Uri = when (collection) {
+        dev.vis.ark.media.MediaCollection.MOVIES -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        dev.vis.ark.media.MediaCollection.MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        dev.vis.ark.media.MediaCollection.PICTURES -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        dev.vis.ark.media.MediaCollection.DOWNLOADS -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+    }
+
+    private fun envDirFor(collection: dev.vis.ark.media.MediaCollection): String = when (collection) {
+        dev.vis.ark.media.MediaCollection.MOVIES -> Environment.DIRECTORY_MOVIES
+        dev.vis.ark.media.MediaCollection.MUSIC -> Environment.DIRECTORY_MUSIC
+        dev.vis.ark.media.MediaCollection.PICTURES -> Environment.DIRECTORY_PICTURES
+        dev.vis.ark.media.MediaCollection.DOWNLOADS -> Environment.DIRECTORY_DOWNLOADS
+    }
+
     private fun queryExistingNamesOnDisk(ctx: Context, seedNames: Set<String> = emptySet()): Set<String> {
         val out = HashSet<String>(seedNames)
         if (Build.VERSION.SDK_INT >= 29) {
-            runCatching {
-                ctx.contentResolver.query(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    arrayOf(MediaStore.Downloads.DISPLAY_NAME),
-                    null,
-                    null,
-                    null,
-                )?.use { cur ->
-                    val col = cur.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
-                    if (col >= 0) {
-                        while (cur.moveToNext()) {
-                            cur.getString(col)?.let { out += it }
+            for (c in dev.vis.ark.media.MediaCollection.entries) {
+                runCatching {
+                    ctx.contentResolver.query(
+                        mediaStoreUriFor(c),
+                        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use { cur ->
+                        val col = cur.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        if (col >= 0) {
+                            while (cur.moveToNext()) cur.getString(col)?.let { out += it }
                         }
                     }
                 }
             }
         } else {
-            runCatching {
-                ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { out += it.name }
+            for (c in dev.vis.ark.media.MediaCollection.entries) {
+                runCatching {
+                    ctx.getExternalFilesDir(envDirFor(c))?.listFiles()?.forEach { out += it.name }
+                }
             }
         }
         return out
@@ -983,19 +1022,30 @@ object Downloads {
 
     // ------------------------------------------------------------------ Storage & MediaStore helpers
 
-    /** Creates the (pending) file in Downloads the first time; later runs append to it. */
+    /** Creates the (pending) file in MediaStore (Movies/Music/Pictures/Downloads) the first time; later runs append to it. */
     private fun target(ctx: Context, d: Active): Uri {
         d.uri?.let { return Uri.parse(it) }
         val resolver = ctx.contentResolver
         val uri = if (Build.VERSION.SDK_INT >= 29) {
+            val contentUri = mediaStoreUriFor(d.collection)
             val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, d.name)
-                put(MediaStore.Downloads.MIME_TYPE, d.mime)
-                put(MediaStore.Downloads.IS_PENDING, 1)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, d.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, dev.vis.ark.media.inferMimeFromName(d.name, d.mime))
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                if (d.collection != dev.vis.ark.media.MediaCollection.DOWNLOADS) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${envDirFor(d.collection)}/Ark")
+                }
             }
-            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Exception("Storage unavailable")
+            resolver.insert(contentUri, values) ?: run {
+                val fallback = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, d.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, d.mime)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fallback)
+            } ?: throw Exception("Storage unavailable")
         } else {
-            val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)!!.apply { mkdirs() }
+            val dir = ctx.getExternalFilesDir(envDirFor(d.collection))!!.apply { mkdirs() }
             var f = File(dir, d.name)
             var i = 1
             while (f.exists()) {
@@ -1014,7 +1064,7 @@ object Downloads {
     private fun syncActualFileName(ctx: Context, d: Active, uri: Uri) {
         if (Build.VERSION.SDK_INT >= 29) {
             runCatching {
-                ctx.contentResolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+                ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
                         val actual = c.getString(0)
                         if (!actual.isNullOrBlank() && actual != d.name) {
@@ -1048,12 +1098,12 @@ object Downloads {
             }.getOrDefault(false)
         } else if (Build.VERSION.SDK_INT >= 29) {
             runCatching {
-                val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, sanitized) }
+                val cv = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, sanitized) }
                 ctx.contentResolver.update(uri, cv, null, null) > 0
             }.getOrDefault(false)
         } else {
             runCatching {
-                val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return false
+                val dir = ctx.getExternalFilesDir(envDirFor(item.collection)) ?: return false
                 val oldFile = File(dir, item.name)
                 val newFile = File(dir, sanitized)
                 if (oldFile.exists() && !newFile.exists() && oldFile.renameTo(newFile)) {
@@ -1120,45 +1170,50 @@ object Downloads {
     private fun queryDownloadsCandidates(ctx: Context): List<DiskCandidate> {
         val out = mutableListOf<DiskCandidate>()
         if (Build.VERSION.SDK_INT >= 29) {
-            runCatching {
-                val cols = if (Build.VERSION.SDK_INT >= 30) {
-                    arrayOf(
-                        MediaStore.Downloads._ID,
-                        MediaStore.Downloads.DISPLAY_NAME,
-                        MediaStore.Downloads.SIZE,
-                        MediaStore.MediaColumns.IS_TRASHED,
-                    )
-                } else {
-                    arrayOf(
-                        MediaStore.Downloads._ID,
-                        MediaStore.Downloads.DISPLAY_NAME,
-                        MediaStore.Downloads.SIZE,
-                    )
-                }
-                ctx.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols, null, null, null)?.use { cur ->
-                    val idCol = cur.getColumnIndex(MediaStore.Downloads._ID)
-                    val nameCol = cur.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
-                    val sizeCol = cur.getColumnIndex(MediaStore.Downloads.SIZE)
-                    val trashCol = if (Build.VERSION.SDK_INT >= 30) cur.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED) else -1
-                    if (idCol >= 0 && nameCol >= 0) {
-                        while (cur.moveToNext()) {
-                            val trashed = trashCol >= 0 && cur.getInt(trashCol) == 1
-                            if (trashed) continue
-                            val rowId = cur.getLong(idCol)
-                            val rowName = cur.getString(nameCol) ?: continue
-                            val rowSize = if (sizeCol >= 0) cur.getLong(sizeCol) else 0L
-                            val rowUri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rowId).toString()
-                            out += DiskCandidate(rowUri, rowName, rowSize)
+            val cols = if (Build.VERSION.SDK_INT >= 30) {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.IS_TRASHED,
+                )
+            } else {
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.SIZE,
+                )
+            }
+            for (c in dev.vis.ark.media.MediaCollection.entries) {
+                val baseUri = mediaStoreUriFor(c)
+                runCatching {
+                    ctx.contentResolver.query(baseUri, cols, null, null, null)?.use { cur ->
+                        val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
+                        val nameCol = cur.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        val sizeCol = cur.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                        val trashCol = if (Build.VERSION.SDK_INT >= 30) cur.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED) else -1
+                        if (idCol >= 0 && nameCol >= 0) {
+                            while (cur.moveToNext()) {
+                                val trashed = trashCol >= 0 && cur.getInt(trashCol) == 1
+                                if (trashed) continue
+                                val rowId = cur.getLong(idCol)
+                                val rowName = cur.getString(nameCol) ?: continue
+                                val rowSize = if (sizeCol >= 0) cur.getLong(sizeCol) else 0L
+                                val rowUri = ContentUris.withAppendedId(baseUri, rowId).toString()
+                                out += DiskCandidate(rowUri, rowName, rowSize)
+                            }
                         }
                     }
                 }
             }
         } else {
-            runCatching {
-                ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { file ->
-                    if (file.isFile) {
-                        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file).toString()
-                        out += DiskCandidate(uri, file.name, file.length())
+            for (c in dev.vis.ark.media.MediaCollection.entries) {
+                runCatching {
+                    ctx.getExternalFilesDir(envDirFor(c))?.listFiles()?.forEach { file ->
+                        if (file.isFile) {
+                            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file).toString()
+                            out += DiskCandidate(uri, file.name, file.length())
+                        }
                     }
                 }
             }
@@ -1743,16 +1798,129 @@ object Downloads {
         }
     }
 
-    /** Every byte is in: the file becomes visible in Downloads and joins the list. */
+    /** Enqueues a discovered media item (yt-dlp, HLS, DASH, MSE, image, subtitle) into unified Downloads. */
+    fun enqueueMedia(
+        ctx: Context,
+        option: dev.vis.ark.media.MediaOption,
+        chosenName: String,
+        waitForWifi: Boolean,
+        tabId: Long,
+        isPrivate: Boolean,
+        notifyEach: Boolean = true,
+    ) {
+        load()
+        appContext = ctx.applicationContext
+        ensureNetworkCallback(ctx)
+        val ext = option.audioConvertFormat.ifBlank { option.ext }.ifBlank { "mp4" }
+        val cleanName = dev.vis.ark.media.sanitizeMediaFilename(chosenName.ifBlank { option.title }, ext)
+        val mime = dev.vis.ark.media.inferMimeFromName(cleanName, option.mime)
+        val collection = dev.vis.ark.media.collectionFor(option.kind, mime, cleanName)
+        val d = Active(
+            id = nextDownloadId(),
+            name = cleanName,
+            url = option.url,
+            mime = mime,
+            private = isPrivate,
+            referrer = option.referer.ifBlank { null },
+            total = option.sizeBytes,
+            written = 0L,
+            uri = null,
+            state = if (waitForWifi && isMeteredConnection(ctx) && option.url.startsWith("http")) State.WaitingWifi else State.Running,
+            waitingForWifi = waitForWifi,
+            collection = collection,
+        )
+        if (d.state == State.WaitingWifi) {
+            dev.vis.ark.media.MediaDownloadRunner.registerDeferred(d, option, tabId, notifyEach)
+            active[d.id] = d
+            persistActive()
+            if (notifyEach) Browser.host?.snack("Waiting for Wi‑Fi: %s".t(d.name))
+            return
+        }
+        if (option.sourceKind == dev.vis.ark.media.SourceKind.DIRECT &&
+            !option.needsMux &&
+            option.url.startsWith("http") &&
+            option.kind != dev.vis.ark.media.MediaKind.IMAGE &&
+            option.kind != dev.vis.ark.media.MediaKind.SUBTITLE
+        ) {
+            active[d.id] = d
+            persistActive()
+            resume(ctx, d, fromUser = true)
+            return
+        }
+        dev.vis.ark.media.MediaDownloadRunner.start(ctx, d, option, tabId, notifyEach)
+    }
+
+    internal fun registerExternalActive(ctx: Context, d: Active, showSnack: Boolean) {
+        onMain {
+            Notifier.dismissFinished(ctx, notificationId(d.id))
+            Notifier.ensureChannels(ctx)
+            if (active[d.id] == null) {
+                active[d.id] = d
+                if (showSnack) Browser.host?.snack("Downloading %s".t(d.name))
+            }
+            persistActive()
+            DownloadService.sync(ctx)
+        }
+    }
+
+    internal fun allocateTargetUri(ctx: Context, d: Active): Uri = target(ctx, d)
+
+    internal fun completeExternal(ctx: Context, d: Active, writtenBytes: Long, notify: Boolean) {
+        main.post {
+            d.written = writtenBytes
+            d.total = maxOf(d.total, writtenBytes)
+            d.rate = 0L
+            d.statusDetail = ""
+            finish(ctx, d, notify = notify)
+        }
+    }
+
+    internal fun failExternal(ctx: Context, d: Active, reason: String?, canRetry: Boolean) {
+        main.post {
+            if (active[d.id] !== d) return@post
+            d.rate = 0L
+            d.statusDetail = ""
+            if (canRetry) {
+                d.state = State.Failed
+                persistActive()
+                Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) {
+                    retry(ctx, d.id)
+                }
+            } else {
+                discard(ctx, d)
+                Browser.host?.snack(reason ?: "Download failed: %s".t(d.name))
+            }
+            Notifier.failed(ctx, d, reason, canRetry)
+            DownloadService.sync(ctx)
+            pumpQueue(ctx)
+        }
+    }
+
+    internal fun pauseExternal(ctx: Context, d: Active) {
+        main.post {
+            if (active[d.id] === d) {
+                d.rate = 0L
+                d.statusDetail = ""
+                if (d.state != State.WaitingWifi) d.state = State.Paused
+                persistActive()
+            }
+            Notifier.cancel(ctx, d.id)
+            DownloadService.sync(ctx)
+            pumpQueue(ctx)
+        }
+    }
+
+    /** Every byte is in: the file becomes visible in its MediaStore folder and joins the list. */
     private fun finish(ctx: Context, d: Active, notify: Boolean) {
         val uri = Uri.parse(d.uri ?: return)
         if (Build.VERSION.SDK_INT >= 29) {
             runCatching {
-                ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
         }
         syncActualFileName(ctx, d, uri)
-        val item = Item(d.id, d.name, uri.toString(), d.mime, d.written, System.currentTimeMillis(), d.url.take(500))
+        d.statusDetail = ""
+        val item = Item(d.id, d.name, uri.toString(), d.mime, d.written, System.currentTimeMillis(), d.url.take(500), d.collection)
         active.remove(d.id)
         persistActive()
         if (!d.private) {
@@ -1769,6 +1937,7 @@ object Downloads {
 
     fun pause(d: Active) {
         d.cancel = true
+        dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
     }
 
     /** "1.5 MB/s · 3 min left", or "" until the speed is known. */
@@ -1785,6 +1954,52 @@ object Downloads {
         return "$speed · $time"
     }
 
+    internal fun formatSegmentedStatus(
+        bytesDone: String,
+        estTotal: String?,
+        segDone: Int,
+        segTotal: Int,
+        speedAndEta: String = "",
+        phase: String = "",
+    ): String = buildList {
+        if (phase.isNotBlank()) add(phase)
+        if (bytesDone.isNotBlank()) {
+            add(if (!estTotal.isNullOrBlank()) "$bytesDone / ~$estTotal" else bytesDone)
+        }
+        if (segTotal > 0) add("$segDone / $segTotal segs")
+        if (speedAndEta.isNotBlank()) add(speedAndEta)
+    }.joinToString(" · ")
+
+    fun activeProgressDetail(ctx: Context, d: Active): String {
+        val spd = speedText(ctx, d)
+        if (d.segmentsTotal > 0) {
+            val bytesDone = if (d.downloadedBytes > 0L) formatBytes(ctx, d.downloadedBytes) else ""
+            val estTotal = if (d.estimatedTotalBytes > 0L && d.estimatedTotalBytes >= d.downloadedBytes) {
+                formatBytes(ctx, d.estimatedTotalBytes)
+            } else null
+            return formatSegmentedStatus(
+                bytesDone = bytesDone,
+                estTotal = estTotal,
+                segDone = d.segmentsDone,
+                segTotal = d.segmentsTotal,
+                speedAndEta = if (d.state == State.Running) spd else "",
+                phase = d.statusDetail,
+            )
+        }
+        val size = if (d.downloadedBytes > 0L) {
+            val est = if (d.total > 0L) formatBytes(ctx, d.total) else null
+            if (est != null) "${formatBytes(ctx, d.downloadedBytes)} / $est" else formatBytes(ctx, d.downloadedBytes)
+        } else {
+            sizeProgressText(ctx, d.written, d.total)
+        }
+        val phase = d.statusDetail
+        return buildList {
+            if (phase.isNotBlank()) add(phase)
+            if (size.isNotBlank()) add(size)
+            if (d.state == State.Running && spd.isNotBlank()) add(spd)
+        }.joinToString(" · ")
+    }
+
     /**
      * Carries on from the bytes already saved, asking the site for the rest (HTTP Range + If-Range ETag guard).
      * A site that sends the whole file again starts it over cleanly.
@@ -1796,6 +2011,10 @@ object Downloads {
         }
         if (fromUser) d.autoRefetchUsed = false
         if (forceSingleStream) d.forceSingleStream = true
+        if (dev.vis.ark.media.MediaDownloadRunner.canResume(d.id)) {
+            if (d.state != State.Running) dev.vis.ark.media.MediaDownloadRunner.resumeJob(ctx, d)
+            return
+        }
         if (!d.resumable || d.state == State.Running) return
         appContext = ctx.applicationContext
         ensureNetworkCallback(ctx)
@@ -1927,13 +2146,17 @@ object Downloads {
     /** Stops a download and deletes what it had saved so far. */
     fun discard(ctx: Context, d: Active) {
         d.cancel = true
+        dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
         active.remove(d.id)
         persistActive()
         Notifier.cancel(ctx, d.id)
         DownloadService.sync(ctx)
         pumpQueue(ctx)
         d.uri?.let { u -> thread { runCatching { ctx.contentResolver.delete(Uri.parse(u), null, null) } } }
-        thread { runCatching { File(ctx.cacheDir, "dl_chunks_${d.id}").deleteRecursively() } }
+        thread {
+            runCatching { File(ctx.cacheDir, "dl_chunks_${d.id}").deleteRecursively() }
+            runCatching { File(ctx.cacheDir, "media_dl_${d.id}").deleteRecursively() }
+        }
     }
 
     private val KNOWN_EXTENSION_MIMES = mapOf(
@@ -2374,8 +2597,8 @@ object Notifier : WebNotificationDelegate {
             nm().cancel(Downloads.notificationId(d.id))
             val pct = d.percent
             val sizeText = Downloads.sizeProgressText(ctx, d.written, d.total)
-            val speed = Downloads.speedText(ctx, d)
-            val contentLine = Downloads.formatNotificationDetail(pct, sizeText, speed)
+            val tail = d.statusDetail.ifBlank { Downloads.speedText(ctx, d) }
+            val contentLine = Downloads.formatNotificationDetail(pct, sizeText, tail)
             val builder = NotificationCompat.Builder(ctx, DL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(d.name)

@@ -1142,6 +1142,226 @@
     reply(false, "", "Unknown DOM action: " + op);
   };
 
+  // ---------------------------------------------------------------- on-demand DOM + MSE media scanner
+
+  const drmSystemsObserved = new Set();
+  const inlineManifests = []; // { url, mime, inlineText, referer }
+  window.addEventListener("__ark_drm", (ev) => {
+    try {
+      const info = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail;
+      if (info && info.keySystem) drmSystemsObserved.add(String(info.keySystem));
+    } catch (_) {}
+  });
+  window.addEventListener("__ark_media_url", (ev) => {
+    try {
+      const info = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail;
+      if (!info || !info.url) return;
+      const idx = inlineManifests.findIndex(x => x.url === info.url && x.inlineText === info.inlineText);
+      if (idx < 0) {
+        inlineManifests.push(info);
+        if (inlineManifests.length > 16) inlineManifests.shift();
+      }
+      port.postMessage(Object.assign({ type: "webMediaInline", pageUrl: location.href }, info));
+    } catch (_) {}
+  });
+  window.addEventListener("__ark_mse_dump", (ev) => {
+    try {
+      const chunk = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail;
+      if (chunk && chunk.reqId) port.postMessage(Object.assign({ type: "mseChunk" }, chunk));
+    } catch (_) {}
+  });
+
+  const absMediaUrl = (raw) => {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (!s || /^javascript:|^about:/i.test(s)) return "";
+    try { return new URL(s, location.href).href; } catch (_) { return ""; }
+  };
+
+  const pickBestSrcset = (set) => {
+    if (!set) return "";
+    let bestUrl = "", bestScore = -1;
+    for (const part of String(set).split(",")) {
+      const segs = part.trim().split(/\s+/);
+      if (!segs[0]) continue;
+      let score = 0;
+      if (segs[1]) {
+        const m = /^(\d+(?:\.\d+)?)(w|x)$/i.exec(segs[1]);
+        if (m) score = parseFloat(m[1]) * (m[2].toLowerCase() === "x" ? 1000 : 1);
+      }
+      if (score >= bestScore) { bestScore = score; bestUrl = segs[0]; }
+    }
+    return absMediaUrl(bestUrl);
+  };
+
+  const queryMseSummary = () => {
+    let out = { tracks: [], drm: [] };
+    const handler = (ev) => {
+      try {
+        const d = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail;
+        if (d) out = d;
+      } catch (_) {}
+    };
+    window.addEventListener("__ark_mse_res", handler, { once: true });
+    try { window.dispatchEvent(new CustomEvent("__ark_mse_cmd", { detail: JSON.stringify({ op: "summary" }) })); } catch (_) {}
+    window.removeEventListener("__ark_mse_res", handler);
+    return out;
+  };
+
+  const scanPageMedia = (m) => {
+    const reqId = (m && m.reqId) || "";
+    const media = [];
+    const subtitles = [];
+    const images = [];
+    const embeds = [];
+    const seenMedia = new Set();
+    const seenSub = new Set();
+    const seenImg = new Set();
+    const seenEmbeds = new Set();
+    let hasDrmElement = false;
+    let maxVideoDurationSec = 0;
+    let maxBufferedSec = 0;
+    try {
+      const q = snapshotQuery();
+      const avEls = q("video, audio", 48);
+      for (const el of avEls) {
+        if (el.mediaKeys) hasDrmElement = true;
+        const kind = el.tagName === "AUDIO" ? "audio" : "video";
+        const dur = (typeof el.duration === "number" && isFinite(el.duration) && el.duration > 0) ? Math.round(el.duration) : 0;
+        if (dur > maxVideoDurationSec) maxVideoDurationSec = dur;
+        try {
+          if (el.buffered && el.buffered.length > 0) {
+            let bSum = 0;
+            for (let bi = 0; bi < el.buffered.length; bi++) {
+              bSum += Math.max(0, el.buffered.end(bi) - el.buffered.start(bi));
+            }
+            if (bSum > maxBufferedSec) maxBufferedSec = Math.round(bSum);
+          }
+        } catch (_) {}
+        const w = el.videoWidth || el.clientWidth || 0;
+        const h = el.videoHeight || el.clientHeight || 0;
+        const label = (el.getAttribute("aria-label") || el.getAttribute("title") || document.title || "").trim().slice(0, 80);
+        const addUrl = (u, mime) => {
+          const abs = absMediaUrl(u);
+          if (!abs || seenMedia.has(abs)) return;
+          seenMedia.add(abs);
+          media.push({ url: abs, kind, mime: mime || "", width: w, height: h, durationSec: dur, label, poster: absMediaUrl(el.getAttribute && el.getAttribute("poster")) });
+        };
+        if (el.currentSrc) addUrl(el.currentSrc, "");
+        if (el.getAttribute("src")) addUrl(el.getAttribute("src"), "");
+        el.querySelectorAll("source").forEach(s => addUrl(s.getAttribute("src"), s.getAttribute("type") || ""));
+        el.querySelectorAll("track").forEach(tr => {
+          const trUrl = absMediaUrl(tr.getAttribute("src"));
+          if (!trUrl || seenSub.has(trUrl)) return;
+          seenSub.add(trUrl);
+          subtitles.push({
+            url: trUrl,
+            lang: tr.getAttribute("srclang") || "",
+            label: tr.getAttribute("label") || tr.getAttribute("srclang") || "Subtitles",
+          });
+        });
+      }
+      // Scan PerformanceResourceTiming entries for manifests or streams fetched before sniffer attached
+      try {
+        const resEntries = performance.getEntriesByType && performance.getEntriesByType("resource");
+        if (resEntries && resEntries.length) {
+          for (const ent of resEntries) {
+            const u = ent && ent.name ? String(ent.name) : "";
+            if (!/^https?:/i.test(u) || seenMedia.has(u)) continue;
+            if (/\.(m3u8|mpd|mp4|m4v|webm|mkv|mov|mp3|m4a|aac|opus|flac)(?:$|\?|#)/i.test(u)) {
+              seenMedia.add(u);
+              const isAud = /\.(mp3|m4a|aac|opus|flac)(?:$|\?|#)/i.test(u);
+              media.push({ url: u, kind: isAud ? "audio" : "video", mime: "", width: 0, height: 0, durationSec: maxVideoDurationSec, label: document.title.slice(0, 80), poster: "" });
+            } else if (/\.(vtt|srt)(?:$|\?|#)/i.test(u) && !seenSub.has(u)) {
+              seenSub.add(u);
+              subtitles.push({ url: u, lang: "", label: "Subtitles" });
+            }
+          }
+        }
+      } catch (_) {}
+
+      // Scan embedded player iframes (streaming sites often wrap the real player inside an iframe)
+      q("iframe[src], embed[src], object[data]", 24).forEach(fr => {
+        const raw = fr.getAttribute("src") || fr.getAttribute("data") || "";
+        const abs = absMediaUrl(raw);
+        if (!abs || !/^https?:/i.test(abs) || seenEmbeds.has(abs)) return;
+        if (/youtube\.com|youtu\.be|vimeo\.com|dailymotion|twitch|streamable|jwplayer|cloudflarestream|bunny|mediadelivery|embed|player|video/i.test(abs)) {
+          seenEmbeds.add(abs);
+          embeds.push(abs);
+        }
+      });
+
+      // Also catch standalone <track> tags anywhere
+      q("track[src]", 32).forEach(tr => {
+        const trUrl = absMediaUrl(tr.getAttribute("src"));
+        if (!trUrl || seenSub.has(trUrl)) return;
+        seenSub.add(trUrl);
+        subtitles.push({ url: trUrl, lang: tr.getAttribute("srclang") || "", label: tr.getAttribute("label") || tr.getAttribute("srclang") || "Subtitles" });
+      });
+
+      const addImg = (u, w, h, alt) => {
+        const abs = absMediaUrl(u);
+        if (!abs || seenImg.has(abs) || /^data:image\/svg/i.test(abs) || /\.svg(\?|$)/i.test(abs)) return;
+        if (!/^https?:/i.test(abs) && !/^data:image\/(png|jpeg|webp)/i.test(abs)) return;
+        if ((w > 0 && w < 80) || (h > 0 && h < 80)) return;
+        seenImg.add(abs);
+        images.push({ url: abs, width: w || 0, height: h || 0, alt: String(alt || "").trim().slice(0, 80) });
+      };
+      // OpenGraph / Twitter hero images
+      ['meta[property="og:image:secure_url"]', 'meta[property="og:image"]', 'meta[name="twitter:image"]'].forEach(sel => {
+        const el = document.querySelector(sel);
+        if (el) addImg(el.getAttribute("content"), 0, 0, document.title);
+      });
+      // Pictures & Img elements
+      q("picture", 60).forEach(pic => {
+        let best = "";
+        pic.querySelectorAll("source").forEach(s => { const u = pickBestSrcset(s.getAttribute("srcset") || s.getAttribute("data-srcset")); if (u) best = u; });
+        const img = pic.querySelector("img");
+        const u = best || (img && (pickBestSrcset(img.getAttribute("srcset")) || img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src")));
+        if (u) addImg(u, img ? (img.naturalWidth || img.width || 0) : 0, img ? (img.naturalHeight || img.height || 0) : 0, img ? img.alt : "");
+      });
+      q("img", 160).forEach(img => {
+        if (images.length >= 90) return;
+        const raw = pickBestSrcset(img.getAttribute("srcset") || img.getAttribute("data-srcset")) ||
+          img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || img.getAttribute("data-original") || "";
+        const w = img.naturalWidth || parseInt(img.getAttribute("width") || "0", 10) || img.clientWidth || 0;
+        const h = img.naturalHeight || parseInt(img.getAttribute("height") || "0", 10) || img.clientHeight || 0;
+        addImg(raw, w, h, img.getAttribute("alt") || "");
+      });
+      // Computed background-image for hero/banner divs
+      q("[style*='background-image'], [class*='hero'], [class*='cover'], [class*='poster'], [class*='thumb']", 48).forEach(el => {
+        if (images.length >= 100) return;
+        try {
+          const bg = getComputedStyle(el).backgroundImage;
+          const hit = /url\(["']?(https?:[^"')]+)["']?\)/i.exec(bg || "");
+          if (hit && hit[1]) {
+            const r = el.getBoundingClientRect();
+            if (r.width >= 100 && r.height >= 80) addImg(hit[1], Math.round(r.width), Math.round(r.height), "");
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+
+    const mse = queryMseSummary();
+    const drmList = [...new Set([...drmSystemsObserved, ...(mse.drm || [])])];
+    port.postMessage({
+      type: "mediaScanResult",
+      reqId,
+      pageUrl: location.href,
+      title: String(document.title || "").slice(0, 140),
+      hasDrm: hasDrmElement || drmList.length > 0,
+      drmSystems: drmList,
+      maxDurationSec: maxVideoDurationSec,
+      maxBufferedSec,
+      media,
+      subtitles,
+      images,
+      embeds,
+      inlineManifests,
+      mseTracks: mse.tracks || [],
+    });
+  };
+
   // ---------------------------------------------------------------- messages from the app
 
   let listening = null;
@@ -1153,6 +1373,14 @@
     } else if (m.type === "ime") {
       imeRatio = typeof m.ratio === "number" ? m.ratio : 0;
       ensureFocusedInputVisible();
+    } else if (m.type === "scanMedia") {
+      scanPageMedia(m);
+    } else if (m.type === "mseExport") {
+      try {
+        window.dispatchEvent(new CustomEvent("__ark_mse_cmd", {
+          detail: JSON.stringify({ op: "dump", reqId: m.reqId || "", trackId: m.trackId || "" }),
+        }));
+      } catch (_) {}
     } else if (m.type === "agentRead") {
       // Only rendered text is needed. Never serialize form values, links, or hidden DOM.
       const reply = { type: "agentReadResult", reqId: m.reqId, url: location.href, safe: false };

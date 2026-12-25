@@ -211,11 +211,20 @@ class Tab(
     }
 
     fun onPortMessage(o: JSONObject) {
+        val msgType = o.optString("type")
+        if (msgType == "mseChunk") {
+            dev.vis.ark.media.MediaRegistry.onMseChunk(o)
+            return
+        }
+        if (msgType == "webMediaInline") {
+            dev.vis.ark.media.MediaRegistry.onInlineMedia(id, private, o)
+            return
+        }
         val reqId = o.optString("reqId")
         if (reqId.isNotBlank()) {
             pendingRequests.remove(reqId)?.complete(o)
         }
-        when (o.optString("type")) {
+        when (msgType) {
             "meta" -> {
                 themeColor = parseColor(o.optString("theme"))
                 o.optString("icon").takeIf { it.startsWith("http") }?.let { iconUrl = it }

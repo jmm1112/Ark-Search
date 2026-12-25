@@ -168,9 +168,9 @@ class UpstreamV114PortTest {
         assertTrue("private" in MenuLayout.ALL)
         assertEquals(
             listOf(
-                "history", "downloads", "addons", "settings",
-                "agent", "home", "pdf", "print",
-                "reader", "hide", "duplicate", "reopen",
+                "agent", "downloads", "media", "settings",
+                "history", "home", "addons", "print",
+                "reader", "hide", "pdf", "reopen",
                 "add", "saved", "lock", "exit",
             ),
             MenuLayout.GRID,

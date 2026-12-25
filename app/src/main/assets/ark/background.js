@@ -181,16 +181,240 @@
     } finally { clearTimeout(timer); }
   };
 
+  // ---------------------------------------------------------------- passive media sniffer & cookie export
+  //
+  // Watches network media responses (direct files, HLS/DASH manifests, subtitles, larger images) without blocking
+  // or showing popups. Reports findings to the app's in-memory MediaRegistry and exports session cookies on demand
+  // (never persistently stored) when the user explicitly requests a media grab.
+  let bgPort = null;
+  let snifferEnabled = true;
+  let mseEnabled = true;
+  let mseReg = null;
+  const tabMetaCache = new Map(); // tabId -> { url, incognito, ts }
+  const reqReferers = new Map();  // requestId -> { referer, origin }
+  const recentSent = new Map();   // "tabId|url" -> ts
+
+  const syncMseScript = async () => {
+    const want = snifferEnabled && mseEnabled;
+    if (want && !mseReg) {
+      try {
+        mseReg = await browser.contentScripts.register({
+          matches: ["<all_urls>"],
+          js: [{ file: "/mse_hook.js" }],
+          allFrames: true,
+          matchAboutBlank: false,
+          runAt: "document_start",
+          world: "MAIN",
+        });
+      } catch (e) {}
+    } else if (!want && mseReg) {
+      try { await mseReg.unregister(); } catch (e) {}
+      mseReg = null;
+    }
+  };
+
+  const getTabInfo = async (tabId) => {
+    if (tabId == null || tabId < 0) return null;
+    const now = Date.now();
+    const cached = tabMetaCache.get(tabId);
+    if (cached && now - cached.ts < 2500) return cached;
+    try {
+      const t = await browser.tabs.get(tabId);
+      const info = { url: t && t.url ? t.url : "", incognito: !!(t && t.incognito), ts: now };
+      tabMetaCache.set(tabId, info);
+      if (tabMetaCache.size > 64) {
+        const first = tabMetaCache.keys().next().value;
+        tabMetaCache.delete(first);
+      }
+      return info;
+    } catch (e) { return cached || null; }
+  };
+
+  const MEDIA_EXT_RE = /\.(mp4|m4v|webm|mkv|mov|avi|flv|ts|m4s|m3u8|mpd|mp3|m4a|aac|ogg|opus|flac|wav|vtt|srt|ttml)(?:$|\?|#)/i;
+  const STREAM_HINT_RE = /(m3u8|mpd|videoplayback|mime=video|mime=audio|\/hls\/|\/dash\/|playlist\.|master\.json)/i;
+  const IMG_EXT_RE = /\.(jpe?g|png|webp|gif|avif)(?:$|\?|#)/i;
+  const SKIP_NOISE_RE = /favicon|sprite|spacer|1x1|pixel|analytics|beacon|\.js(?:$|\?)|\.css(?:$|\?)|\.woff2?(?:$|\?)/i;
+
+  const classifyResponse = (details) => {
+    const url = details.url || "";
+    if (!/^https?:/i.test(url) || SKIP_NOISE_RE.test(url)) return null;
+    let mime = "", size = -1, fullRangeSize = -1;
+    for (const h of (details.responseHeaders || [])) {
+      const n = (h.name || "").toLowerCase();
+      if (n === "content-type" && h.value) mime = String(h.value).split(";")[0].trim().toLowerCase();
+      else if (n === "content-length" && h.value) size = parseInt(h.value, 10) || -1;
+      else if (n === "content-range" && h.value) {
+        const m = /\/(\d+)\s*$/.exec(String(h.value));
+        if (m) fullRangeSize = parseInt(m[1], 10) || -1;
+      }
+    }
+    const effectiveSize = fullRangeSize > 0 ? fullRangeSize : size;
+    const isManifest = (MEDIA_EXT_RE.test(url) && /\.(m3u8|mpd)(?:$|\?|#)/i.test(url)) ||
+      /mpegurl|dash\+xml/i.test(mime);
+    const isSub = /\.(vtt|srt|ttml)(?:$|\?|#)/i.test(url) || /text\/vtt|subrip/i.test(mime);
+    const isOctetHint = /octet-stream|binary/i.test(mime) && (MEDIA_EXT_RE.test(url) || STREAM_HINT_RE.test(url));
+    const isAv = details.type === "media" || /^video\/|^audio\//i.test(mime) || MEDIA_EXT_RE.test(url) || STREAM_HINT_RE.test(url) || isOctetHint;
+    const isImg = (details.type === "image" || /^image\//i.test(mime) || IMG_EXT_RE.test(url)) &&
+      !/svg/i.test(mime) && (effectiveSize < 0 || effectiveSize >= 14336);
+    if (!isManifest && !isSub && !isAv && !isImg) return null;
+    return { mime, size: effectiveSize };
+  };
+
+  try {
+    if (browser.webRequest && browser.webRequest.onBeforeSendHeaders) {
+      browser.webRequest.onBeforeSendHeaders.addListener((d) => {
+        if (!snifferEnabled || d.tabId < 0) return;
+        let referer = "", origin = "";
+        for (const h of (d.requestHeaders || [])) {
+          const n = (h.name || "").toLowerCase();
+          if (n === "referer" && h.value) referer = h.value;
+          else if (n === "origin" && h.value) origin = h.value;
+        }
+        if (referer || origin) {
+          reqReferers.set(d.requestId, { referer, origin });
+          if (reqReferers.size > 200) reqReferers.delete(reqReferers.keys().next().value);
+        }
+      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame"] }, ["requestHeaders"]);
+    }
+    if (browser.webRequest && browser.webRequest.onHeadersReceived) {
+      browser.webRequest.onHeadersReceived.addListener(async (d) => {
+        if (!snifferEnabled || !bgPort || d.tabId < 0) return;
+        if (d.statusCode && (d.statusCode < 200 || d.statusCode >= 400)) return;
+        const hit = classifyResponse(d);
+        if (!hit) { reqReferers.delete(d.requestId); return; }
+        const dedupeKey = d.tabId + "|" + d.url;
+        const now = Date.now();
+        const prev = recentSent.get(dedupeKey);
+        if (prev && now - prev < 15000) { reqReferers.delete(d.requestId); return; }
+        recentSent.set(dedupeKey, now);
+        if (recentSent.size > 256) recentSent.delete(recentSent.keys().next().value);
+        const tab = await getTabInfo(d.tabId);
+        const reqHdr = reqReferers.get(d.requestId) || {};
+        const referer = reqHdr.referer || d.originUrl || d.documentUrl || (tab && tab.url) || "";
+        let origin = reqHdr.origin || "";
+        if (!origin && referer) {
+          try { origin = new URL(referer).origin; } catch (_) {}
+        }
+        reqReferers.delete(d.requestId);
+        if (!bgPort || !tab || !/^https?:/i.test(tab.url || "")) return;
+        try {
+          bgPort.postMessage({
+            type: "webMedia",
+            tabUrl: tab.url,
+            incognito: tab.incognito,
+            url: d.url,
+            mime: hit.mime,
+            size: hit.size,
+            referer,
+            origin,
+            reqType: d.type || "",
+          });
+        } catch (e) {}
+      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame"] }, ["responseHeaders"]);
+    }
+    if (browser.tabs && browser.tabs.onUpdated) {
+      browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+        if (changeInfo.url || tab) {
+          tabMetaCache.set(tabId, { url: (changeInfo.url || (tab && tab.url) || ""), incognito: !!(tab && tab.incognito), ts: Date.now() });
+        }
+      });
+    }
+  } catch (e) {}
+
+  const exportCookiesFor = async (port, m) => {
+    const reqId = m.reqId || "";
+    const targetUrl = m.url || "";
+    const priv = !!m.incognito;
+    const lines = ["# Netscape HTTP Cookie File"];
+    const pairs = [];
+    try {
+      const targetHost = new URL(targetUrl).hostname.replace(/^www\./, "");
+      const baseParts = targetHost.split(".");
+      const rootHost = baseParts.length > 2 ? baseParts.slice(-2).join(".") : targetHost;
+      const storeId = priv ? "firefox-private" : "firefox-default";
+      let list = [];
+      try { list = await browser.cookies.getAll({ url: targetUrl, storeId }); } catch (_) {}
+      if (!list || !list.length) {
+        const all = await browser.cookies.getAll({ firstPartyDomain: null, partitionKey: {} });
+        list = (all || []).filter(c => {
+          const isPrivStore = String(c.storeId || "").includes("private");
+          if (priv !== isPrivStore) return false;
+          const cd = String(c.domain || "").replace(/^\./, "").toLowerCase();
+          return targetHost === cd || targetHost.endsWith("." + cd) || cd === rootHost || cd.endsWith("." + rootHost);
+        });
+      }
+      const seen = new Set();
+      for (const c of list) {
+        const dom = String(c.domain || targetHost);
+        const k = dom + "|" + (c.path || "/") + "|" + c.name;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const includeSub = dom.startsWith(".") ? "TRUE" : "FALSE";
+        const secure = c.secure ? "TRUE" : "FALSE";
+        const exp = c.expirationDate ? Math.floor(c.expirationDate) : 0;
+        lines.push(`${dom}\t${includeSub}\t${c.path || "/"}\t${secure}\t${exp}\t${c.name}\t${c.value}`);
+        pairs.push(`${c.name}=${c.value}`);
+      }
+    } catch (e) {}
+    try {
+      port.postMessage({
+        type: "cookiesExported",
+        reqId,
+        netscape: lines.join("\n") + "\n",
+        header: pairs.join("; "),
+      });
+    } catch (e) {}
+  };
+
+  const fetchImageFor = async (port, m) => {
+    const reqId = m.reqId || "";
+    const reply = (o) => { try { port.postMessage(Object.assign({ type: "imageFetched", reqId }, o)); } catch (e) {} };
+    const targetUrl = String(m.url || "");
+    if (!/^https?:/i.test(targetUrl)) { reply({ error: "unsupported url" }); return; }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), m.timeout || 8000);
+    try {
+      const opts = { method: "GET", credentials: "include", redirect: "follow", signal: ctl.signal };
+      if (m.referer && /^https?:/i.test(String(m.referer))) opts.referrer = String(m.referer);
+      const r = await fetch(targetUrl, opts);
+      if (!r.ok) { reply({ error: "HTTP " + r.status }); return; }
+      const mime = (r.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (mime && !/^image\//i.test(mime)) { reply({ error: "not an image" }); return; }
+      const buf = await r.arrayBuffer();
+      const maxBytes = 8 * 1024 * 1024;
+      if (!buf.byteLength || buf.byteLength > maxBytes) { reply({ error: "size out of range" }); return; }
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+      }
+      reply({ mime: mime || "image/jpeg", data: btoa(bin) });
+    } catch (e) {
+      reply({ error: String((e && e.message) || e) });
+    } finally { clearTimeout(timer); }
+  };
+
   // ---------------------------------------------------------------- the app's port
 
   const connect = () => {
     let port;
     try { port = browser.runtime.connectNative("arkbg"); } catch (e) { retry(); return; }
+    bgPort = port;
+    syncMseScript();
     port.onMessage.addListener(async (m) => {
       if (!m) return;
       if (m.type === "curtain") { curtain(m.rules); return; }
       if (m.type === "restyle") { restyle(m); return; }
       if (m.type === "fetch") { fetchFor(port, m); return; }
+      if (m.type === "mediaConfig") {
+        snifferEnabled = m.sniffer !== false;
+        mseEnabled = m.mse !== false;
+        syncMseScript();
+        return;
+      }
+      if (m.type === "exportCookies") { exportCookiesFor(port, m); return; }
+      if (m.type === "fetchImage") { fetchImageFor(port, m); return; }
       if (m.type !== "cookieSites") return;
       const sites = new Set();
       const add = (d) => { if (d) sites.add(String(d).replace(/^\./, "").replace(/^https?:\/\//, "").replace(/[:/].*$/, "")); };
@@ -204,7 +428,7 @@
       } catch (e) {}
       port.postMessage({ type: "cookieSites", sites: [...sites] });
     });
-    port.onDisconnect.addListener(() => retry());
+    port.onDisconnect.addListener(() => { if (bgPort === port) bgPort = null; retry(); });
   };
   // The app registers its side of the port a moment after the extension starts, so keep trying.
   const retry = () => { if (++tries < 60) setTimeout(connect, 1000); };

@@ -110,6 +110,7 @@ sealed interface Sheet {
     data object AddTo : Sheet
     data class Share(val tabId: Long) : Sheet
     data class Browse(val query: String) : Sheet
+    data class MediaGrabber(val tabId: Long) : Sheet
 }
 
 /**
@@ -797,7 +798,14 @@ fun ArkRoot(activity: MainActivity) {
                     Browser.host?.snack("This page can't be customized".t)
                 }
             }
-            MenuAction.Duplicate -> { sheet = null; t?.let { Browser.duplicate(it) } }
+            MenuAction.Media -> {
+                if (t != null && !t.isShowingBrowseAi && t.url.startsWith("http")) {
+                    sheet = Sheet.MediaGrabber(t.id)
+                } else {
+                    sheet = null
+                    Browser.host?.snack("Open a web page to detect media".t)
+                }
+            }
             MenuAction.Reopen -> { sheet = null; Browser.reopenLast() }
             MenuAction.LockTab -> { sheet = null; if (t != null) confirmLockTab = true }
             MenuAction.ExitClear -> { sheet = null; confirmExitClear = true }
@@ -1354,12 +1362,13 @@ fun ArkRoot(activity: MainActivity) {
         val t = Browser.current
         val sheetTab = when (val s = activeSheet) {
             is Sheet.Share -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
+            is Sheet.MediaGrabber -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
             else -> t
         }
         val sheetIsPrivate = when (activeSheet) {
             is Sheet.Search -> searchSheetIncognito
             is Sheet.Browse -> t?.private == true
-            Sheet.Menu, Sheet.Translate, Sheet.Site, is Sheet.AddTo, is Sheet.Share -> sheetTab?.private == true
+            Sheet.Menu, Sheet.Translate, Sheet.Site, is Sheet.AddTo, is Sheet.Share, is Sheet.MediaGrabber -> sheetTab?.private == true
             else -> false
         }
         val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
@@ -1436,6 +1445,16 @@ fun ArkRoot(activity: MainActivity) {
                                 tab = shareTab,
                                 onSystemShare = { activity.share(shareTab.title, shareTab.url) },
                                 onDone = { sheet = null },
+                            )
+                        }
+                        is Sheet.MediaGrabber -> (Browser.tabs.firstOrNull { it.id == s.tabId } ?: t)?.let { mediaTab ->
+                            MediaGrabberSheet(
+                                tab = mediaTab,
+                                onOpenDownloads = {
+                                    sheet = null
+                                    pushScreen(Screen.Downloads)
+                                },
+                                onDismiss = { sheet = null },
                             )
                         }
                         null -> Unit

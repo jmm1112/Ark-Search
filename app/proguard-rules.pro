@@ -19,4 +19,11 @@
 # have this from 163 on (Mozilla bug 2093295).
 -keepnames class com.google.android.gms.fido.** implements android.os.Parcelable
 
+# Universal Media Downloader (youtubedl-android + FFmpeg + aria2c + Media3 Transformer)
+-keep class com.yausername.** { *; }
+-dontwarn com.yausername.**
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+
+
 

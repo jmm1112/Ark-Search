@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 
 enum class MenuAction {
     EditUrl, Summarize, Agent, Find, Translate, SiteSettings, History, Downloads, Extensions, Settings,
-    PrivateTab, HomeScreen, Pdf, Print, Reader, Customize, Duplicate, Reopen,
+    PrivateTab, HomeScreen, Pdf, Print, Reader, Customize, Media, Reopen,
     AddTo, Saved, LockTab, ExitClear, Share,
 }
 
@@ -187,7 +187,7 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             put("pdf", QuickTool(Sym.PictureAsPdf, "PDF") { onAction(MenuAction.Pdf) })
             put("print", QuickTool(Sym.Print, "Print".t) { onAction(MenuAction.Print) })
             put("hide", QuickTool(Sym.Palette, "Customize".t, tab != null && dev.vis.ark.browser.Restyler.own(tab)?.active == true) { onAction(MenuAction.Customize) })
-            put("duplicate", QuickTool(Sym.ContentCopy, "Duplicate".t) { onAction(MenuAction.Duplicate) })
+            put("media", QuickTool(Sym.DownloadForOffline, "Ark Downloader".t) { onAction(MenuAction.Media) })
             put("reopen", QuickTool(Sym.Undo, "Reopen".t) { onAction(MenuAction.Reopen) })
             put("lock", QuickTool(Sym.Lock, "Lock tab".t) { onAction(MenuAction.LockTab) })
             put("exit", QuickTool(Sym.Logout, "Exit & clear".t) { onAction(MenuAction.ExitClear) })

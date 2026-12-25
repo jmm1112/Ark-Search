@@ -636,6 +636,12 @@ fun DownloadItemDetailsDialog(
 
 @Composable
 fun DownloadSettingsDialog(onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updatingExtractors by remember { mutableStateOf(false) }
+    var extractorNote by remember { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { MIcon(Sym.Settings, null) },
@@ -646,7 +652,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Ask before downloading".t,
                     checked = Prefs.downloadAskBefore,
                     index = 0,
-                    count = 5,
+                    count = 9,
                     subtitle = "Preview filename, size and duplicate warnings first".t,
                     modifier = Modifier.testTag("download_setting_ask_before"),
                 ) { Prefs.downloadAskBefore = it }
@@ -654,7 +660,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Auto-rename duplicates".t,
                     checked = Prefs.downloadAutoRenameDupes,
                     index = 1,
-                    count = 5,
+                    count = 9,
                     subtitle = "Append (1), (2)… when a file already exists".t,
                     modifier = Modifier.testTag("download_setting_auto_rename"),
                 ) { Prefs.downloadAutoRenameDupes = it }
@@ -662,7 +668,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Wait for Wi‑Fi on large files".t,
                     checked = Prefs.downloadWifiOnlyLarge,
                     index = 2,
-                    count = 5,
+                    count = 9,
                     subtitle = "Default 25 MB+ downloads to wait on mobile data".t,
                     modifier = Modifier.testTag("download_setting_wifi_large"),
                 ) { Prefs.downloadWifiOnlyLarge = it }
@@ -670,7 +676,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Multi-connection boost".t,
                     checked = Prefs.downloadTurbo,
                     index = 3,
-                    count = 5,
+                    count = 9,
                     subtitle = "Split large supported files across up to 4 streams".t,
                     modifier = Modifier.testTag("download_setting_turbo"),
                 ) { Prefs.downloadTurbo = it }
@@ -678,10 +684,80 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Download with external app".t,
                     checked = Prefs.downloadExternalByDefault,
                     index = 4,
-                    count = 5,
+                    count = 9,
                     subtitle = "Send web downloads to another download manager automatically".t,
                     modifier = Modifier.testTag("download_setting_external_default"),
                 ) { Prefs.downloadExternalByDefault = it }
+                ToggleRow(
+                    title = "Detect downloadable media".t,
+                    checked = Prefs.mediaSnifferEnabled,
+                    index = 5,
+                    count = 9,
+                    subtitle = "Passively record page videos, audio and streams for Menu › Media".t,
+                    modifier = Modifier.testTag("download_setting_media_sniffer"),
+                ) {
+                    Prefs.mediaSnifferEnabled = it
+                    dev.vis.ark.browser.Engine.pushMediaConfig()
+                }
+                ToggleRow(
+                    title = "Advanced site extractor".t,
+                    checked = Prefs.mediaYtdlpEnabled,
+                    index = 6,
+                    count = 9,
+                    subtitle = "Resolve obfuscated players, quality options and audio extraction".t,
+                    modifier = Modifier.testTag("download_setting_media_ytdlp"),
+                ) { Prefs.mediaYtdlpEnabled = it }
+                ToggleRow(
+                    title = "Capture buffered streams".t,
+                    checked = Prefs.mediaMseCaptureEnabled,
+                    index = 7,
+                    count = 9,
+                    subtitle = "Buffer MediaSource video and audio chunks for Menu › Media".t,
+                    modifier = Modifier.testTag("download_setting_media_mse"),
+                ) {
+                    Prefs.mediaMseCaptureEnabled = it
+                    dev.vis.ark.browser.Engine.pushMediaConfig()
+                }
+                Surface(
+                    onClick = {
+                        if (!updatingExtractors) {
+                            updatingExtractors = true
+                            extractorNote = null
+                            scope.launch {
+                                val res = dev.vis.ark.media.YtdlpEngine.updateExtractors(ctx)
+                                updatingExtractors = false
+                                extractorNote = when (res) {
+                                    "DONE" -> "Site extractors updated".t
+                                    "ALREADY_UP_TO_DATE" -> "Site extractors are up to date".t
+                                    else -> res
+                                }
+                            }
+                        }
+                    },
+                    shape = segmentShape(8, 9),
+                    color = cs.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("download_setting_update_extractors"),
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Update site extractors".t, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                extractorNote ?: "Refresh site compatibility rules in the background".t,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        if (updatingExtractors) {
+                            LoadingIndicator(Modifier.size(22.dp))
+                        } else {
+                            MIcon(Sym.Refresh, "Update site extractors".t, Modifier.size(20.dp), tint = cs.primary)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

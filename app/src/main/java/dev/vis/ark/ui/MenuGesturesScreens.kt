@@ -77,9 +77,9 @@ object MenuLayout {
 
     val ROWS = listOf("translate", ZOOM, "desktop", "site")
     val GRID = listOf(
-        "history", "downloads", "addons", "settings",
-        "agent", "home", "pdf", "print",
-        "reader", "hide", "duplicate", "reopen",
+        "agent", "downloads", "media", "settings",
+        "history", "home", "addons", "print",
+        "reader", "hide", "pdf", "reopen",
         "add", "saved", "lock", "exit",
     )
     val QUICK_TOOLS = listOf("summarize", "pin", "find", "share")
@@ -149,7 +149,7 @@ object MenuLayout {
         "print" -> "Print".t
         "reader" -> "Reader".t
         "hide" -> "Customize".t
-        "duplicate" -> "Duplicate".t
+        "media" -> "Ark Downloader".t
         "reopen" -> "Reopen".t
         "add" -> "Add to…".t
         "lock" -> "Lock tab".t
@@ -178,7 +178,7 @@ object MenuLayout {
         "print" -> Sym.Print
         "reader" -> Sym.Description
         "hide" -> Sym.Palette
-        "duplicate" -> Sym.ContentCopy
+        "media" -> Sym.DownloadForOffline
         "reopen" -> Sym.Undo
         "add" -> Sym.Bookmark
         "lock" -> Sym.Lock

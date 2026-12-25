@@ -1204,7 +1204,7 @@ class AppSecurityAndSettingsTest {
         val allTools = setOf(
             "summarize", "pin", "find", "share", "translate", "desktop", "reader", "history",
             "downloads", "addons", "settings", "site", "private", "home", "pdf", "print",
-            "hide", "duplicate", "reopen",
+            "hide", "media", "reopen",
         )
 
         // Blank or malformed preference falls back to default 4 quick tiles.

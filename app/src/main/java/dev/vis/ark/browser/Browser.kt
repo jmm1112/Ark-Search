@@ -661,7 +661,7 @@ object Browser {
         val wasCurrent = t === current
         tabs.removeAt(idx)
         val title = t.title; val priv = t.private
-        Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id)
+        Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
         val entry = archive(t)
         t.failPendingRequests()
         runCatching { t.session?.close() }; t.session = null; t.port = null; t.state = null
@@ -699,7 +699,7 @@ object Browser {
         val hadPrivate = gone.any { it.private }
         val sp = if (priv) 0 else dev.vis.ark.data.Spaces.current
         val entries = gone.mapNotNull { t ->
-            Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id)
+            Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
             val c = archive(t)
             t.failPendingRequests()
             runCatching { t.session?.close() }; t.session = null; t.port = null; t.state = null
@@ -748,6 +748,7 @@ object Browser {
         AgentRunner.cancelAll()
         SummaryChat.clearAll()
         BrowseForMe.clearAllSessions()
+        dev.vis.ark.media.MediaRegistry.clearAll()
         dismissPrompts()
         tabs.clear(); closed.clear()
         closeUndo.clear()
@@ -769,6 +770,7 @@ object Browser {
         AgentRunner.cancelAll()
         tabs.forEach { it.failPendingRequests(); runCatching { it.session?.close() } }
         SummaryChat.clearAll()
+        dev.vis.ark.media.MediaRegistry.clearAll()
         tabs.clear()
         closed.clear()
         closeUndo.clear()
@@ -1182,6 +1184,9 @@ object Browser {
                 t.located = true
                 // Our own retry/error pages stand in for the address that failed; keep that address as the tab's URL.
                 if (url == t.errorPage) return
+                if (url.substringBefore('#') != t.url.substringBefore('#')) {
+                    dev.vis.ark.media.MediaRegistry.clearTab(t.id)
+                }
                 if (url != t.url) t.end(false)
                 val hostChanged = hostOf(url) != hostOf(t.url)
                 t.url = url

@@ -21,6 +21,7 @@ object Sym {
     const val Description = "\uE873" // description
     const val DesktopWindows = "\uE30C" // desktop_windows
     const val Download = "\uF090" // download
+    const val DownloadForOffline = "\uF000" // download_for_offline
     const val Fingerprint = "" // fingerprint
     const val Fire = "" // local_fire_department
     const val Extension = "\uE87B" // extension

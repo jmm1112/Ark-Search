@@ -372,12 +372,23 @@ fun ConnectedTile(
             Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
             // Keeps clear of the tile's edges and shrinks to fit (large system font sizes, long labels).
             val style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall
+            val multiWord = label.contains(' ')
             androidx.compose.foundation.text.BasicText(
                 label,
-                style = style.copy(color = androidx.compose.material3.LocalContentColor.current, textAlign = TextAlign.Center),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-                modifier = Modifier.padding(horizontal = 8.dp),
+                style = style.copy(
+                    color = androidx.compose.material3.LocalContentColor.current,
+                    textAlign = TextAlign.Center,
+                    lineHeight = if (multiWord && compact) 13.sp else style.lineHeight,
+                ),
+                maxLines = if (multiWord) 2 else 1,
+                softWrap = multiWord,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = if (multiWord) 9.5.sp else 11.sp,
+                    maxFontSize = style.fontSize,
+                    stepSize = 0.5.sp,
+                ),
+                modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
     }

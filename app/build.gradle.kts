@@ -187,6 +187,15 @@ dependencies {
     // Colour schemes from one colour (Settings › Appearance › Colour).
     implementation("com.materialkolor:material-color-utilities:5.0.1")
 
+    // Universal media extractor, FFmpeg muxer/transcoder, aria2c segmented engine & Media3 fallback
+    val ytdlp = "0.18.1"
+    implementation("io.github.junkfood02.youtubedl-android:library:$ytdlp")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdlp")
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:$ytdlp")
+    val media3 = "1.6.1"
+    implementation("androidx.media3:media3-transformer:$media3")
+    implementation("androidx.media3:media3-common:$media3")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
 

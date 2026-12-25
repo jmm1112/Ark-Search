@@ -1,0 +1,186 @@
+package dev.vis.ark.media
+
+import java.util.Locale
+
+enum class MediaKind { VIDEO, AUDIO, IMAGE, SUBTITLE }
+
+enum class SourceKind { DIRECT, HLS, DASH, YTDLP, MSE }
+
+enum class DrmStatus { NONE, EME, MANIFEST_ENCRYPTED }
+
+enum class MediaCollection {
+    DOWNLOADS,
+    MOVIES,
+    MUSIC,
+    PICTURES;
+
+    companion object {
+        fun fromStored(raw: String?): MediaCollection =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DOWNLOADS
+    }
+}
+
+fun collectionFor(kind: MediaKind?, mime: String?, name: String): MediaCollection {
+    if (kind == MediaKind.VIDEO) return MediaCollection.MOVIES
+    if (kind == MediaKind.AUDIO) return MediaCollection.MUSIC
+    if (kind == MediaKind.IMAGE) return MediaCollection.PICTURES
+    if (kind == MediaKind.SUBTITLE) return MediaCollection.DOWNLOADS
+
+    val m = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    return when {
+        m.startsWith("video/") || ext in setOf("mp4", "m4v", "webm", "mkv", "mov", "avi", "flv", "ts") ->
+            MediaCollection.MOVIES
+        m.startsWith("audio/") || ext in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") ->
+            MediaCollection.MUSIC
+        m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "heic") ->
+            MediaCollection.PICTURES
+        else -> MediaCollection.DOWNLOADS
+    }
+}
+
+fun inferMimeFromName(name: String, fallback: String = "application/octet-stream"): String {
+    return when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"
+        "m4a", "aac" -> "audio/mp4"
+        "opus" -> "audio/opus"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "avif" -> "image/avif"
+        "vtt" -> "text/vtt"
+        "srt" -> "application/x-subrip"
+        else -> fallback.ifBlank { "application/octet-stream" }
+    }
+}
+
+fun sanitizeMediaFilename(raw: String, ext: String, fallback: String = "media"): String {
+    val cleaned = raw
+        .replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .trim('.')
+        .take(96)
+    val base = cleaned.ifBlank { fallback }
+    val safeExt = ext.trim().trimStart('.').lowercase(Locale.ROOT).take(8)
+    if (safeExt.isBlank()) return base
+    return if (base.lowercase(Locale.ROOT).endsWith(".$safeExt")) base else "$base.$safeExt"
+}
+
+fun formatMediaDuration(seconds: Int): String {
+    if (seconds <= 0) return ""
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return when {
+        h > 0 -> "${h}h ${m}m"
+        m > 0 -> "${m}m ${s}s"
+        else -> "${s}s"
+    }
+}
+
+fun estimateMediaSizeBytes(bitrateKbps: Int, durationSec: Int): Long {
+    if (bitrateKbps <= 0 || durationSec <= 0) return -1L
+    return (bitrateKbps.toLong() * 1000L / 8L) * durationSec.toLong()
+}
+
+fun shortCodecLabel(raw: String): String {
+    val low = raw.trim().lowercase(Locale.ROOT)
+    return when {
+        low.isBlank() || low == "none" -> ""
+        low.startsWith("av01") || low.startsWith("av1") -> "AV1"
+        low.startsWith("avc") || low.startsWith("h264") -> "H.264"
+        low.startsWith("hev") || low.startsWith("hvc") || low.startsWith("h265") -> "HEVC"
+        low.startsWith("vp09") || low.startsWith("vp9") -> "VP9"
+        low.startsWith("vp08") || low.startsWith("vp8") -> "VP8"
+        low.startsWith("mp4a") || low.startsWith("aac") -> "AAC"
+        low.startsWith("opus") -> "Opus"
+        low.startsWith("vorbis") -> "Vorbis"
+        low.startsWith("mp3") || low.startsWith("mp4a.40.34") -> "MP3"
+        low.startsWith("flac") -> "FLAC"
+        else -> raw.substringBefore('.').uppercase(Locale.ROOT).take(6)
+    }
+}
+
+data class MediaOption(
+    val id: String,
+    val url: String,
+    val kind: MediaKind,
+    val sourceKind: SourceKind,
+    val title: String,
+    val qualityLabel: String = "",
+    val qualityHeight: Int = 0,
+    val ext: String = "",
+    val mime: String = "",
+    val sizeBytes: Long = -1L,
+    val sizeIsEstimate: Boolean = false,
+    val bitrateKbps: Int = 0,
+    val durationSec: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Int = 0,
+    val videoCodec: String = "",
+    val audioCodec: String = "",
+    val segmentCount: Int = 0,
+    val hasVideo: Boolean = kind == MediaKind.VIDEO,
+    val hasAudio: Boolean = kind == MediaKind.AUDIO,
+    val needsMux: Boolean = false,
+    val ytdlpFormatSpec: String = "",
+    val audioConvertFormat: String = "",
+    val splitAudioUrl: String = "",
+    val initUrl: String = "",
+    val segmentUrls: List<String> = emptyList(),
+    val audioInitUrl: String = "",
+    val audioSegmentUrls: List<String> = emptyList(),
+    val inlineManifestText: String = "",
+    val mseTrackId: String = "",
+    val msePairedTrackId: String = "",
+    val subtitleLang: String = "",
+    val subtitleUrl: String = "",
+    val referer: String = "",
+    val origin: String = "",
+    val posterUrl: String = "",
+    val isDrm: Boolean = false,
+    val isPartialBuffer: Boolean = false,
+    val bufferedDurationSec: Int = 0,
+)
+
+data class NetworkSniffEvent(
+    val tabUrl: String,
+    val incognito: Boolean,
+    val url: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val referer: String,
+    val reqType: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val inlineText: String = "",
+    val origin: String = "",
+)
+
+data class TabMediaSnapshot(
+    val tabId: Long,
+    val pageUrl: String = "",
+    val pageTitle: String = "",
+    val isPrivate: Boolean = false,
+    val drmStatus: DrmStatus = DrmStatus.NONE,
+    val drmDetail: String = "",
+    val analyzing: Boolean = false,
+    val probingExtractor: Boolean = false,
+    val videos: List<MediaOption> = emptyList(),
+    val audios: List<MediaOption> = emptyList(),
+    val images: List<MediaOption> = emptyList(),
+    val subtitles: List<MediaOption> = emptyList(),
+    val error: String? = null,
+) {
+    val totalCount: Int get() = videos.size + audios.size + images.size + subtitles.size
+    val hasDrm: Boolean get() = drmStatus != DrmStatus.NONE
+}
