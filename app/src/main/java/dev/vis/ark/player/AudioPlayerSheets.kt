@@ -27,7 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import dev.vis.ark.ui.ArkModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,7 +53,7 @@ internal fun AudioSpeedPitchSheet(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -113,7 +113,7 @@ internal fun AudioSleepTimerSheet(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -198,7 +198,7 @@ internal fun AudioEqualizerSheet(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -277,7 +277,7 @@ internal fun AudioQueueSheet(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {

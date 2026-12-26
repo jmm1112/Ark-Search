@@ -750,6 +750,10 @@ object Engine {
         set("dom.viewTransitions.cross-document.enabled", x)
         set("dom.webmidi.enabled", x)
 
+        // Keep Gecko's engine/CORS console errors (e.g. blocked third-party tracker beacons like play.google.com/log)
+        // out of Android logcat unless Remote debugging is enabled.
+        set("consoleservice.logcat", Prefs.remoteDebugging)
+
         val print = "${org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID}|${list.hashCode()}|${list.size}"
         if (!force && print == Prefs.geckoPrefsApplied) return
         prefsWanted = print

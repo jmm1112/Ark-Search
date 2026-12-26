@@ -153,6 +153,32 @@ class UpstreamV117ToV118PortTest {
         assertTrue(topMin < topDefault && topDefault < topMax)
     }
 
+    @Test
+    fun popupGlassMathScalesWithStrengthAndGradientFade() {
+        val blurLow = dev.vis.ark.ui.computePopupBlurRadiusDp(strength = 0.2f, baseDp = 20f)
+        val blurMid = dev.vis.ark.ui.computePopupBlurRadiusDp(strength = 1.0f, baseDp = 20f)
+        val blurHigh = dev.vis.ark.ui.computePopupBlurRadiusDp(strength = 2.0f, baseDp = 20f)
+        assertEquals(4f, blurLow, 0.001f)
+        assertEquals(20f, blurMid, 0.001f)
+        assertEquals(20f * GLASS_MAX, blurHigh, 0.001f)
+
+        // With live blur enabled: distinct frost gradient, never drops below readable floor even at minimum strength.
+        val solidBlurred = dev.vis.ark.ui.computePopupGlassContainerAlpha(strength = 1f, gradientFade = false, blurActive = true)
+        val fadeBlurred = dev.vis.ark.ui.computePopupGlassContainerAlpha(strength = 1f, gradientFade = true, blurActive = true)
+        val fadeMinBlurred = dev.vis.ark.ui.computePopupGlassContainerAlpha(strength = GLASS_MIN, gradientFade = true, blurActive = true)
+        assertTrue(fadeBlurred < solidBlurred)
+        assertTrue(fadeMinBlurred >= 0.75f)
+        assertTrue(dev.vis.ark.ui.computePopupGlassTopAlpha(bottomAlpha = fadeMinBlurred, strength = GLASS_MIN, blurActive = true) >= 0.68f)
+        assertTrue(dev.vis.ark.ui.computePopupGlassTopAlpha(bottomAlpha = fadeBlurred, strength = 1f, blurActive = true) >= 0.70f)
+
+        // Without live blur: keeps high near-opaque floors so sharp background text/video never clashes.
+        val solidFallback = dev.vis.ark.ui.computePopupGlassContainerAlpha(strength = GLASS_MIN, gradientFade = false, blurActive = false)
+        val fadeFallback = dev.vis.ark.ui.computePopupGlassContainerAlpha(strength = GLASS_MIN, gradientFade = true, blurActive = false)
+        assertTrue(solidFallback >= 0.92f)
+        assertTrue(fadeFallback >= 0.90f)
+        assertTrue(dev.vis.ark.ui.computePopupGlassTopAlpha(bottomAlpha = fadeFallback, strength = GLASS_MIN, blurActive = false) >= 0.88f)
+    }
+
     // ------------------------------------------------------------------ Upstream v1.19.1
 
     @Test

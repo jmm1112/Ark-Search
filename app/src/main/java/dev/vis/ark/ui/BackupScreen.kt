@@ -398,7 +398,7 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
 
     skippedRestoreNotice?.let { summary ->
         val skippedNames = summary.skippedProfiles.joinToString(", ")
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = {},
             title = { Text("Backup restored with skipped profiles".t) },
             text = {

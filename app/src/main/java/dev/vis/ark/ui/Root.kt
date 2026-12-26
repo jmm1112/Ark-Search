@@ -1854,7 +1854,7 @@ fun ArkRoot(activity: MainActivity) {
 
         if (confirmLockTab && tab != null) {
             val canAuth = activity.canAuthenticate()
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = { confirmLockTab = false },
                 icon = { MIcon(Sym.Lock, null) },
                 title = { androidx.compose.material3.Text("Lock to this tab?".t) },
@@ -1895,7 +1895,7 @@ fun ArkRoot(activity: MainActivity) {
         }
 
         if (confirmExitClear) {
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = { confirmExitClear = false },
                 icon = { MIcon(Sym.Logout, null) },
                 title = { androidx.compose.material3.Text("Exit & clear?".t) },

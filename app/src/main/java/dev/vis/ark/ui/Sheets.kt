@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -262,7 +261,7 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                     count = rows,
                     modifier = Modifier.testTag("site_settings_domain_rule_row"),
                 ) { routeMenu = true }
-                DropdownMenu(
+                ArkDropdownMenu(
                     expanded = routeMenu,
                     onDismissRequest = { routeMenu = false },
                     properties = arkPopupProperties(),

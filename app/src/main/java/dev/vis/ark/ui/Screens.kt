@@ -65,7 +65,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.produceState
@@ -1293,7 +1292,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 )
                 val shown = models.orEmpty().let { all -> if (model.isBlank() || all.any { it == model }) all else all.filter { it.contains(model, ignoreCase = true) } }.take(200)
                 // Not focusable, so the keyboard stays up and typing keeps filtering the list.
-                androidx.compose.material3.DropdownMenu(
+                ArkDropdownMenu(
                     expanded = menu && shown.isNotEmpty(), onDismissRequest = { menu = false },
                     properties = arkPopupProperties(focusable = false),
                     modifier = Modifier.heightIn(max = 320.dp),
@@ -2561,7 +2560,7 @@ fun DownloadsScreen(
                                     Spacer(Modifier.width(4.dp))
                                     MIcon(Sym.KeyboardArrowDown, null, Modifier.size(18.dp))
                                 }
-                                DropdownMenu(
+                                ArkDropdownMenu(
                                     expanded = sortMenu,
                                     onDismissRequest = { sortMenu = false },
                                     properties = arkPopupProperties(),

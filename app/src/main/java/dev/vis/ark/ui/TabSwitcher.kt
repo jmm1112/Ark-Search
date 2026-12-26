@@ -62,7 +62,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -1002,7 +1001,7 @@ fun TabSwitcher(
                         }
                         MIcon(icon, "Tab view".t, Modifier.size(28.dp))
                     }
-                    DropdownMenu(
+                    ArkDropdownMenu(
                         expanded = viewMenuOpen,
                         onDismissRequest = { viewMenuOpen = false },
                         shape = RoundedCornerShape(24.dp),

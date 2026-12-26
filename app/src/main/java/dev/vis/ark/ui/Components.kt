@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -52,11 +54,25 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -411,7 +427,8 @@ internal fun Carried.Into(content: @Composable () -> Unit) = androidx.compose.ru
     content = content,
 )
 
-/** Material's dialog, with its contents at Ark's interface size and fork FLAG_SECURE properties. */
+/** Material's dialog, with its contents at Ark's interface size, FLAG_SECURE properties, and frosted/gradient glass when enabled. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AlertDialog(
     onDismissRequest: () -> Unit,
@@ -420,18 +437,236 @@ fun AlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(rd(28.dp)),
+    containerColor: Color = AlertDialogDefaults.containerColor,
+    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
+    titleContentColor: Color = AlertDialogDefaults.titleContentColor,
+    textContentColor: Color = AlertDialogDefaults.textContentColor,
+    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     properties: androidx.compose.ui.window.DialogProperties = arkDialogProperties(),
 ) {
     val c = carried()
-    androidx.compose.material3.AlertDialog(
+    val glass = glassOn()
+    if (!glass) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissRequest,
+            confirmButton = { c.Into(confirmButton) },
+            dismissButton = dismissButton?.let { { c.Into(it) } },
+            icon = icon?.let { { c.Into(it) } },
+            title = title?.let { { c.Into(it) } },
+            text = text?.let { { c.Into(it) } },
+            shape = shape,
+            containerColor = containerColor,
+            iconContentColor = iconContentColor,
+            titleContentColor = titleContentColor,
+            textContentColor = textContentColor,
+            tonalElevation = tonalElevation,
+            properties = properties,
+        )
+        return
+    }
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val blurActive = rememberCrossWindowBlurAvailable()
+    val baseGlassColor = if (containerColor == AlertDialogDefaults.containerColor) {
+        arcSheetContainerColor(cs, dark)
+    } else {
+        containerColor
+    }
+    val dialogDark = baseGlassColor.luminance() < 0.5f
+    val resolvedContentColor = contentColorFor(baseGlassColor).takeIf { it != Color.Unspecified } ?: cs.onSurface
+    val rim = glassPopupBorder(alpha = 0.45f, dark = dialogDark)
+    BasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        confirmButton = { c.Into(confirmButton) },
-        dismissButton = dismissButton?.let { { c.Into(it) } },
-        icon = icon?.let { { c.Into(it) } },
-        title = title?.let { { c.Into(it) } },
-        text = text?.let { { c.Into(it) } },
         properties = properties,
-    )
+    ) {
+        ApplyDialogWindowGlass(blurRadiusDp = 18f, blurBehindScreen = true)
+        c.Into {
+            CompositionLocalProvider(LocalInGlass provides blurActive) {
+                Surface(
+                    shape = shape,
+                    color = Color.Transparent,
+                    contentColor = resolvedContentColor,
+                    border = rim,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 560.dp)
+                        .glassPopupBackdrop(
+                            base = baseGlassColor,
+                            shape = shape,
+                            strength = dev.vis.ark.data.Prefs.glassStrength,
+                            gradientFade = dev.vis.ark.data.Prefs.glassFade,
+                            enabled = true,
+                            dark = dialogDark,
+                            blurActive = blurActive,
+                        ),
+                ) {
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        if (icon != null) {
+                            CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(bottom = 16.dp)
+                                        .align(Alignment.CenterHorizontally),
+                                ) { icon() }
+                            }
+                        }
+                        if (title != null) {
+                            CompositionLocalProvider(
+                                LocalContentColor provides titleContentColor,
+                                LocalTextStyle provides MaterialTheme.typography.headlineSmall,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(bottom = 16.dp)
+                                        .align(if (icon == null) Alignment.Start else Alignment.CenterHorizontally),
+                                ) { title() }
+                            }
+                        }
+                        if (text != null) {
+                            CompositionLocalProvider(
+                                LocalContentColor provides textContentColor,
+                                LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(bottom = 24.dp)
+                                        .align(Alignment.Start),
+                                ) { text() }
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            dismissButton?.invoke()
+                            confirmButton()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** DropdownMenu integrated with Ark's density/haptics carry-over and frosted/gradient glass styling. */
+@Composable
+fun ArkDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset(0.dp, 0.dp),
+    shape: Shape = RoundedCornerShape(rd(20.dp)),
+    containerColor: Color = arcSheetContainerColor(MaterialTheme.colorScheme, isAppDark()),
+    tonalElevation: Dp = 2.dp,
+    shadowElevation: Dp = 6.dp,
+    properties: PopupProperties = arkPopupProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = carried()
+    val glass = glassOn()
+    val blurActive = glass && rememberCrossWindowBlurAvailable()
+    val menuDark = containerColor.luminance() < 0.5f
+    val effectiveColor = if (glass) glassPopupSurfaceColor(containerColor) else containerColor
+    val effectiveBorder = if (glass) glassPopupBorder(alpha = 0.45f, dark = menuDark) else null
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        offset = offset,
+        shape = shape,
+        containerColor = effectiveColor,
+        tonalElevation = if (glass) 0.dp else tonalElevation,
+        shadowElevation = shadowElevation,
+        border = effectiveBorder,
+        properties = properties,
+        modifier = modifier,
+    ) {
+        if (glass) ApplyPopupWindowGlass(blurRadiusDp = 16f)
+        c.Into {
+            CompositionLocalProvider(LocalInGlass provides blurActive) {
+                content()
+            }
+        }
+    }
+}
+
+/** ModalBottomSheet integrated with Ark's frosted glass, gradient glass, and cross-window blur. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArkModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    shape: Shape = RoundedCornerShape(topStart = rd(28.dp), topEnd = rd(28.dp)),
+    containerColor: Color = arcSheetContainerColor(MaterialTheme.colorScheme, isAppDark()),
+    showDragHandle: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val glass = glassOn()
+    if (!glass) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            sheetState = sheetState,
+            shape = shape,
+            containerColor = containerColor,
+            dragHandle = if (showDragHandle) { { BottomSheetDefaults.DragHandle() } } else null,
+            content = content,
+        )
+        return
+    }
+    val blurActive = rememberCrossWindowBlurAvailable()
+    val sheetDark = containerColor.luminance() < 0.5f
+    val resolvedContentColor = contentColorFor(containerColor).takeIf { it != Color.Unspecified } ?: cs.onSurface
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        shape = shape,
+        containerColor = Color.Transparent,
+        contentColor = resolvedContentColor,
+        tonalElevation = 0.dp,
+        scrimColor = cs.scrim.copy(alpha = 0.34f),
+        contentWindowInsets = { WindowInsets(0) },
+        dragHandle = null,
+    ) {
+        ApplyDialogWindowGlass(blurRadiusDp = 16f, blurBehindScreen = true)
+        CompositionLocalProvider(
+            LocalInGlass provides blurActive,
+            LocalContentColor provides resolvedContentColor,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassPopupBackdrop(
+                        base = containerColor,
+                        shape = shape,
+                        strength = dev.vis.ark.data.Prefs.glassStrength,
+                        gradientFade = dev.vis.ark.data.Prefs.glassFade,
+                        enabled = true,
+                        dark = sheetDark,
+                        blurActive = blurActive,
+                    )
+                    .navigationBarsPadding(),
+            ) {
+                if (showDragHandle) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BottomSheetDefaults.DragHandle(color = cs.onSurfaceVariant.copy(alpha = 0.52f))
+                    }
+                }
+                content()
+            }
+        }
+    }
 }
 
 /**

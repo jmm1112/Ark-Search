@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
+import dev.vis.ark.ui.ArkDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -195,9 +195,19 @@ fun AudioPlayerScreen(
                             MIcon(Sym.MoreVert, "More options".t, tint = Color.White)
                         }
                     }
-                    DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    val audioMenuColors = androidx.compose.material3.MenuDefaults.itemColors(
+                        textColor = Color.White,
+                        leadingIconColor = Color.White.copy(alpha = 0.85f),
+                        trailingIconColor = cs.primary,
+                    )
+                    ArkDropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        containerColor = Color(0xFF1F1B19),
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Add local audio".t) },
+                            colors = audioMenuColors,
                             onClick = {
                                 showMoreMenu = false
                                 addLocalAudioPicker.launch(arrayOf("audio/*"))
@@ -205,6 +215,7 @@ fun AudioPlayerScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Equalizer".t) },
+                            colors = audioMenuColors,
                             onClick = {
                                 showMoreMenu = false
                                 showEqSheet = true
@@ -212,6 +223,7 @@ fun AudioPlayerScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Share audio".t) },
+                            colors = audioMenuColors,
                             onClick = {
                                 showMoreMenu = false
                                 currentItem?.let { ArkMediaViewer.shareItem(ctx, it) }
@@ -219,6 +231,7 @@ fun AudioPlayerScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Open externally".t) },
+                            colors = audioMenuColors,
                             onClick = {
                                 showMoreMenu = false
                                 currentItem?.let { ArkMediaViewer.openExternally(ctx, it) }

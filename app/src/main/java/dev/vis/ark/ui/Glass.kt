@@ -1,6 +1,10 @@
 package dev.vis.ark.ui
 
 import android.os.Build
+import android.view.View
+import android.view.ViewParent
+import android.view.WindowManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,10 +37,13 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import dev.vis.ark.data.Prefs
 import kotlin.math.roundToInt
 
@@ -223,3 +230,234 @@ fun Modifier.glass(
 val Color.glassy: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalInGlass.current) copy(alpha = alpha * 0.4f) else this
+
+/** Reactively reports whether Android 12+ live cross-window blur is currently permitted by the system. */
+@Composable
+fun rememberCrossWindowBlurAvailable(): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return false
+    val ctx = LocalContext.current
+    val wm = remember(ctx) { ctx.getSystemService(WindowManager::class.java) } ?: return false
+    var enabled by remember(wm) {
+        mutableStateOf(runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false))
+    }
+    DisposableEffect(wm) {
+        val listener = java.util.function.Consumer<Boolean> { enabled = it }
+        val registered = runCatching {
+            wm.addCrossWindowBlurEnabledListener(listener)
+            true
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) runCatching { wm.removeCrossWindowBlurEnabledListener(listener) }
+        }
+    }
+    return enabled
+}
+
+/** Computes the blur radius (dp) for popup/dialog/sheet windows from the user's Glass strength setting. */
+internal fun computePopupBlurRadiusDp(strength: Float, baseDp: Float = 20f): Float =
+    baseDp * clampGlassStrength(strength)
+
+/** Computes translucent container alpha for frosted dialogs, menus, and sheets with readability floors. */
+internal fun computePopupGlassContainerAlpha(
+    strength: Float,
+    gradientFade: Boolean,
+    blurActive: Boolean = true,
+): Float {
+    val s = clampGlassStrength(strength)
+    if (!blurActive) {
+        // Without live cross-window blur, keep surfaces nearly opaque so sharp background content never clashes.
+        val solid = (0.91f + 0.05f * s).coerceIn(0.92f, 0.98f)
+        return if (gradientFade) (solid - 0.02f).coerceIn(0.90f, 0.97f) else solid
+    }
+    val base = (0.78f + 0.10f * s).coerceIn(0.80f, 0.93f)
+    return if (gradientFade) (base - 0.04f).coerceIn(0.76f, 0.90f) else base
+}
+
+/** Computes the lighter top alpha used by Gradient Glass on popups, dialogs, and bottom sheets. */
+internal fun computePopupGlassTopAlpha(
+    bottomAlpha: Float,
+    strength: Float,
+    blurActive: Boolean = true,
+): Float {
+    val s = clampGlassStrength(strength)
+    if (!blurActive) {
+        return (bottomAlpha * 0.95f).coerceIn(0.88f, 0.96f)
+    }
+    val factor = (0.82f + 0.05f * s).coerceIn(0.82f, 0.91f)
+    return (bottomAlpha * factor).coerceIn(0.68f, 0.88f)
+}
+
+/** Returns a frosted translucent version of [base] when Frosted glass is active, else [base] unchanged. */
+@Composable
+fun glassPopupSurfaceColor(base: Color, forceOpaqueFallback: Boolean = false): Color {
+    if (!glassOn()) return base
+    val blurActive = !forceOpaqueFallback && rememberCrossWindowBlurAvailable()
+    val alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = blurActive)
+    return base.copy(alpha = base.alpha * alpha)
+}
+
+/** Returns a subtle glass rim border when Frosted glass is active, else null. */
+@Composable
+fun glassPopupBorder(alpha: Float = 0.44f, dark: Boolean = isAppDark()): BorderStroke? {
+    if (!glassOn()) return null
+    val cs = MaterialTheme.colorScheme
+    val tint = if (dark) Color.White.copy(alpha = (alpha * 0.36f).coerceIn(0.1f, 0.28f))
+    else cs.outlineVariant.copy(alpha = alpha.coerceIn(0.22f, 0.65f))
+    return BorderStroke(1.dp, tint)
+}
+
+/**
+ * Draws a frosted / gradient-glass backdrop directly inside a popup, dialog, or modal sheet surface.
+ * Works cleanly inside separate Android windows (no cross-window coordinate drift) and honors both
+ * [Prefs.glassFade] (lighter top thinning downward into deeper frost) and [Prefs.glassStrength].
+ * When [blurActive] is `false`, keeps opacity high enough that sharp background text or video never
+ * washes out foreground labels.
+ */
+fun Modifier.glassPopupBackdrop(
+    base: Color,
+    shape: Shape,
+    strength: Float,
+    gradientFade: Boolean,
+    enabled: Boolean,
+    dark: Boolean = false,
+    blurActive: Boolean = true,
+): Modifier {
+    if (!enabled) return this.background(base, shape)
+    val bottomAlpha = computePopupGlassContainerAlpha(strength, gradientFade, blurActive = blurActive)
+    val topAlpha = if (gradientFade) {
+        computePopupGlassTopAlpha(bottomAlpha, strength, blurActive = blurActive)
+    } else {
+        (bottomAlpha * 0.96f).coerceIn(0.76f, 0.96f)
+    }
+    val bottomColor = base.copy(alpha = base.alpha * bottomAlpha)
+    val topColor = base.copy(alpha = base.alpha * topAlpha)
+    val highlightAlpha = if (dark) 0.12f else 0.30f
+    return this
+        .clip(shape)
+        .drawBehind {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to topColor,
+                    (if (gradientFade) 0.58f else 0.5f) to base.copy(alpha = base.alpha * ((topAlpha + bottomAlpha) * 0.5f)),
+                    1f to bottomColor,
+                ),
+            )
+            // Delicate top-edge specular sheen mimicking real frosted glass.
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = highlightAlpha * (if (gradientFade) 0.85f else 0.6f)),
+                    0.2f to Color.Transparent,
+                ),
+            )
+        }
+}
+
+private tailrec fun findDialogWindow(parent: ViewParent?): android.view.Window? = when (parent) {
+    null -> null
+    is DialogWindowProvider -> parent.window
+    else -> findDialogWindow(parent.parent)
+}
+
+/**
+ * Applies real Android 12+ cross-window frosted blur behind a Dialog / AlertDialog / ModalBottomSheet window
+ * when Settings › Appearance › Frosted glass is enabled and the system allows cross-window blurs.
+ */
+@Composable
+fun ApplyDialogWindowGlass(
+    blurRadiusDp: Float = 18f,
+    blurBehindScreen: Boolean = true,
+) {
+    val active = glassOn()
+    val strength = clampGlassStrength(Prefs.glassStrength)
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val blurPx = remember(density, blurRadiusDp, strength) {
+        with(density) { computePopupBlurRadiusDp(strength, blurRadiusDp).dp.toPx() }.roundToInt().coerceAtLeast(1)
+    }
+
+    DisposableEffect(view, active, blurPx, blurBehindScreen) {
+        val window = if (Build.VERSION.SDK_INT >= 31) findDialogWindow(view.parent) else null
+        val wm = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(WindowManager::class.java) else null
+        val canBlur = Build.VERSION.SDK_INT >= 31 && window != null && runCatching { wm?.isCrossWindowBlurEnabled == true }.getOrDefault(false)
+        if (Build.VERSION.SDK_INT >= 31 && window != null) {
+            if (active && canBlur) {
+                runCatching {
+                    window.setBackgroundBlurRadius(blurPx)
+                    if (blurBehindScreen) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        val attrs = window.attributes
+                        attrs.blurBehindRadius = (blurPx * 0.75f).roundToInt().coerceAtLeast(1)
+                        window.attributes = attrs
+                    }
+                }
+            } else {
+                runCatching {
+                    window.setBackgroundBlurRadius(0)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    val attrs = window.attributes
+                    attrs.blurBehindRadius = 0
+                    window.attributes = attrs
+                }
+            }
+        }
+        onDispose {
+            if (Build.VERSION.SDK_INT >= 31 && window != null && active) {
+                runCatching {
+                    window.setBackgroundBlurRadius(0)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Applies Android 12+ cross-window blur behind a Compose Popup window (e.g. [ArkDropdownMenu]) when
+ * Frosted glass is enabled and supported by the device.
+ */
+@Composable
+fun ApplyPopupWindowGlass(blurRadiusDp: Float = 16f) {
+    val active = glassOn()
+    val strength = clampGlassStrength(Prefs.glassStrength)
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val blurPx = remember(density, blurRadiusDp, strength) {
+        with(density) { computePopupBlurRadiusDp(strength, blurRadiusDp).dp.toPx() }.roundToInt().coerceAtLeast(1)
+    }
+
+    DisposableEffect(view, active, blurPx) {
+        if (Build.VERSION.SDK_INT >= 31 && active) {
+            val wm = ctx.getSystemService(WindowManager::class.java)
+            val rootView: View = view.rootView
+            val canBlur = runCatching { wm?.isCrossWindowBlurEnabled == true }.getOrDefault(false)
+            if (wm != null && canBlur) {
+                runCatching {
+                    val lp = rootView.layoutParams as? WindowManager.LayoutParams
+                    if (lp != null) {
+                        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        lp.blurBehindRadius = blurPx
+                        wm.updateViewLayout(rootView, lp)
+                    }
+                }
+            }
+        }
+        onDispose {
+            if (Build.VERSION.SDK_INT >= 31 && active) {
+                val wm = ctx.getSystemService(WindowManager::class.java)
+                val rootView: View = view.rootView
+                if (wm != null) {
+                    runCatching {
+                        val lp = rootView.layoutParams as? WindowManager.LayoutParams
+                        if (lp != null && lp.blurBehindRadius != 0) {
+                            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                            lp.blurBehindRadius = 0
+                            wm.updateViewLayout(rootView, lp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

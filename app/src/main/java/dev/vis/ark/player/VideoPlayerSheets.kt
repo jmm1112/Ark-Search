@@ -42,7 +42,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import dev.vis.ark.data.Prefs
+import dev.vis.ark.ui.ArkModalBottomSheet
+import dev.vis.ark.ui.LocalInGlass
+import dev.vis.ark.ui.glassOn
+import dev.vis.ark.ui.glassPopupBackdrop
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -73,7 +78,7 @@ internal fun VideoSpeedSheet(
 ) {
     val cs = MaterialTheme.colorScheme
     val presets = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -126,7 +131,7 @@ internal fun VideoTracksSheet(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ArkModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -263,14 +268,29 @@ internal fun VideoOptionsDrawer(
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
+            val drawerShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+            val drawerGlass = glassOn()
+            val drawerBaseColor = Color(0xF2181513)
             Surface(
-                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
-                color = Color(0xF2181513),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                shape = drawerShape,
+                color = if (drawerGlass) Color.Transparent else drawerBaseColor,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Color.White.copy(alpha = if (drawerGlass) 0.16f else 0.08f),
+                ),
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 336.dp)
+                    .glassPopupBackdrop(
+                        base = drawerBaseColor,
+                        shape = drawerShape,
+                        strength = Prefs.glassStrength,
+                        gradientFade = Prefs.glassFade,
+                        enabled = drawerGlass,
+                        dark = true,
+                        blurActive = false,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -278,6 +298,7 @@ internal fun VideoOptionsDrawer(
                     )
                     .testTag("video_options_drawer"),
             ) {
+                CompositionLocalProvider(LocalInGlass provides drawerGlass) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -523,6 +544,7 @@ internal fun VideoOptionsDrawer(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
+                }
                 }
             }
         }

@@ -389,7 +389,7 @@ internal fun QuickTilePickerDialog(
 ) {
     val current = quick.getOrNull(slot) ?: return
     val allIds = options.map { it.first }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         properties = arkDialogProperties(),
         title = { Text("Quick tile".t) },

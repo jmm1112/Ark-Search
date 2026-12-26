@@ -114,10 +114,12 @@ internal fun AgentTabPicker(
     val cardShape = RoundedCornerShape(rd(28.dp))
     val cardColor = arcSheetContainerColor(cs, isAppDark())
 
+    val blurActive = rememberCrossWindowBlurAvailable()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyDialogWindowGlass(blurRadiusDp = 18f, blurBehindScreen = true)
         Box(
             Modifier
                 .fillMaxSize()
@@ -137,21 +139,18 @@ internal fun AgentTabPicker(
                     .widthIn(max = 500.dp)
                     .fillMaxWidth()
                     .clickable(interactionSource = null, indication = null) {}
-                    .then(
-                        if (glass) {
-                            Modifier.glass(
-                                color = cardColor,
-                                shape = cardShape,
-                                fade = if (Prefs.glassFade) ({ GLASS_FADE_DP }) else null,
-                                clipFade = true,
-                            )
-                        } else {
-                            Modifier
-                        },
+                    .glassPopupBackdrop(
+                        base = cardColor,
+                        shape = cardShape,
+                        strength = Prefs.glassStrength,
+                        gradientFade = Prefs.glassFade,
+                        enabled = glass,
+                        dark = isAppDark(),
+                        blurActive = blurActive,
                     )
                     .testTag("agent_tab_picker_sheet"),
             ) {
-                CompositionLocalProvider(LocalInGlass provides glass) {
+                CompositionLocalProvider(LocalInGlass provides (glass && blurActive)) {
                     Column(
                         Modifier
                             .padding(horizontal = 20.dp, vertical = 18.dp)
