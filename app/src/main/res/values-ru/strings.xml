@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Логотип Ark</string>
+    <string name="widget_logo_desc">Гибкий ярлык с логотипом Ark для открытия Ark Search</string>
     <string name="widget_search_desc">Поиск в интернете через Ark</string>
     <string name="widget_pins_desc">Закреплённые сайты — одно нажатие</string>
     <string name="widget_search_name">Поиск Ark</string>

@@ -217,7 +217,7 @@
     if (tabId == null || tabId < 0) return null;
     const now = Date.now();
     const cached = tabMetaCache.get(tabId);
-    if (cached && now - cached.ts < 2500) return cached;
+    if (cached && now - cached.ts < 400) return cached;
     try {
       const t = await browser.tabs.get(tabId);
       const info = { url: t && t.url ? t.url : "", incognito: !!(t && t.incognito), ts: now };
@@ -235,10 +235,20 @@
   const IMG_EXT_RE = /\.(jpe?g|png|webp|gif|avif)(?:$|\?|#)/i;
   const SKIP_NOISE_RE = /favicon|sprite|spacer|1x1|pixel|analytics|beacon|\.js(?:$|\?)|\.css(?:$|\?)|\.woff2?(?:$|\?)/i;
 
+  const parseDispositionFilename = (raw) => {
+    if (!raw) return "";
+    const star = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(raw);
+    if (star && star[1]) {
+      try { return decodeURIComponent(star[1].trim().replace(/^["']|["']$/g, "")); } catch (_) {}
+    }
+    const plain = /filename\s*=\s*("?)([^";\r\n]+)\1/i.exec(raw);
+    return plain && plain[2] ? plain[2].trim() : "";
+  };
+
   const classifyResponse = (details) => {
     const url = details.url || "";
     if (!/^https?:/i.test(url) || SKIP_NOISE_RE.test(url)) return null;
-    let mime = "", size = -1, fullRangeSize = -1;
+    let mime = "", size = -1, fullRangeSize = -1, dispositionName = "", acceptRanges = false;
     for (const h of (details.responseHeaders || [])) {
       const n = (h.name || "").toLowerCase();
       if (n === "content-type" && h.value) mime = String(h.value).split(";")[0].trim().toLowerCase();
@@ -246,18 +256,31 @@
       else if (n === "content-range" && h.value) {
         const m = /\/(\d+)\s*$/.exec(String(h.value));
         if (m) fullRangeSize = parseInt(m[1], 10) || -1;
+      } else if (n === "content-disposition" && h.value) {
+        dispositionName = parseDispositionFilename(String(h.value));
+      } else if (n === "accept-ranges" && h.value) {
+        if (/bytes/i.test(String(h.value))) acceptRanges = true;
       }
     }
     const effectiveSize = fullRangeSize > 0 ? fullRangeSize : size;
     const isManifest = (MEDIA_EXT_RE.test(url) && /\.(m3u8|mpd)(?:$|\?|#)/i.test(url)) ||
+      (dispositionName && /\.(m3u8|mpd)$/i.test(dispositionName)) ||
       /mpegurl|dash\+xml/i.test(mime);
-    const isSub = /\.(vtt|srt|ttml)(?:$|\?|#)/i.test(url) || /text\/vtt|subrip/i.test(mime);
-    const isOctetHint = /octet-stream|binary/i.test(mime) && (MEDIA_EXT_RE.test(url) || STREAM_HINT_RE.test(url));
-    const isAv = details.type === "media" || /^video\/|^audio\//i.test(mime) || MEDIA_EXT_RE.test(url) || STREAM_HINT_RE.test(url) || isOctetHint;
+    const isSub = /\.(vtt|srt|ttml)(?:$|\?|#)/i.test(url) ||
+      (dispositionName && /\.(vtt|srt|ttml)$/i.test(dispositionName)) ||
+      /text\/vtt|subrip/i.test(mime);
+    const isOctetHint = /octet-stream|binary/i.test(mime) && (
+      MEDIA_EXT_RE.test(url) ||
+      STREAM_HINT_RE.test(url) ||
+      (dispositionName && MEDIA_EXT_RE.test(dispositionName)) ||
+      (acceptRanges && effectiveSize >= 262144)
+    );
+    const isAv = details.type === "media" || /^video\/|^audio\//i.test(mime) || MEDIA_EXT_RE.test(url) ||
+      (dispositionName && MEDIA_EXT_RE.test(dispositionName)) || STREAM_HINT_RE.test(url) || isOctetHint;
     const isImg = (details.type === "image" || /^image\//i.test(mime) || IMG_EXT_RE.test(url)) &&
       !/svg/i.test(mime) && (effectiveSize < 0 || effectiveSize >= 14336);
     if (!isManifest && !isSub && !isAv && !isImg) return null;
-    return { mime, size: effectiveSize };
+    return { mime, size: effectiveSize, dispositionName, acceptRanges: acceptRanges || fullRangeSize > 0 };
   };
 
   try {
@@ -274,7 +297,7 @@
           reqReferers.set(d.requestId, { referer, origin });
           if (reqReferers.size > 200) reqReferers.delete(reqReferers.keys().next().value);
         }
-      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame"] }, ["requestHeaders"]);
+      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame", "object"] }, ["requestHeaders"]);
     }
     if (browser.webRequest && browser.webRequest.onHeadersReceived) {
       browser.webRequest.onHeadersReceived.addListener(async (d) => {
@@ -308,14 +331,22 @@
             referer,
             origin,
             reqType: d.type || "",
+            dispositionName: hit.dispositionName || "",
+            acceptRanges: !!hit.acceptRanges,
           });
         } catch (e) {}
-      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame"] }, ["responseHeaders"]);
+      }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "image", "sub_frame", "object"] }, ["responseHeaders"]);
     }
     if (browser.tabs && browser.tabs.onUpdated) {
       browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
         if (changeInfo.url || tab) {
           tabMetaCache.set(tabId, { url: (changeInfo.url || (tab && tab.url) || ""), incognito: !!(tab && tab.incognito), ts: Date.now() });
+          if (changeInfo.url) {
+            const prefix = tabId + "|";
+            for (const k of recentSent.keys()) {
+              if (k.startsWith(prefix)) recentSent.delete(k);
+            }
+          }
         }
       });
     }
@@ -432,5 +463,6 @@
   };
   // The app registers its side of the port a moment after the extension starts, so keep trying.
   const retry = () => { if (++tries < 60) setTimeout(connect, 1000); };
+  syncMseScript();
   connect();
 })();

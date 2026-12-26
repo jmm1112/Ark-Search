@@ -462,4 +462,74 @@ object DownloadEngine {
         val exp = attempt.coerceIn(0, 6)
         return (baseMs * (1L shl exp)).coerceAtMost(maxMs)
     }
+
+    /**
+     * Global token-bucket bandwidth throttler (Ghost-Downloader-3 style).
+     * Shared across all concurrent workers & downloads; limitBytesPerSec <= 0 disables throttling.
+     */
+    class SpeedLimiter(initialBytesPerSec: Long = 0L) {
+        private val lock = Any()
+        @Volatile private var limitBps: Long = initialBytesPerSec.coerceAtLeast(0L)
+        private var tokens: Double = 0.0
+        private var lastRefillNs: Long = System.nanoTime()
+
+        fun setLimitKbps(kbps: Int) {
+            setLimitBytesPerSec(if (kbps <= 0) 0L else kbps.toLong() * 1024L)
+        }
+
+        fun setLimitBytesPerSec(bps: Long) {
+            synchronized(lock) {
+                limitBps = bps.coerceAtLeast(0L)
+                tokens = if (limitBps > 0L) limitBps.toDouble() else 0.0
+                lastRefillNs = System.nanoTime()
+            }
+        }
+
+        fun limitBytesPerSec(): Long = limitBps
+
+        /** Blocks until [bytes] tokens are available (or [cancelled] returns true). Returns wait time spent in ms. */
+        fun acquire(bytes: Int, cancelled: () -> Boolean = { false }): Long {
+            val bps = limitBps
+            if (bps <= 0L || bytes <= 0) return 0L
+            val startedMs = System.currentTimeMillis()
+            var remaining = bytes.toDouble()
+            while (remaining > 0.0 && !cancelled()) {
+                val sleepMs: Long = synchronized(lock) {
+                    val liveBps = limitBps
+                    if (liveBps <= 0L) return System.currentTimeMillis() - startedMs
+                    val now = System.nanoTime()
+                    val elapsedSec = ((now - lastRefillNs).coerceAtLeast(0L)) / 1_000_000_000.0
+                    lastRefillNs = now
+                    val burstCap = maxOf(liveBps.toDouble(), 128.0 * 1024.0)
+                    tokens = (tokens + elapsedSec * liveBps).coerceAtMost(burstCap)
+                    if (tokens >= remaining) {
+                        tokens -= remaining
+                        remaining = 0.0
+                        0L
+                    } else {
+                        if (tokens > 0.0) {
+                            remaining -= tokens
+                            tokens = 0.0
+                        }
+                        val deficit = remaining
+                        val needMs = ((deficit / liveBps) * 1000.0).toLong().coerceIn(5L, 120L)
+                        needMs
+                    }
+                }
+                if (sleepMs > 0L && !cancelled()) {
+                    runCatching { Thread.sleep(sleepMs) }
+                }
+            }
+            return System.currentTimeMillis() - startedMs
+        }
+    }
+
+    val speedLimiter = SpeedLimiter()
+
+    fun formatSpeedLimitLabel(kbps: Int): String = when {
+        kbps <= 0 -> "Unlimited"
+        kbps >= 1024 && kbps % 1024 == 0 -> "${kbps / 1024} MB/s"
+        kbps >= 1024 -> String.format(java.util.Locale.US, "%.1f MB/s", kbps / 1024.0)
+        else -> "$kbps KB/s"
+    }
 }

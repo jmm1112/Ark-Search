@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Ark 徽标</string>
+    <string name="widget_logo_desc">灵活的 Ark 徽标快捷方式，用于打开 Ark Search</string>
     <string name="widget_search_desc">使用 Ark 搜索网页</string>
     <string name="widget_pins_desc">你固定的网站，轻点即达</string>
     <string name="widget_search_name">Ark 搜索</string>

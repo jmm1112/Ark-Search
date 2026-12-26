@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Ark ロゴ</string>
+    <string name="widget_logo_desc">Ark Search を開くための柔軟な Ark ロゴショートカット</string>
     <string name="widget_search_desc">Ark でウェブを検索</string>
     <string name="widget_pins_desc">ピン留めしたサイトに 1 タップでアクセス</string>
     <string name="widget_search_name">Ark の検索</string>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Ark-logo</string>
+    <string name="widget_logo_desc">Flexibele Ark-logosnelkoppeling om Ark Search te openen</string>
     <string name="widget_search_desc">Zoek op het web met Ark</string>
     <string name="widget_pins_desc">Je vastgezette sites, met één tik</string>
     <string name="widget_search_name">Ark-zoeken</string>

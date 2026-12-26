@@ -87,6 +87,31 @@ fun formatMediaDuration(seconds: Int): String {
     }
 }
 
+fun formatMediaTimestamp(seconds: Int): String {
+    if (seconds <= 0) return "0:00"
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.ROOT, "%d:%02d", m, s)
+}
+
+/** Parses SS, MM:SS, or HH:MM:SS into non-negative seconds; returns null on invalid input. */
+fun parseMediaTimestamp(raw: String): Int? {
+    val clean = raw.trim()
+    if (clean.isEmpty()) return 0
+    val parts = clean.split(':')
+    if (parts.size > 3) return null
+    val nums = parts.map { it.trim().toIntOrNull() ?: return null }
+    if (nums.any { it < 0 }) return null
+    return when (nums.size) {
+        1 -> nums[0]
+        2 -> if (nums[1] >= 60) null else nums[0] * 60 + nums[1]
+        3 -> if (nums[1] >= 60 || nums[2] >= 60) null else nums[0] * 3600 + nums[1] * 60 + nums[2]
+        else -> null
+    }
+}
+
 fun estimateMediaSizeBytes(bitrateKbps: Int, durationSec: Int): Long {
     if (bitrateKbps <= 0 || durationSec <= 0) return -1L
     return (bitrateKbps.toLong() * 1000L / 8L) * durationSec.toLong()
@@ -151,6 +176,20 @@ data class MediaOption(
     val isDrm: Boolean = false,
     val isPartialBuffer: Boolean = false,
     val bufferedDurationSec: Int = 0,
+    val directVideoUrl: String = "",
+    val directAudioUrl: String = "",
+    val manifestUrl: String = "",
+    val streamProtocol: String = "",
+    val httpHeaders: Map<String, String> = emptyMap(),
+    val initByteRange: String = "",
+    val isLive: Boolean = false,
+    val dispositionName: String = "",
+    val acceptRanges: Boolean = false,
+    val embedSubtitles: Boolean = false,
+    val convertToH264: Boolean = false,
+    val trimStartSec: Int = 0,
+    val trimEndSec: Int = 0,
+    val embedMetadata: Boolean = false,
 )
 
 data class NetworkSniffEvent(
@@ -164,6 +203,8 @@ data class NetworkSniffEvent(
     val timestampMs: Long = System.currentTimeMillis(),
     val inlineText: String = "",
     val origin: String = "",
+    val dispositionName: String = "",
+    val acceptRanges: Boolean = false,
 )
 
 data class TabMediaSnapshot(

@@ -91,20 +91,37 @@ object MediaAnalyzer {
         return m.groupValues[1].toLongOrNull()?.takeIf { it > 0L } ?: -1L
     }
 
-    private fun probeDirectContentLength(
+    data class DirectProbeMeta(
+        val sizeBytes: Long = -1L,
+        val acceptRanges: Boolean = false,
+        val dispositionName: String = "",
+    )
+
+    private fun parseDispositionFilename(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val star = Regex("""filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)""", RegexOption.IGNORE_CASE).find(raw)
+        if (star != null) {
+            runCatching { return java.net.URLDecoder.decode(star.groupValues[1].trim('"', '\'', ' '), "UTF-8") }
+        }
+        val plain = Regex("""filename\s*=\s*("?)([^";\r\n]+)\1""", RegexOption.IGNORE_CASE).find(raw)
+        return plain?.groupValues?.getOrNull(2)?.trim().orEmpty()
+    }
+
+    internal fun probeDirectMeta(
         url: String,
         referer: String,
         origin: String,
         cookieHeader: String,
         ua: String,
-    ): Long {
-        if (!url.startsWith("http", ignoreCase = true)) return -1L
-        fun tryProbe(method: String, withRange: Boolean, sendRefAndOrigin: Boolean): Long = runCatching {
+    ): DirectProbeMeta {
+        if (!url.startsWith("http", ignoreCase = true)) return DirectProbeMeta()
+        fun tryProbe(method: String, withRange: Boolean, sendRefAndOrigin: Boolean): DirectProbeMeta? = runCatching {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 3_500
                 readTimeout = 3_500
                 instanceFollowRedirects = true
+                setRequestProperty("Accept-Encoding", "identity")
                 if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
                 if (sendRefAndOrigin && referer.isNotBlank()) setRequestProperty("Referer", referer)
                 if (sendRefAndOrigin && origin.isNotBlank()) setRequestProperty("Origin", origin)
@@ -113,30 +130,46 @@ object MediaAnalyzer {
             }
             try {
                 val code = conn.responseCode
-                if (code !in 200..299 && code != 206) return@runCatching -1L
+                if (code !in 200..299 && code != 206) return@runCatching null
+                val acceptRanges = code == 206 ||
+                    conn.getHeaderField("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
+                val disp = parseDispositionFilename(conn.getHeaderField("Content-Disposition"))
                 val fromRange = parseContentRangeTotal(conn.getHeaderField("Content-Range"))
-                if (fromRange > 0L) return@runCatching fromRange
                 val cl = conn.contentLengthLong
-                if (!withRange && cl > 0L) return@runCatching cl
-                if (withRange && code == 200 && cl > 1L) return@runCatching cl
-                -1L
+                val sz = when {
+                    fromRange > 0L -> fromRange
+                    !withRange && cl > 0L -> cl
+                    withRange && code == 200 && cl > 1L -> cl
+                    else -> -1L
+                }
+                if (sz > 0L || disp.isNotBlank() || acceptRanges) {
+                    DirectProbeMeta(sizeBytes = sz, acceptRanges = acceptRanges, dispositionName = disp)
+                } else null
             } finally {
                 conn.disconnect()
             }
-        }.getOrDefault(-1L)
+        }.getOrNull()
 
         val head = tryProbe("HEAD", withRange = false, sendRefAndOrigin = true)
-        if (head > 0L) return head
+        if (head != null && head.sizeBytes > 0L) return head
         val ranged = tryProbe("GET", withRange = true, sendRefAndOrigin = true)
-        if (ranged > 0L) return ranged
+        if (ranged != null && ranged.sizeBytes > 0L) return ranged
         if (referer.isNotBlank() || origin.isNotBlank()) {
             val headNoRef = tryProbe("HEAD", withRange = false, sendRefAndOrigin = false)
-            if (headNoRef > 0L) return headNoRef
+            if (headNoRef != null && headNoRef.sizeBytes > 0L) return headNoRef
             val rangedNoRef = tryProbe("GET", withRange = true, sendRefAndOrigin = false)
-            if (rangedNoRef > 0L) return rangedNoRef
+            if (rangedNoRef != null && rangedNoRef.sizeBytes > 0L) return rangedNoRef
         }
-        return -1L
+        return head ?: ranged ?: DirectProbeMeta()
     }
+
+    private fun probeDirectContentLength(
+        url: String,
+        referer: String,
+        origin: String,
+        cookieHeader: String,
+        ua: String,
+    ): Long = probeDirectMeta(url, referer, origin, cookieHeader, ua).sizeBytes
 
     private val GENERIC_MEDIA_SEGMENTS = setOf(
         "videoplayback", "playback", "index", "master", "playlist", "manifest",
@@ -237,7 +270,7 @@ object MediaAnalyzer {
             probingExtractor = Prefs.mediaYtdlpEnabled,
         )
 
-        val sniffed = MediaRegistry.eventsFor(tab.id)
+        val sniffed = MediaRegistry.eventsFor(tab.id, pageUrl)
         val (cookieNetscape, cookieHeader) = MediaRegistry.exportCookies(pageUrl, isPrivate)
 
         coroutineScope {
@@ -400,24 +433,49 @@ object MediaAnalyzer {
                         if (drmDetail.isBlank()) drmDetail = mediaPlaylist.drmDetail
                     }
                     val mediaDurSec = mediaPlaylist?.totalDurationSec?.toInt() ?: 0
-                    val effDurSec = maxOf(mediaDurSec, domDurationSec)
-                    val audioRend = parsed?.renditions?.firstOrNull { it.type == "AUDIO" }
+                    var effDurSec = maxOf(mediaDurSec, domDurationSec)
+                    var masterIsLive = mediaPlaylist?.isLive == true
                     if (parsed != null && parsed.variants.isNotEmpty()) {
+                        if (effDurSec <= 0) {
+                            val peekUrl = parsed.variants.first().url
+                            if (peekUrl.startsWith("http")) {
+                                val peekBody = fetchManifestText(peekUrl, effReferer, effOrigin, cookieHeader, ua)
+                                if (peekBody != null) {
+                                    val peekPl = PlaylistParser.parseHlsMediaPlaylist(peekUrl, peekBody)
+                                    val pDur = peekPl.totalDurationSec.toInt()
+                                    if (pDur > effDurSec) effDurSec = pDur
+                                    if (peekPl.isLive) masterIsLive = true
+                                }
+                            }
+                        }
+                        val audioRenditions = parsed.renditions.filter { it.type == "AUDIO" }
                         for (v in parsed.variants) {
                             if (!v.url.startsWith("http")) continue
                             coveredHlsUrls += v.url
+                            val matchedAudio = if (v.audioGroupId.isNotBlank()) {
+                                val grp = audioRenditions.filter { it.groupId == v.audioGroupId }
+                                grp.firstOrNull { it.isDefault } ?: grp.firstOrNull { it.autoSelect } ?: grp.firstOrNull()
+                            } else {
+                                audioRenditions.firstOrNull { it.isDefault } ?: audioRenditions.firstOrNull()
+                            }
                             val h = v.height
                             val kbps = v.bandwidth / 1000
-                            val estSize = estimateMediaSizeBytes(kbps, effDurSec)
+                            val estSize = if (masterIsLive) -1L else estimateMediaSizeBytes(kbps, effDurSec)
                             val vCodec = shortCodecLabel(v.codecs.substringBefore(','))
                             val aCodec = shortCodecLabel(v.codecs.substringAfter(',', ""))
+                            val qLbl = when {
+                                h > 0 -> "${h}p"
+                                v.name.isNotBlank() -> v.name
+                                kbps > 0 -> "$kbps kbps"
+                                else -> "HLS Variant"
+                            }
                             videos += MediaOption(
                                 id = "hls_${u.hashCode()}_${h}_${v.bandwidth}",
                                 url = v.url,
                                 kind = MediaKind.VIDEO,
                                 sourceKind = SourceKind.HLS,
                                 title = pageTitle,
-                                qualityLabel = if (h > 0) "${h}p" else if (kbps > 0) "$kbps kbps" else "HLS Variant",
+                                qualityLabel = qLbl,
                                 qualityHeight = h,
                                 ext = "mp4",
                                 mime = "video/mp4",
@@ -427,22 +485,24 @@ object MediaAnalyzer {
                                 durationSec = effDurSec,
                                 width = v.width,
                                 height = h,
+                                fps = kotlin.math.round(v.frameRate).toInt().coerceAtLeast(0),
                                 videoCodec = vCodec,
                                 audioCodec = aCodec,
                                 hasVideo = true,
                                 hasAudio = true,
-                                needsMux = audioRend != null || v.audioGroupId.isNotBlank(),
-                                splitAudioUrl = audioRend?.url.orEmpty(),
+                                needsMux = matchedAudio != null || v.audioGroupId.isNotBlank(),
+                                splitAudioUrl = matchedAudio?.url.orEmpty(),
                                 referer = effReferer,
                                 origin = effOrigin,
                                 isDrm = parsed.drmStatus != DrmStatus.NONE,
+                                isLive = masterIsLive,
                             )
                         }
                         for (r in parsed.renditions) {
                             if (!r.url.startsWith("http")) continue
                             coveredHlsUrls += r.url
                             if (r.type == "AUDIO") {
-                                val estAudioSize = estimateHlsAudioSizeBytes(effDurSec)
+                                val estAudioSize = if (masterIsLive) -1L else estimateHlsAudioSizeBytes(effDurSec)
                                 audios += MediaOption(
                                     id = "hls_a_${r.url.hashCode()}",
                                     url = r.url,
@@ -461,6 +521,7 @@ object MediaAnalyzer {
                                     hasAudio = true,
                                     referer = effReferer,
                                     origin = effOrigin,
+                                    isLive = masterIsLive,
                                 )
                             } else if (r.type == "SUBTITLES") {
                                 subtitles += MediaOption(
@@ -483,15 +544,24 @@ object MediaAnalyzer {
                         val segCount = segs.size
                         val inferredH = YtdlpEngine.inferHeightFromHint(u)
                         val durLabel = formatMediaDuration(effDurSec)
-                        val estSegBytes = if (segCount > 0) {
-                            val firstSegUrl = segs.first().url
-                            if (firstSegUrl.startsWith("http")) {
-                                val one = probeDirectContentLength(firstSegUrl, effReferer, effOrigin, cookieHeader, ua)
+                        val estSegBytes = if (segCount > 0 && !masterIsLive) {
+                            val firstSeg = segs.first()
+                            val rangeLen = if (firstSeg.byteRange.startsWith("bytes=")) {
+                                val parts = firstSeg.byteRange.removePrefix("bytes=").split('-')
+                                val s = parts.getOrNull(0)?.toLongOrNull()
+                                val e = parts.getOrNull(1)?.toLongOrNull()
+                                if (s != null && e != null && e >= s) e - s + 1L else -1L
+                            } else -1L
+                            if (rangeLen > 0L) {
+                                rangeLen * segCount.toLong()
+                            } else if (firstSeg.url.startsWith("http")) {
+                                val one = probeDirectContentLength(firstSeg.url, effReferer, effOrigin, cookieHeader, ua)
                                 if (one > 0L) one * segCount.toLong() else -1L
                             } else -1L
                         } else -1L
                         val label = when {
                             inferredH > 0 -> "${inferredH}p"
+                            masterIsLive -> "LIVE HLS"
                             segCount > 0 && durLabel.isNotBlank() -> "HLS · $durLabel"
                             segCount > 0 -> "HLS · $segCount segs"
                             else -> "HLS Stream"
@@ -514,8 +584,10 @@ object MediaAnalyzer {
                             inlineManifestText = body.orEmpty(),
                             referer = effReferer,
                             origin = effOrigin,
+                            initByteRange = mediaPlaylist?.initMapByteRange.orEmpty(),
                             isDrm = (parsed?.drmStatus == DrmStatus.MANIFEST_ENCRYPTED) ||
                                 (mediaPlaylist?.drmStatus == DrmStatus.MANIFEST_ENCRYPTED),
+                            isLive = masterIsLive,
                         )
                     }
                 }
@@ -631,14 +703,15 @@ object MediaAnalyzer {
                     lowPath.endsWith(".mp3") || lowPath.endsWith(".m4a") ||
                     lowPath.endsWith(".aac") || lowPath.endsWith(".ogg") || lowPath.endsWith(".opus") ||
                     lowPath.endsWith(".flac") || lowPath.endsWith(".wav") -> {
-                    val ext = extFromUrlOrMime(u, mime, "m4a")
+                    val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "m4a")
                     if (!isAdaptiveChunkUrl(u)) {
+                        val dispTitle = evt.dispositionName.substringBeforeLast('.').takeIf { it.isNotBlank() }
                         audios += MediaOption(
                             id = "net_a_${u.hashCode()}",
                             url = u,
                             kind = MediaKind.AUDIO,
                             sourceKind = SourceKind.DIRECT,
-                            title = guessTitleFromUrl(u, pageTitle),
+                            title = dispTitle ?: guessTitleFromUrl(u, pageTitle),
                             qualityLabel = "${ext.uppercase(Locale.ROOT)} · Direct",
                             ext = ext,
                             mime = mime.ifBlank { inferMimeFromName("a.$ext") },
@@ -648,12 +721,14 @@ object MediaAnalyzer {
                             hasAudio = true,
                             referer = effReferer,
                             origin = effOrigin,
+                            dispositionName = evt.dispositionName,
+                            acceptRanges = evt.acceptRanges,
                         )
                     }
                 }
                 mime.startsWith("image/") || lowPath.endsWith(".jpg") || lowPath.endsWith(".jpeg") ||
                     lowPath.endsWith(".png") || lowPath.endsWith(".webp") || lowPath.endsWith(".gif") || lowPath.endsWith(".avif") -> {
-                    val ext = extFromUrlOrMime(u, mime, "jpg")
+                    val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "jpg")
                     images += MediaOption(
                         id = "net_i_${u.hashCode()}",
                         url = u,
@@ -673,14 +748,15 @@ object MediaAnalyzer {
                 else -> {
                     // Direct video (.mp4, .webm, .mkv, .mov) — skip adaptive byte-range chunks (e.g. YouTube videoplayback)
                     if (!isAdaptiveChunkUrl(u) && u.startsWith("http")) {
-                        val ext = extFromUrlOrMime(u, mime, "mp4")
-                        val inferredH = YtdlpEngine.inferHeightFromHint(u)
+                        val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "mp4")
+                        val inferredH = YtdlpEngine.inferHeightFromHint(evt.dispositionName.ifBlank { u })
+                        val dispTitle = evt.dispositionName.substringBeforeLast('.').takeIf { it.isNotBlank() }
                         videos += MediaOption(
                             id = "net_v_${u.hashCode()}",
                             url = u,
                             kind = MediaKind.VIDEO,
                             sourceKind = SourceKind.DIRECT,
-                            title = guessTitleFromUrl(u, pageTitle),
+                            title = dispTitle ?: guessTitleFromUrl(u, pageTitle),
                             qualityLabel = if (inferredH > 0) "${inferredH}p" else "${ext.uppercase(Locale.ROOT)} · Original",
                             qualityHeight = inferredH,
                             ext = ext,
@@ -692,48 +768,75 @@ object MediaAnalyzer {
                             hasAudio = true,
                             referer = effReferer,
                             origin = effOrigin,
+                            dispositionName = evt.dispositionName,
+                            acceptRanges = evt.acceptRanges,
                         )
                     }
                 }
             }
         }
 
-        // 2) Merge DOM scan results
+        // 2) Merge DOM scan results & enrich sniffed items with DOM resolution/duration/poster
         val domMedia = domJson?.optJSONArray("media") ?: JSONArray()
         for (i in 0 until domMedia.length()) {
             val item = domMedia.optJSONObject(i) ?: continue
             val u = item.optString("url")
-            if (u.startsWith("http") && seenUrls.add(u)) {
-                val isAudio = item.optString("kind") == "audio"
-                val w = item.optInt("width", 0)
-                val h = item.optInt("height", 0)
-                val ext = extFromUrlOrMime(u, item.optString("mime"), if (isAudio) "mp3" else "mp4")
-                val dur = item.optInt("durationSec", 0).takeIf { it > 0 } ?: domDurationSec
-                val opt = MediaOption(
-                    id = "dom_${i}_${u.hashCode()}",
-                    url = u,
-                    kind = if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO,
-                    sourceKind = when {
-                        u.contains(".m3u8", true) -> SourceKind.HLS
-                        u.contains(".mpd", true) -> SourceKind.DASH
-                        else -> SourceKind.DIRECT
-                    },
-                    title = item.optString("label").ifBlank { pageTitle },
-                    qualityLabel = if (!isAudio && h > 0) "${h}p" else "${ext.uppercase(Locale.ROOT)} · Direct",
-                    qualityHeight = h,
-                    ext = ext,
-                    mime = inferMimeFromName("f.$ext"),
-                    durationSec = dur,
-                    width = w,
-                    height = h,
-                    hasVideo = !isAudio,
-                    hasAudio = true,
-                    referer = pageUrl,
-                    posterUrl = item.optString("poster"),
-                    isDrm = drmStatus != DrmStatus.NONE,
-                )
-                if (isAudio) audios += opt else videos += opt
+            if (!u.startsWith("http")) continue
+            val isAudio = item.optString("kind") == "audio"
+            val w = item.optInt("width", 0)
+            val h = item.optInt("height", 0)
+            val dur = item.optInt("durationSec", 0).takeIf { it > 0 } ?: domDurationSec
+            val domSize = item.optLong("sizeBytes", -1L).takeIf { it > 0L } ?: -1L
+            val domPoster = item.optString("poster")
+            val domLbl = item.optString("label").trim()
+            if (!seenUrls.add(u)) {
+                val targetList = if (isAudio) audios else videos
+                val existingIdx = targetList.indexOfFirst { it.url == u }
+                if (existingIdx >= 0) {
+                    val prev = targetList[existingIdx]
+                    val nextH = if (prev.qualityHeight <= 0 && h > 0) h else prev.qualityHeight
+                    val nextLabel = if (!isAudio && nextH > 0 && (prev.qualityLabel.contains("Original") || prev.qualityLabel.contains("Direct"))) {
+                        "${nextH}p"
+                    } else prev.qualityLabel
+                    targetList[existingIdx] = prev.copy(
+                        width = if (prev.width <= 0 && w > 0) w else prev.width,
+                        height = if (prev.height <= 0 && h > 0) h else prev.height,
+                        qualityHeight = nextH,
+                        qualityLabel = nextLabel,
+                        durationSec = if (prev.durationSec <= 0 && dur > 0) dur else prev.durationSec,
+                        sizeBytes = if (prev.sizeBytes <= 0L && domSize > 0L) domSize else prev.sizeBytes,
+                        posterUrl = prev.posterUrl.ifBlank { domPoster },
+                    )
+                }
+                continue
             }
+            val ext = extFromUrlOrMime(u, item.optString("mime"), if (isAudio) "mp3" else "mp4")
+            val effH = if (!isAudio && h <= 0) YtdlpEngine.inferHeightFromHint("$domLbl $u") else h
+            val opt = MediaOption(
+                id = "dom_${i}_${u.hashCode()}",
+                url = u,
+                kind = if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO,
+                sourceKind = when {
+                    u.contains(".m3u8", true) -> SourceKind.HLS
+                    u.contains(".mpd", true) -> SourceKind.DASH
+                    else -> SourceKind.DIRECT
+                },
+                title = domLbl.ifBlank { pageTitle },
+                qualityLabel = if (!isAudio && effH > 0) "${effH}p" else "${ext.uppercase(Locale.ROOT)} · Direct",
+                qualityHeight = effH,
+                ext = ext,
+                mime = inferMimeFromName("f.$ext"),
+                sizeBytes = domSize,
+                durationSec = dur,
+                width = w,
+                height = effH,
+                hasVideo = !isAudio,
+                hasAudio = true,
+                referer = pageUrl,
+                posterUrl = domPoster,
+                isDrm = drmStatus != DrmStatus.NONE,
+            )
+            if (isAudio) audios += opt else videos += opt
         }
 
         val domSubs = domJson?.optJSONArray("subtitles") ?: JSONArray()
@@ -839,25 +942,57 @@ object MediaAnalyzer {
             }
         }
 
-        // 4) Lightweight Content-Length probe for direct video/audio streams lacking sizeBytes
+        // 3b) Full in-memory Blob tracks created via URL.createObjectURL(Blob) (not partial chunks!)
+        val blobTracks = domJson?.optJSONArray("blobTracks") ?: JSONArray()
+        if (drmStatus == DrmStatus.NONE && blobTracks.length() > 0) {
+            for (bi in 0 until blobTracks.length()) {
+                val b = blobTracks.optJSONObject(bi) ?: continue
+                val bid = b.optString("id")
+                val bMime = b.optString("mime").ifBlank { "video/mp4" }
+                val bBytes = b.optLong("bytes", -1L)
+                if (bid.isBlank() || bBytes <= 0L) continue
+                val isAud = bMime.startsWith("audio", ignoreCase = true)
+                val ext = extFromUrlOrMime("", bMime, if (isAud) "m4a" else "mp4")
+                val opt = MediaOption(
+                    id = "blob_$bid",
+                    url = pageUrl,
+                    kind = if (isAud) MediaKind.AUDIO else MediaKind.VIDEO,
+                    sourceKind = SourceKind.MSE,
+                    title = pageTitle,
+                    qualityLabel = "Full Blob · ${ext.uppercase(Locale.ROOT)}",
+                    ext = ext,
+                    mime = bMime,
+                    sizeBytes = bBytes,
+                    durationSec = domDurationSec,
+                    hasVideo = !isAud,
+                    hasAudio = true,
+                    mseTrackId = bid,
+                    referer = pageUrl,
+                    isPartialBuffer = false,
+                )
+                if (isAud) audios += opt else videos += opt
+            }
+        }
+
+        // 4) Lightweight Content-Length + Accept-Ranges probe for direct video/audio streams lacking sizeBytes
         val sizeProbeSem = Semaphore(4)
         val probeTargets = (videos + audios)
-            .filter { it.sourceKind == SourceKind.DIRECT && it.sizeBytes <= 0L && it.url.startsWith("http") }
+            .filter { it.sourceKind == SourceKind.DIRECT && (it.sizeBytes <= 0L || !it.acceptRanges) && it.url.startsWith("http") }
             .distinctBy { it.url }
             .take(10)
-        val probedSizes: Map<String, Long> = if (probeTargets.isNotEmpty()) {
+        val probedMeta: Map<String, DirectProbeMeta> = if (probeTargets.isNotEmpty()) {
             coroutineScope {
                 probeTargets.map { target ->
                     async {
                         sizeProbeSem.withPermit {
-                            val sz = probeDirectContentLength(
+                            val meta = probeDirectMeta(
                                 url = target.url,
                                 referer = target.referer.ifBlank { pageUrl },
                                 origin = target.origin.ifBlank { probeOrigin },
                                 cookieHeader = cookieHeader,
                                 ua = ua,
                             )
-                            target.url to sz
+                            target.url to meta
                         }
                     }
                 }.awaitAll().toMap()
@@ -865,12 +1000,32 @@ object MediaAnalyzer {
         } else emptyMap()
 
         val sizedVideos = videos.map { opt ->
-            val probed = probedSizes[opt.url] ?: -1L
-            if (opt.sizeBytes <= 0L && probed > 0L) opt.copy(sizeBytes = probed, sizeIsEstimate = false) else opt
+            val pm = probedMeta[opt.url]
+            if (pm == null) opt else {
+                val nextSize = if (opt.sizeBytes <= 0L && pm.sizeBytes > 0L) pm.sizeBytes else opt.sizeBytes
+                val nextDisp = opt.dispositionName.ifBlank { pm.dispositionName }
+                val nextTitle = if (nextDisp.isNotBlank() && opt.title == pageTitle) nextDisp.substringBeforeLast('.') else opt.title
+                opt.copy(
+                    sizeBytes = nextSize,
+                    sizeIsEstimate = if (opt.sizeBytes <= 0L && pm.sizeBytes > 0L) false else opt.sizeIsEstimate,
+                    acceptRanges = opt.acceptRanges || pm.acceptRanges,
+                    dispositionName = nextDisp,
+                    title = nextTitle,
+                )
+            }
         }
         val sizedAudios = audios.map { opt ->
-            val probed = probedSizes[opt.url] ?: -1L
-            if (opt.sizeBytes <= 0L && probed > 0L) opt.copy(sizeBytes = probed, sizeIsEstimate = false) else opt
+            val pm = probedMeta[opt.url]
+            if (pm == null) opt else {
+                val nextSize = if (opt.sizeBytes <= 0L && pm.sizeBytes > 0L) pm.sizeBytes else opt.sizeBytes
+                val nextDisp = opt.dispositionName.ifBlank { pm.dispositionName }
+                opt.copy(
+                    sizeBytes = nextSize,
+                    sizeIsEstimate = if (opt.sizeBytes <= 0L && pm.sizeBytes > 0L) false else opt.sizeIsEstimate,
+                    acceptRanges = opt.acceptRanges || pm.acceptRanges,
+                    dispositionName = nextDisp,
+                )
+            }
         }
 
         // Deduplicate HLS audio renditions that share identical label & canonical URL

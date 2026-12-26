@@ -273,12 +273,18 @@ object Prefs {
     var downloadAskBefore by Pref("downloadAskBefore", true)           // show smart pre-download confirmation & rename sheet
     var downloadWifiOnlyLarge by Pref("downloadWifiOnlyLarge", false)  // wait for unmetered Wi-Fi for >= 25 MB downloads
     var downloadTurbo by Pref("downloadTurbo", true)                   // multi-connection segmented downloads when server supports ranges
+    var downloadSpeedLimitKbps by Pref("downloadSpeedLimitKbps", 0)    // 0 = unlimited; otherwise global KB/s cap
+    var downloadMaxConnections by Pref("downloadMaxConnections", 8)    // 2, 4, 6, or 8 parallel connections per file
+    var downloadMaxConcurrent by Pref("downloadMaxConcurrent", 2)      // 1..4 simultaneous active downloads
     var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", false) // automatically suffix duplicate filenames
     var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
     var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
     var mediaYtdlpEnabled by Pref("mediaYtdlpEnabled", true)             // bundled yt-dlp extractor for streaming & obfuscated sites
     var mediaMseCaptureEnabled by Pref("mediaMseCaptureEnabled", true)   // buffered MediaSource segment fallback for blob: players
-    var mediaDefaultAudioFormat by Pref("mediaDefaultAudioFormat", "m4a") // m4a | mp3 | opus
+    var mediaForceH264 by Pref("mediaForceH264", false)                  // transcode VP9/AV1/HEVC downloads to H.264 MP4 for universal playback
+    var mediaEmbedSubtitles by Pref("mediaEmbedSubtitles", false)        // mux selected subtitle track directly inside video container
+    var mediaEmbedMetadata by Pref("mediaEmbedMetadata", true)           // embed title & cover art metadata when supported
+    var mediaDefaultAudioFormat by Pref("mediaDefaultAudioFormat", "m4a") // m4a | mp3 | opus | wav
     var mediaDefaultVideoQuality by Pref("mediaDefaultVideoQuality", "1080p") // 2160p | 1080p | 720p | 480p | 360p
 
     // Tabs

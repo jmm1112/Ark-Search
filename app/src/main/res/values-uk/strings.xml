@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Логотип Ark</string>
+    <string name="widget_logo_desc">Гнучкий ярлик із логотипом Ark для відкриття Ark Search</string>
     <string name="widget_search_desc">Шукайте в мережі за допомогою Ark</string>
     <string name="widget_pins_desc">Ваші закріплені сайти — на відстані одного дотику</string>
     <string name="widget_search_name">Пошук Ark</string>

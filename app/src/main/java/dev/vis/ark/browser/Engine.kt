@@ -149,6 +149,83 @@ object Engine {
         runCatching { webExecutor.speculativeConnect(origin) }
     }
 
+    /**
+     * Fetches bytes through GeckoView's own network stack (cookies, TLS fingerprint, HTTP/2-3, DoH).
+     * Used as a fallback when direct OkHttp downloads encounter Cloudflare/TLS/403 blocks.
+     */
+    internal fun fetchViaGecko(
+        url: String,
+        referer: String = "",
+        origin: String = "",
+        byteRange: String = "",
+        userAgent: String = "",
+        privateTab: Boolean = false,
+        timeoutMs: Long = 20_000L,
+        maxBytes: Int = 24 * 1024 * 1024,
+    ): Pair<Int, ByteArray?> {
+        if (!isReady || !url.startsWith("http", ignoreCase = true)) return -1 to null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        @Suppress("CanBeVal")
+        var status = -1
+        @Suppress("CanBeVal")
+        var bodyBytes: ByteArray? = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val b = org.mozilla.geckoview.WebRequest.Builder(url)
+                    .method("GET")
+                    .cacheMode(org.mozilla.geckoview.WebRequest.CACHE_MODE_NO_STORE)
+                if (referer.isNotBlank()) b.referrer(referer)
+                if (origin.isNotBlank()) b.header("Origin", origin)
+                if (byteRange.isNotBlank()) b.header("Range", byteRange)
+                if (userAgent.isNotBlank()) b.header("User-Agent", userAgent)
+                val flags = if (privateTab) {
+                    org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE
+                } else {
+                    org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE
+                }
+                webExecutor.fetch(b.build(), flags).accept({ resp ->
+                    kotlin.concurrent.thread(isDaemon = true, name = "ark-gecko-read") {
+                        try {
+                            if (resp != null) {
+                                resp.setReadTimeoutMillis(timeoutMs)
+                                status = resp.statusCode
+                                val stream = resp.body
+                                if (stream != null && status in 200..299) {
+                                    val out = java.io.ByteArrayOutputStream()
+                                    val buf = ByteArray(16 * 1024)
+                                    var total = 0
+                                    while (true) {
+                                        val n = stream.read(buf)
+                                        if (n <= 0) break
+                                        total += n
+                                        if (total > maxBytes) break
+                                        out.write(buf, 0, n)
+                                    }
+                                    if (total <= maxBytes) {
+                                        bodyBytes = out.toByteArray()
+                                    }
+                                }
+                                runCatching { stream?.close() }
+                            }
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "fetchViaGecko read error", t)
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }, { e ->
+                    Log.w(TAG, "fetchViaGecko failed", e)
+                    latch.countDown()
+                })
+            }.onFailure { e ->
+                Log.w(TAG, "fetchViaGecko dispatch failed", e)
+                latch.countDown()
+            }
+        }
+        runCatching { latch.await(timeoutMs + 2_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return status to bodyBytes
+    }
+
     // ---------------------------------------------------------------- ad blocker (bundled uBlock Origin)
 
     /**

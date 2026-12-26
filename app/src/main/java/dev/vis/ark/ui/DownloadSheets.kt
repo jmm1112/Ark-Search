@@ -27,21 +27,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,9 +66,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.DownloadAiHelper
+import dev.vis.ark.browser.DownloadEngine
 import dev.vis.ark.browser.Downloads
 import dev.vis.ark.browser.SummaryChat
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.media.MediaKind
+import dev.vis.ark.media.MediaDownloadRunner
+import dev.vis.ark.media.MediaOption
+import dev.vis.ark.media.SourceKind
+import dev.vis.ark.media.YtdlpEngine
+import dev.vis.ark.media.formatMediaDuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.vis.ark.t
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -641,6 +656,13 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var updatingExtractors by remember { mutableStateOf(false) }
     var extractorNote by remember { mutableStateOf<String?>(null) }
+    var speedLimitKbps by remember { mutableIntStateOf(Prefs.downloadSpeedLimitKbps) }
+    var maxConnections by remember { mutableIntStateOf(Prefs.downloadMaxConnections) }
+    var maxConcurrent by remember { mutableIntStateOf(Prefs.downloadMaxConcurrent) }
+    val speedChoices = remember { listOf(0, 512, 1024, 2048, 5120, 10240) }
+    val connChoices = remember { listOf(2, 4, 6, 8) }
+    val concurrentChoices = remember { listOf(1, 2, 3, 4) }
+    val totalRows = 12
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -652,7 +674,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Ask before downloading".t,
                     checked = Prefs.downloadAskBefore,
                     index = 0,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Preview filename, size and duplicate warnings first".t,
                     modifier = Modifier.testTag("download_setting_ask_before"),
                 ) { Prefs.downloadAskBefore = it }
@@ -660,7 +682,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Auto-rename duplicates".t,
                     checked = Prefs.downloadAutoRenameDupes,
                     index = 1,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Append (1), (2)… when a file already exists".t,
                     modifier = Modifier.testTag("download_setting_auto_rename"),
                 ) { Prefs.downloadAutoRenameDupes = it }
@@ -668,7 +690,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Wait for Wi‑Fi on large files".t,
                     checked = Prefs.downloadWifiOnlyLarge,
                     index = 2,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Default 25 MB+ downloads to wait on mobile data".t,
                     modifier = Modifier.testTag("download_setting_wifi_large"),
                 ) { Prefs.downloadWifiOnlyLarge = it }
@@ -676,15 +698,15 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Multi-connection boost".t,
                     checked = Prefs.downloadTurbo,
                     index = 3,
-                    count = 9,
-                    subtitle = "Split large supported files across up to 4 streams".t,
+                    count = totalRows,
+                    subtitle = "Split large supported files across up to 8 streams".t,
                     modifier = Modifier.testTag("download_setting_turbo"),
                 ) { Prefs.downloadTurbo = it }
                 ToggleRow(
                     title = "Download with external app".t,
                     checked = Prefs.downloadExternalByDefault,
                     index = 4,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Send web downloads to another download manager automatically".t,
                     modifier = Modifier.testTag("download_setting_external_default"),
                 ) { Prefs.downloadExternalByDefault = it }
@@ -692,7 +714,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Detect downloadable media".t,
                     checked = Prefs.mediaSnifferEnabled,
                     index = 5,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Passively record page videos, audio and streams for Menu › Media".t,
                     modifier = Modifier.testTag("download_setting_media_sniffer"),
                 ) {
@@ -703,7 +725,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Advanced site extractor".t,
                     checked = Prefs.mediaYtdlpEnabled,
                     index = 6,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Resolve obfuscated players, quality options and audio extraction".t,
                     modifier = Modifier.testTag("download_setting_media_ytdlp"),
                 ) { Prefs.mediaYtdlpEnabled = it }
@@ -711,20 +733,44 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                     title = "Capture buffered streams".t,
                     checked = Prefs.mediaMseCaptureEnabled,
                     index = 7,
-                    count = 9,
+                    count = totalRows,
                     subtitle = "Buffer MediaSource video and audio chunks for Menu › Media".t,
                     modifier = Modifier.testTag("download_setting_media_mse"),
                 ) {
                     Prefs.mediaMseCaptureEnabled = it
                     dev.vis.ark.browser.Engine.pushMediaConfig()
                 }
+                ToggleRow(
+                    title = "H.264 compatibility mode".t,
+                    checked = Prefs.mediaForceH264,
+                    index = 8,
+                    count = totalRows,
+                    subtitle = "Default new video downloads to H.264 MP4 for older players".t,
+                    modifier = Modifier.testTag("download_setting_media_h264"),
+                ) { Prefs.mediaForceH264 = it }
+                ToggleRow(
+                    title = "Embed subtitles in video".t,
+                    checked = Prefs.mediaEmbedSubtitles,
+                    index = 9,
+                    count = totalRows,
+                    subtitle = "Mux selected captions inside the video container when supported".t,
+                    modifier = Modifier.testTag("download_setting_media_embed_sub"),
+                ) { Prefs.mediaEmbedSubtitles = it }
+                ToggleRow(
+                    title = "Embed metadata & cover art".t,
+                    checked = Prefs.mediaEmbedMetadata,
+                    index = 10,
+                    count = totalRows,
+                    subtitle = "Tag title and thumbnail inside supported MP4, M4A, MKV and MP3 files".t,
+                    modifier = Modifier.testTag("download_setting_media_embed_meta"),
+                ) { Prefs.mediaEmbedMetadata = it }
                 Surface(
                     onClick = {
                         if (!updatingExtractors) {
                             updatingExtractors = true
                             extractorNote = null
                             scope.launch {
-                                val res = dev.vis.ark.media.YtdlpEngine.updateExtractors(ctx)
+                                val res = YtdlpEngine.updateExtractors(ctx)
                                 updatingExtractors = false
                                 extractorNote = when (res) {
                                     "DONE" -> "Site extractors updated".t
@@ -734,7 +780,7 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                             }
                         }
                     },
-                    shape = segmentShape(8, 9),
+                    shape = segmentShape(11, totalRows),
                     color = cs.surfaceContainerHighest,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("download_setting_update_extractors"),
                 ) {
@@ -758,6 +804,83 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
                         }
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Speed limit".t,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.primary,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    speedChoices.forEach { limit ->
+                        FilterChip(
+                            selected = speedLimitKbps == limit,
+                            onClick = {
+                                speedLimitKbps = limit
+                                Prefs.downloadSpeedLimitKbps = limit
+                                DownloadEngine.speedLimiter.setLimitKbps(limit)
+                            },
+                            label = { Text(if (limit <= 0) "Unlimited".t else DownloadEngine.formatSpeedLimitLabel(limit)) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("download_speed_limit_$limit"),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Max connections".t,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.primary,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    connChoices.forEach { n ->
+                        FilterChip(
+                            selected = maxConnections == n,
+                            onClick = {
+                                maxConnections = n
+                                Prefs.downloadMaxConnections = n
+                            },
+                            label = { Text("${n}x") },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("download_max_conn_$n"),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Simultaneous downloads".t,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.primary,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    concurrentChoices.forEach { n ->
+                        FilterChip(
+                            selected = maxConcurrent == n,
+                            onClick = {
+                                maxConcurrent = n
+                                Prefs.downloadMaxConcurrent = n
+                                Downloads.pumpQueue(ctx)
+                            },
+                            label = { Text("$n") },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("download_max_concurrent_$n"),
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -766,3 +889,454 @@ fun DownloadSettingsDialog(onDismiss: () -> Unit) {
         properties = arkDialogProperties(),
     )
 }
+
+@Composable
+fun EditLinkDialog(
+    active: Downloads.Active,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var urlText by remember(active.id) { mutableStateOf(active.url) }
+    var refererText by remember(active.id) { mutableStateOf(active.referrer.orEmpty()) }
+    var headersText by remember(active.id) {
+        mutableStateOf(MediaDownloadRunner.formatCustomHeaders(Downloads.activeCustomHeaders(ctx, active.id)))
+    }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val trimmed = urlText.trim()
+    val valid = trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { MIcon(Sym.Link, null, tint = cs.primary) },
+        title = { Text("Refresh download link".t) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Paste a fresh link or headers for an expired transfer to resume from where it stopped.".t,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = {
+                        urlText = it
+                        errorText = null
+                    },
+                    label = { Text("Download URL".t) },
+                    isError = errorText != null || (trimmed.isNotEmpty() && !valid),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_link_url_input"),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = refererText,
+                    onValueChange = { refererText = it },
+                    label = { Text("Referer (optional)".t) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_link_referer_input"),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = headersText,
+                    onValueChange = { headersText = it },
+                    label = { Text("Custom headers (Key: Value per line)".t) },
+                    placeholder = { Text("User-Agent: …\nAuthorization: …") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_link_headers_input"),
+                )
+                if (errorText != null) {
+                    Text(
+                        errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.error,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedHeaders = if (headersText.isBlank()) {
+                        if (Downloads.activeCustomHeaders(ctx, active.id).isNotEmpty()) emptyMap() else null
+                    } else {
+                        MediaDownloadRunner.parseCustomHeaders(headersText)
+                    }
+                    val ok = Downloads.updateActiveUrl(ctx, active, trimmed, refererText, parsedHeaders)
+                    if (ok) {
+                        Browser.host?.snack("Download link updated".t)
+                        onDismiss()
+                    } else {
+                        errorText = "Enter a valid http(s) URL".t
+                    }
+                },
+                enabled = valid,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("edit_link_save_button"),
+            ) { Text("Save".t) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel".t) }
+        },
+        properties = arkDialogProperties(),
+    )
+}
+
+private enum class BatchPreset(val label: String, val height: Int, val audioExt: String) {
+    Best("Best", 0, ""),
+    P1080("1080p", 1080, ""),
+    P720("720p", 720, ""),
+    P480("480p", 480, ""),
+    Mp3("MP3", 0, "mp3"),
+    M4a("M4A", 0, "m4a"),
+    Wav("WAV", 0, "wav"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BatchDownloadSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    var rawInput by remember { mutableStateOf("") }
+    var preset by remember { mutableStateOf(BatchPreset.Best) }
+    var forceH264 by remember { mutableStateOf(Prefs.mediaForceH264) }
+    var waitForWifi by remember { mutableStateOf(false) }
+    var loadingPlaylist by remember { mutableStateOf(false) }
+    var playlistTitle by remember { mutableStateOf("") }
+    var playlistError by remember { mutableStateOf<String?>(null) }
+    val entries = remember { mutableStateListOf<YtdlpEngine.PlaylistEntry>() }
+    val selectedUrls = remember { mutableStateListOf<String>() }
+
+    val parsedUrls = remember(rawInput) {
+        rawInput.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .distinct()
+            .toList()
+    }
+    val singleUrl = parsedUrls.singleOrNull()
+    val looksLikePlaylist = singleUrl != null && YtdlpEngine.isPlaylistUrl(singleUrl)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = cs.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        MIcon(Sym.FormatListBulleted, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Batch & playlist".t,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Paste URLs (one per line) or load a playlist".t,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val clipText = clipboard.getClipEntry()?.clipData
+                                ?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.text
+                                ?.toString()
+                                .orEmpty()
+                                .trim()
+                            if (clipText.isNotBlank()) {
+                                rawInput = if (rawInput.isBlank()) clipText else "$rawInput\n$clipText"
+                            }
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("batch_paste_button"),
+                ) {
+                    MIcon(Sym.ContentPaste, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Paste".t)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = rawInput,
+                onValueChange = {
+                    rawInput = it
+                    playlistError = null
+                    if (entries.isNotEmpty() && !looksLikePlaylist) {
+                        entries.clear()
+                        selectedUrls.clear()
+                        playlistTitle = ""
+                    }
+                },
+                label = { Text("Links or playlist URL".t) },
+                placeholder = { Text("https://…") },
+                minLines = 3,
+                maxLines = 6,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("batch_urls_input"),
+            )
+
+            if (singleUrl != null) {
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = {
+                        if (!loadingPlaylist) {
+                            loadingPlaylist = true
+                            playlistError = null
+                            entries.clear()
+                            selectedUrls.clear()
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { YtdlpEngine.probePlaylist(ctx, singleUrl) }
+                                loadingPlaylist = false
+                                if (res.entries.isNotEmpty()) {
+                                    playlistTitle = res.title
+                                    entries.addAll(res.entries)
+                                    selectedUrls.addAll(res.entries.map { it.url })
+                                } else {
+                                    playlistError = res.error ?: "No playlist items found".t
+                                }
+                            }
+                        }
+                    },
+                    enabled = !loadingPlaylist,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("batch_load_playlist_button"),
+                ) {
+                    if (loadingPlaylist) {
+                        LoadingIndicator(Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Loading playlist…".t)
+                    } else {
+                        MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (looksLikePlaylist) "Load playlist".t else "Check for playlist".t)
+                    }
+                }
+            }
+
+            if (playlistError != null) {
+                Text(
+                    playlistError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.error,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            if (entries.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (playlistTitle.isNotBlank()) "$playlistTitle (${selectedUrls.size}/${entries.size})"
+                        else "%s/%s selected".t(selectedUrls.size, entries.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.primary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(
+                        onClick = {
+                            if (selectedUrls.size == entries.size) {
+                                selectedUrls.clear()
+                            } else {
+                                selectedUrls.clear()
+                                selectedUrls.addAll(entries.map { it.url })
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("batch_select_all_button"),
+                    ) {
+                        Text(if (selectedUrls.size == entries.size) "Clear".t else "Select all".t)
+                    }
+                }
+                entries.take(50).forEachIndexed { idx, entry ->
+                    val checked = entry.url in selectedUrls
+                    Surface(
+                        onClick = {
+                            if (checked) selectedUrls.remove(entry.url) else selectedUrls.add(entry.url)
+                        },
+                        shape = segmentShape(idx, minOf(entries.size, 50)),
+                        color = if (checked) cs.secondaryContainer else cs.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    ) {
+                        Row(
+                            Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    entry.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val meta = if (entry.durationSec > 0) formatMediaDuration(entry.durationSec) else ""
+                                if (meta.isNotBlank()) {
+                                    Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Format".t,
+                style = MaterialTheme.typography.labelLarge,
+                color = cs.primary,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                BatchPreset.entries.forEach { p ->
+                    FilterChip(
+                        selected = preset == p,
+                        onClick = { preset = p },
+                        label = { Text(if (p == BatchPreset.Best) "Best".t else p.label) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("batch_preset_${p.name.lowercase()}"),
+                    )
+                }
+            }
+
+            if (preset.audioExt.isEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .toggleable(value = forceH264, role = Role.Switch) { forceH264 = it }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .testTag("batch_h264_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("H.264 compatibility".t, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Switch(checked = forceH264, onCheckedChange = null)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cs.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .toggleable(value = waitForWifi, role = Role.Switch) { waitForWifi = it }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .testTag("batch_wifi_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Wait for Wi‑Fi".t, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Switch(checked = waitForWifi, onCheckedChange = null)
+                }
+            }
+
+            val targets: List<Pair<String, String>> = if (entries.isNotEmpty()) {
+                entries.filter { it.url in selectedUrls }.map { it.url to it.title }
+            } else {
+                parsedUrls.mapIndexed { idx, u -> u to "media_${idx + 1}" }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text("Cancel".t) }
+                Button(
+                    onClick = {
+                        val isAudio = preset.audioExt.isNotEmpty()
+                        val fmtSpec = when {
+                            isAudio -> "bestaudio/best"
+                            preset.height > 0 -> "bv*[height<=${preset.height}]+ba/b[height<=${preset.height}]/b"
+                            else -> "bv*+ba/b"
+                        }
+                        targets.forEachIndexed { idx, (targetUrl, targetTitle) ->
+                            val ext = if (isAudio) preset.audioExt else "mp4"
+                            val opt = MediaOption(
+                                id = "batch_${System.currentTimeMillis()}_$idx",
+                                url = targetUrl,
+                                kind = if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO,
+                                sourceKind = SourceKind.YTDLP,
+                                title = targetTitle,
+                                qualityLabel = preset.label,
+                                qualityHeight = preset.height,
+                                ext = ext,
+                                mime = if (isAudio) "audio/$ext" else "video/mp4",
+                                hasVideo = !isAudio,
+                                hasAudio = true,
+                                ytdlpFormatSpec = fmtSpec,
+                                audioConvertFormat = preset.audioExt,
+                                convertToH264 = !isAudio && forceH264,
+                                embedMetadata = Prefs.mediaEmbedMetadata,
+                            )
+                            Downloads.enqueueMedia(
+                                ctx = ctx,
+                                option = opt,
+                                chosenName = targetTitle,
+                                waitForWifi = waitForWifi,
+                                tabId = 0L,
+                                isPrivate = false,
+                                notifyEach = targets.size == 1,
+                            )
+                        }
+                        Browser.host?.snack(
+                            if (targets.size == 1) "Queued 1 download".t else "Queued %s downloads".t(targets.size),
+                        )
+                        onDismiss()
+                    },
+                    enabled = targets.isNotEmpty(),
+                    modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("batch_queue_button"),
+                ) {
+                    MIcon(Sym.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (targets.size > 1) "Queue %d".t(targets.size) else "Queue".t)
+                }
+            }
+        }
+    }
+}
+

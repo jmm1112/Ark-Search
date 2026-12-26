@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Λογότυπο Ark</string>
+    <string name="widget_logo_desc">Ευέλικτη συντόμευση λογότυπου Ark για άνοιγμα του Ark Search</string>
     <string name="widget_search_desc">Αναζήτηση στον ιστό με το Ark</string>
     <string name="widget_pins_desc">Οι καρφιτσωμένοι ιστότοποί σας, με ένα πάτημα</string>
     <string name="widget_search_name">Αναζήτηση Ark</string>

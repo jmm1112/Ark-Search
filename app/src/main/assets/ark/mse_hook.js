@@ -8,11 +8,35 @@
 
   const MAX_BYTES_TOTAL = 128 * 1024 * 1024;
   const MAX_MANIFEST_TEXT = 1024 * 1024;
-  const tracks = new Map(); // id -> { id, mime, bytes, chunks: Uint8Array[] }
+  const tracks = new Map(); // id -> { id, mime, bytes, chunks: Uint8Array[], lastSig: string }
+  const blobMap = new Map(); // id -> { id, mime, bytes, blob: Blob }
   const drmSystems = new Set();
   const emittedUrls = new Set();
   let seq = 1;
+  let blobSeq = 1;
   let totalBytes = 0;
+  let currentPathKey = location.pathname + location.search;
+
+  const resetOnSpaNav = () => {
+    const nextKey = location.pathname + location.search;
+    if (nextKey === currentPathKey) return;
+    currentPathKey = nextKey;
+    tracks.clear();
+    blobMap.clear();
+    drmSystems.clear();
+    emittedUrls.clear();
+    totalBytes = 0;
+  };
+  try {
+    const wrapHist = (fn) => function () {
+      const r = fn.apply(this, arguments);
+      resetOnSpaNav();
+      return r;
+    };
+    if (history.pushState) history.pushState = wrapHist(history.pushState);
+    if (history.replaceState) history.replaceState = wrapHist(history.replaceState);
+    window.addEventListener("popstate", resetOnSpaNav, { passive: true });
+  } catch (_) {}
 
   const notifyDrm = (ks) => {
     if (!ks) return;
@@ -129,22 +153,30 @@
     }
   } catch (_) {}
 
-  // Decrypted in-memory blob: manifest sniffer (catches players that decrypt M3U8/MPD in JS and pass a Blob URL)
+  // Decrypted in-memory blob: manifest sniffer + full video/audio Blob capture
   try {
     if (typeof URL.createObjectURL === "function") {
       const origCreate = URL.createObjectURL.bind(URL);
       URL.createObjectURL = function (obj) {
         const blobUrl = origCreate(obj);
         try {
-          if (obj && typeof obj.size === "number" && obj.size > 16 && obj.size <= MAX_MANIFEST_TEXT && typeof obj.text === "function") {
+          if (obj && typeof obj.size === "number") {
             const bt = String(obj.type || "").toLowerCase();
-            if (!bt || /mpegurl|dash|text|xml|json|octet/i.test(bt)) {
-              obj.slice(0, 64).text().then((head) => {
-                const tr = head.trimStart();
-                if (tr.startsWith("#EXTM3U") || tr.startsWith("<MPD") || (tr.startsWith("<?xml") && tr.includes("<MPD"))) {
-                  return obj.text().then((full) => emitDiscoveredManifest(location.href, bt, full));
-                }
-              }).catch(() => {});
+            if (obj.size > 16 && obj.size <= MAX_MANIFEST_TEXT && typeof obj.text === "function") {
+              if (!bt || /mpegurl|dash|text|xml|json|octet/i.test(bt)) {
+                obj.slice(0, 64).text().then((head) => {
+                  const tr = head.trimStart();
+                  if (tr.startsWith("#EXTM3U") || tr.startsWith("<MPD") || (tr.startsWith("<?xml") && tr.includes("<MPD"))) {
+                    return obj.text().then((full) => emitDiscoveredManifest(location.href, bt, full));
+                  }
+                }).catch(() => {});
+              }
+            }
+            if ((/^video\/|^audio\//i.test(bt) && obj.size >= 32768) || (obj.size >= 65536 && /mp4|webm|matroska|quicktime|mpeg/i.test(bt))) {
+              if (totalBytes + obj.size <= MAX_BYTES_TOTAL && blobMap.size < 16) {
+                const bid = "blob_" + (blobSeq++);
+                blobMap.set(bid, { id: bid, mime: bt || "video/mp4", bytes: obj.size, blob: obj });
+              }
             }
           }
         } catch (_) {}
@@ -152,6 +184,14 @@
       };
     }
   } catch (_) {}
+
+  const quickChunkSig = (u8) => {
+    if (!u8 || !u8.byteLength) return "";
+    const n = Math.min(24, u8.byteLength);
+    let sig = String(u8.byteLength) + ":";
+    for (let i = 0; i < n; i++) sig += u8[i].toString(16);
+    return sig;
+  };
 
   // MediaSource / SourceBuffer passive chunk recording (bounded 128 MB cap across tracks)
   try {
@@ -162,7 +202,7 @@
         const sb = origAdd.apply(this, arguments);
         try {
           const trackId = "mse_" + (seq++);
-          const rec = { id: trackId, mime: String(mime || "video/mp4"), bytes: 0, chunks: [] };
+          const rec = { id: trackId, mime: String(mime || "video/mp4"), bytes: 0, chunks: [], lastSig: "" };
           tracks.set(trackId, rec);
           const origAppend = sb.appendBuffer;
           if (typeof origAppend === "function") {
@@ -175,9 +215,14 @@
                     view = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
                   }
                   if (view && view.byteLength > 0 && totalBytes + view.byteLength <= MAX_BYTES_TOTAL) {
-                    rec.chunks.push(view);
-                    rec.bytes += view.byteLength;
-                    totalBytes += view.byteLength;
+                    const sig = quickChunkSig(view);
+                    const dupInit = rec.chunks.length > 0 && rec.lastSig === sig && view.byteLength < 65536;
+                    if (!dupInit) {
+                      rec.lastSig = sig;
+                      rec.chunks.push(view);
+                      rec.bytes += view.byteLength;
+                      totalBytes += view.byteLength;
+                    }
                   }
                 }
               } catch (_) {}
@@ -199,6 +244,25 @@
     return btoa(bin);
   };
 
+  const streamMergedBytes = (reqId, id, mime, merged) => {
+    const SLICE = 192 * 1024;
+    const total = Math.max(1, Math.ceil(merged.byteLength / SLICE));
+    for (let i = 0; i < total; i++) {
+      const part = merged.subarray(i * SLICE, Math.min(merged.byteLength, (i + 1) * SLICE));
+      window.dispatchEvent(new CustomEvent("__ark_mse_dump", {
+        detail: JSON.stringify({
+          reqId: reqId || "",
+          trackId: id,
+          mime,
+          index: i,
+          total,
+          done: i === total - 1,
+          data: toBase64(part),
+        }),
+      }));
+    }
+  };
+
   window.addEventListener("__ark_mse_cmd", (ev) => {
     try {
       const cmd = typeof ev.detail === "string" ? JSON.parse(ev.detail) : (ev.detail || {});
@@ -207,10 +271,32 @@
         tracks.forEach((r) => {
           if (r.bytes > 0) list.push({ id: r.id, mime: r.mime, bytes: r.bytes });
         });
+        const blobs = [];
+        blobMap.forEach((b) => {
+          if (b.bytes > 0) blobs.push({ id: b.id, mime: b.mime, bytes: b.bytes });
+        });
         window.dispatchEvent(new CustomEvent("__ark_mse_res", {
-          detail: JSON.stringify({ reqId: cmd.reqId || "", tracks: list, drm: [...drmSystems] }),
+          detail: JSON.stringify({ reqId: cmd.reqId || "", tracks: list, blobs, drm: [...drmSystems] }),
         }));
-      } else if (cmd.op === "dump" && cmd.trackId) {
+      } else if ((cmd.op === "dump" || cmd.op === "dumpBlob") && cmd.trackId) {
+        const blobRec = blobMap.get(cmd.trackId);
+        if (blobRec && blobRec.blob && typeof blobRec.blob.arrayBuffer === "function") {
+          blobRec.blob.arrayBuffer().then((ab) => {
+            const u8 = new Uint8Array(ab);
+            if (!u8.byteLength) {
+              window.dispatchEvent(new CustomEvent("__ark_mse_dump", {
+                detail: JSON.stringify({ reqId: cmd.reqId || "", trackId: cmd.trackId, error: "empty" }),
+              }));
+              return;
+            }
+            streamMergedBytes(cmd.reqId, blobRec.id, blobRec.mime, u8);
+          }).catch(() => {
+            window.dispatchEvent(new CustomEvent("__ark_mse_dump", {
+              detail: JSON.stringify({ reqId: cmd.reqId || "", trackId: cmd.trackId, error: "read_failed" }),
+            }));
+          });
+          return;
+        }
         const r = tracks.get(cmd.trackId);
         if (!r || !r.bytes) {
           window.dispatchEvent(new CustomEvent("__ark_mse_dump", {
@@ -221,22 +307,7 @@
         const merged = new Uint8Array(r.bytes);
         let off = 0;
         for (const c of r.chunks) { merged.set(c, off); off += c.byteLength; }
-        const SLICE = 192 * 1024;
-        const total = Math.max(1, Math.ceil(merged.byteLength / SLICE));
-        for (let i = 0; i < total; i++) {
-          const part = merged.subarray(i * SLICE, Math.min(merged.byteLength, (i + 1) * SLICE));
-          window.dispatchEvent(new CustomEvent("__ark_mse_dump", {
-            detail: JSON.stringify({
-              reqId: cmd.reqId || "",
-              trackId: r.id,
-              mime: r.mime,
-              index: i,
-              total,
-              done: i === total - 1,
-              data: toBase64(part),
-            }),
-          }));
-        }
+        streamMergedBytes(cmd.reqId, r.id, r.mime, merged);
       }
     } catch (_) {}
   });

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Logo Ark</string>
+    <string name="widget_logo_desc">Flexibilní zástupce s logem Ark pro otevření Ark Search</string>
     <string name="widget_search_desc">Hledání na webu pomocí Arku</string>
     <string name="widget_pins_desc">Vaše připnuté weby na jedno klepnutí</string>
     <string name="widget_search_name">Hledání v Arku</string>

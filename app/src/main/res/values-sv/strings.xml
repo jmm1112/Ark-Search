@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Ark-logotyp</string>
+    <string name="widget_logo_desc">Flexibel Ark-logotypgenväg för att öppna Ark Search</string>
     <string name="widget_search_desc">Sök på webben med Ark</string>
     <string name="widget_pins_desc">Dina fästa webbplatser, ett tryck bort</string>
     <string name="widget_search_name">Ark-sökning</string>

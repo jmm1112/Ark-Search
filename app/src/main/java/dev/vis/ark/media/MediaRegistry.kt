@@ -62,6 +62,8 @@ object MediaRegistry {
             referer = o.optString("referer"),
             reqType = o.optString("reqType"),
             origin = o.optString("origin"),
+            dispositionName = o.optString("dispositionName"),
+            acceptRanges = o.optBoolean("acceptRanges", false),
         )
         for (t in targets) {
             recordSniff(t.id, evt)
@@ -92,11 +94,14 @@ object MediaRegistry {
             if (idx >= 0) {
                 val prev = list[idx]
                 list[idx] = prev.copy(
+                    tabUrl = evt.tabUrl.ifBlank { prev.tabUrl },
                     mime = evt.mime.ifBlank { prev.mime },
                     sizeBytes = if (evt.sizeBytes > 0) evt.sizeBytes else prev.sizeBytes,
                     referer = evt.referer.ifBlank { prev.referer },
                     inlineText = evt.inlineText.ifBlank { prev.inlineText },
                     origin = evt.origin.ifBlank { prev.origin },
+                    dispositionName = evt.dispositionName.ifBlank { prev.dispositionName },
+                    acceptRanges = prev.acceptRanges || evt.acceptRanges,
                 )
             } else {
                 list += evt
@@ -108,6 +113,15 @@ object MediaRegistry {
     fun eventsFor(tabId: Long): List<NetworkSniffEvent> {
         val list = sniffedByTab[tabId] ?: return emptyList()
         return synchronized(list) { list.toList() }
+    }
+
+    fun eventsFor(tabId: Long, currentPageUrl: String): List<NetworkSniffEvent> {
+        val all = eventsFor(tabId)
+        if (currentPageUrl.isBlank()) return all
+        val curKey = normalizePageKey(currentPageUrl)
+        return all.filter { evt ->
+            evt.tabUrl.isBlank() || evt.tabUrl == currentPageUrl || normalizePageKey(evt.tabUrl) == curKey
+        }
     }
 
     fun clearTab(tabId: Long) {
@@ -221,9 +235,10 @@ object MediaRegistry {
         val reqId = "mse_${seq.getAndIncrement()}"
         val acc = MseAccumulator()
         mseExports[reqId] = acc
+        val msgType = if (trackId.startsWith("blob_")) "blobExport" else "mseExport"
         tab.send(
             JSONObject()
-                .put("type", "mseExport")
+                .put("type", msgType)
                 .put("reqId", reqId)
                 .put("trackId", trackId)
         )

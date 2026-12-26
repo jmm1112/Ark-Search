@@ -2294,6 +2294,8 @@ fun DownloadsScreen(
     var sortBy by rememberSaveable { mutableStateOf(DownloadSort.Newest) }
     var sortMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showBatchSheet by remember { mutableStateOf(false) }
+    var editingLinkTarget by remember { mutableStateOf<Downloads.Active?>(null) }
     var inspectedItem by remember { mutableStateOf<Downloads.Item?>(null) }
     var relinkingTarget by remember { mutableStateOf<Downloads.Item?>(null) }
     var confirmClearHistory by remember { mutableStateOf(false) }
@@ -2441,6 +2443,10 @@ fun DownloadsScreen(
                         modifier = Modifier.testTag("downloads_resume_all_button"),
                     ) { MIcon(Sym.PlayArrow, "Resume all".t) }
                 }
+                IconButton(
+                    onClick = { showBatchSheet = true },
+                    modifier = Modifier.testTag("downloads_batch_add_button"),
+                ) { MIcon(Sym.Add, "Batch & playlist".t) }
                 IconButton(
                     onClick = { showSettings = true },
                     modifier = Modifier.testTag("downloads_settings_button"),
@@ -2600,6 +2606,12 @@ fun DownloadsScreen(
                                         IconButton(onClick = { Downloads.pause(d) }) { MIcon(Sym.Pause, "Pause".t) }
                                     }
                                 } else {
+                                    if (d.resumable) {
+                                        IconButton(
+                                            onClick = { editingLinkTarget = d },
+                                            modifier = Modifier.testTag("download_edit_link_${d.id}"),
+                                        ) { MIcon(Sym.Link, "Refresh link".t) }
+                                    }
                                     IconButton(
                                         onClick = {
                                             if (d.state == Downloads.State.Failed) {
@@ -2783,6 +2795,14 @@ fun DownloadsScreen(
 
     if (showSettings) {
         DownloadSettingsDialog(onDismiss = { showSettings = false })
+    }
+
+    if (showBatchSheet) {
+        BatchDownloadSheet(onDismiss = { showBatchSheet = false })
+    }
+
+    editingLinkTarget?.let { target ->
+        EditLinkDialog(active = target, onDismiss = { editingLinkTarget = null })
     }
 
     if (confirmClearHistory) {

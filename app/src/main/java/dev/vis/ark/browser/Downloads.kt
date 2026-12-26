@@ -62,6 +62,7 @@ import kotlin.concurrent.thread
 
 object Downloads {
     private const val MAX_CONCURRENT = 2
+    private fun maxConcurrent(): Int = if (Prefs.isReady) Prefs.downloadMaxConcurrent.coerceIn(1, 4) else MAX_CONCURRENT
     internal const val SEGMENT_MIN_BYTES = 5L * 1024 * 1024
     internal const val LARGE_WIFI_THRESHOLD_BYTES = 25L * 1024 * 1024
 
@@ -107,10 +108,10 @@ object Downloads {
     class Active(
         val id: Long,
         name: String,
-        val url: String,
-        val mime: String,
+        url: String,
+        mime: String,
         val private: Boolean,
-        val referrer: String?,
+        var referrer: String?,
         total: Long,
         written: Long,
         uri: String?,
@@ -123,6 +124,8 @@ object Downloads {
         val collection: dev.vis.ark.media.MediaCollection = dev.vis.ark.media.MediaCollection.DOWNLOADS,
     ) {
         var name by mutableStateOf(name)
+        var url by mutableStateOf(url)
+        var mime: String = mime
         var total by mutableLongStateOf(total)
         var written by mutableLongStateOf(written)
         var uri: String? = uri
@@ -139,6 +142,7 @@ object Downloads {
         var segmentsDone by mutableIntStateOf(0)
         var segmentsTotal by mutableIntStateOf(0)
         @Volatile var autoRefetchUsed: Boolean = false
+        @Volatile var savePartialRecording: Boolean = false
 
         /** Bytes a second, smoothed over the last few seconds; 0 until there's enough to measure, and while not running. */
         var rate by mutableLongStateOf(0L)
@@ -297,7 +301,8 @@ object Downloads {
                 collection = dev.vis.ark.media.MediaCollection.fromStored(o.optString("collection")),
             )
             if (savedChunkManifest != null) {
-                d.segments = DownloadEngine.recommendedConnections(d.total)
+                val maxConns = if (Prefs.isReady) Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS) else DownloadEngine.DEFAULT_MAX_CONNECTIONS
+                d.segments = DownloadEngine.recommendedConnections(d.total, maxConns)
             }
             val ctxSnap = appContext
             if (d.total > 0 && d.written >= d.total && d.uri != null && ctxSnap != null) {
@@ -998,7 +1003,7 @@ object Downloads {
         appContext = ctx.applicationContext
         ensureNetworkCallback(ctx)
         val runningCount = active.values.count { it.state == State.Running && it.id != d.id }
-        if (runningCount >= MAX_CONCURRENT && d.resumable) {
+        if (runningCount >= maxConcurrent() && d.resumable) {
             runCatching { body.close() }
             main.post {
                 d.state = State.Queued
@@ -1030,9 +1035,9 @@ object Downloads {
         start(ctx, d, body, append = append, expectedDecodedTotal = expectedDecodedTotal)
     }
 
-    private fun pumpQueue(ctx: Context) {
+    internal fun pumpQueue(ctx: Context) {
         val runningCount = active.values.count { it.state == State.Running }
-        if (runningCount >= MAX_CONCURRENT) return
+        if (runningCount >= maxConcurrent()) return
         val next = active.values.filter { it.state == State.Queued }.minByOrNull { it.id } ?: return
         resume(ctx, next, forceSingleStream = next.forceSingleStream, fromUser = false)
     }
@@ -1437,7 +1442,7 @@ object Downloads {
             .sortedBy { it.id }
             .forEach { d ->
                 val runningCount = active.values.count { it.state == State.Running }
-                if (runningCount < MAX_CONCURRENT) resume(ctx, d)
+                if (runningCount < maxConcurrent()) resume(ctx, d)
                 else {
                     d.state = State.Queued
                     persistActive()
@@ -1454,7 +1459,15 @@ object Downloads {
         val tempDir = File(ctx.cacheDir, "dl_chunks_${d.id}")
         val existingManifest = DownloadEngine.ChunkManifest.load(tempDir)
             ?.takeIf { it.matches(d.url, d.total, d.etag, d.lastModified) }
-        val maxConnections = DownloadEngine.recommendedConnections(d.total)
+        val maxConnsPref = if (Prefs.isReady) {
+            Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+        } else {
+            DownloadEngine.DEFAULT_MAX_CONNECTIONS
+        }
+        if (Prefs.isReady) {
+            DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps)
+        }
+        val maxConnections = DownloadEngine.recommendedConnections(d.total, maxConnsPref)
         if (existingManifest == null && maxConnections <= 1) {
             resume(ctx, d, forceSingleStream = true)
             return
@@ -1635,6 +1648,8 @@ object Downloads {
                                     val toRead = minOf(buf.size.toLong(), maxRemaining).toInt()
                                     val n = input.read(buf, 0, toRead)
                                     if (n < 0) break
+                                    if (n > 0) DownloadEngine.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                    if (isStopped() || failed.get()) break
                                     out.write(buf, 0, n)
                                     chunkWritten += n.toLong()
                                     totalWritten.addAndGet(n.toLong())
@@ -1866,6 +1881,9 @@ object Downloads {
             DownloadService.sync(ctx)
         }
         Notifier.ensureChannels(ctx)
+        if (Prefs.isReady) {
+            DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps)
+        }
         thread(name = "download-${d.id}") {
             var retryingExpiredStream = false
             DownloadEngine.registry.registerCloseable(d.id, body)
@@ -1885,6 +1903,8 @@ object Downloads {
                         while (!d.cancel) {
                             val n = input.read(buf)
                             if (n < 0) break
+                            if (n > 0) DownloadEngine.speedLimiter.acquire(n) { d.cancel }
+                            if (d.cancel) break
                             o.write(buf, 0, n)
                             val w = d.written + n
                             d.written = w
@@ -2038,32 +2058,17 @@ object Downloads {
             collection = collection,
         )
         if (d.state == State.WaitingWifi) {
-            dev.vis.ark.media.MediaDownloadRunner.registerDeferred(d, option, tabId, notifyEach)
+            dev.vis.ark.media.MediaDownloadRunner.registerDeferred(d, option, tabId, notifyEach, ctx)
             active[d.id] = d
             persistActive()
             if (notifyEach) Browser.host?.snack("Waiting for Wi‑Fi: %s".t(d.name))
-            return
-        }
-        val needsMediaHeaders = option.referer.isNotBlank() ||
-            option.origin.isNotBlank() ||
-            option.url.contains("googlevideo.com", ignoreCase = true)
-        if (option.sourceKind == dev.vis.ark.media.SourceKind.DIRECT &&
-            !option.needsMux &&
-            !needsMediaHeaders &&
-            option.url.startsWith("http") &&
-            option.kind != dev.vis.ark.media.MediaKind.IMAGE &&
-            option.kind != dev.vis.ark.media.MediaKind.SUBTITLE
-        ) {
-            active[d.id] = d
-            persistActive()
-            resume(ctx, d, fromUser = true)
             return
         }
         dev.vis.ark.media.MediaDownloadRunner.start(ctx, d, option, tabId, notifyEach)
     }
 
     internal fun registerExternalActive(ctx: Context, d: Active, showSnack: Boolean) {
-        onMain {
+        val runSync = {
             Notifier.dismissFinished(ctx, notificationId(d.id))
             Notifier.ensureChannels(ctx)
             if (active[d.id] == null) {
@@ -2073,6 +2078,7 @@ object Downloads {
             persistActive()
             DownloadService.sync(ctx)
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) runSync() else onMain { runSync() }
     }
 
     internal fun allocateTargetUri(ctx: Context, d: Active): Uri = target(ctx, d)
@@ -2233,6 +2239,55 @@ object Downloads {
      * Carries on from the bytes already saved, asking the site for the rest (HTTP Range + If-Range ETag guard).
      * A site that sends the whole file again starts it over cleanly.
      */
+    /**
+     * Updates a paused/failed download's URL (and optional Referer) mid-transfer while keeping
+     * already-downloaded chunks and segment checkpoints intact (Ghost-Downloader-3 style link refresh).
+     */
+    fun activeCustomHeaders(ctx: Context, id: Long): Map<String, String> =
+        dev.vis.ark.media.MediaDownloadRunner.getJobHeaders(ctx, id)
+
+    fun updateActiveUrl(
+        ctx: Context,
+        d: Active,
+        newUrl: String,
+        newReferer: String? = null,
+        newHeaders: Map<String, String>? = null,
+    ): Boolean {
+        val trimmed = newUrl.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            return false
+        }
+        val app = ctx.applicationContext
+        val oldUrl = d.url
+        val updatedRef = newReferer?.trim()?.ifBlank { null } ?: d.referrer
+        d.url = trimmed
+        d.referrer = updatedRef
+        d.autoRefetchUsed = false
+        d.statusDetail = ""
+        val isMedia = dev.vis.ark.media.MediaDownloadRunner.updateJobUrl(
+            ctx = app,
+            id = d.id,
+            newUrl = trimmed,
+            newReferer = if (newReferer != null) newReferer.trim() else null,
+            newHeaders = newHeaders,
+        )
+        if (!isMedia && oldUrl != trimmed) {
+            val chunkDir = File(app.cacheDir, "dl_chunks_${d.id}")
+            val manifestFile = File(chunkDir, "chunks.json")
+            if (manifestFile.isFile) {
+                runCatching {
+                    val jo = JSONObject(manifestFile.readText())
+                    if (jo.has("url")) {
+                        jo.put("url", trimmed)
+                        manifestFile.writeText(jo.toString())
+                    }
+                }
+            }
+        }
+        persistActive()
+        return true
+    }
+
     fun resume(ctx: Context, d: Active, forceSingleStream: Boolean = false, fromUser: Boolean = false) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post { resume(ctx, d, forceSingleStream, fromUser) }
@@ -2240,7 +2295,8 @@ object Downloads {
         }
         if (fromUser) d.autoRefetchUsed = false
         if (forceSingleStream) d.forceSingleStream = true
-        if (dev.vis.ark.media.MediaDownloadRunner.canResume(d.id)) {
+        d.savePartialRecording = false
+        if (dev.vis.ark.media.MediaDownloadRunner.canResume(ctx, d.id)) {
             if (d.state != State.Running) dev.vis.ark.media.MediaDownloadRunner.resumeJob(ctx, d)
             return
         }
@@ -2248,7 +2304,7 @@ object Downloads {
         appContext = ctx.applicationContext
         ensureNetworkCallback(ctx)
         val runningCount = active.values.count { it.state == State.Running && it.id != d.id }
-        if (runningCount >= MAX_CONCURRENT) {
+        if (runningCount >= maxConcurrent()) {
             d.state = State.Queued
             persistActive()
             DownloadService.sync(ctx)

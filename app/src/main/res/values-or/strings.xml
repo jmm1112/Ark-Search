@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Ark ଲୋଗୋ</string>
+    <string name="widget_logo_desc">Ark Search ଖୋଲିବାକୁ ନମନୀୟ Ark ଲୋଗୋ ସର୍ଟକଟ୍</string>
     <string name="widget_search_desc">Ark ରେ ୱେବ୍ ସନ୍ଧାନ କରନ୍ତୁ</string>
     <string name="widget_pins_desc">ଆପଣଙ୍କ ପିନ୍ ହୋଇଥିବା ସାଇଟ୍‌ଗୁଡ଼ିକ, ଗୋଟିଏ ଟ୍ୟାପ୍ ଦୂରରେ</string>
     <string name="widget_search_name">Ark ସନ୍ଧାନ</string>

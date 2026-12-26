@@ -15,6 +15,8 @@ object PlaylistParser {
         val height: Int,
         val codecs: String,
         val audioGroupId: String,
+        val name: String = "",
+        val frameRate: Double = 0.0,
     )
 
     data class HlsRendition(
@@ -23,6 +25,8 @@ object PlaylistParser {
         val name: String,
         val lang: String,
         val url: String,
+        val isDefault: Boolean = false,
+        val autoSelect: Boolean = false,
     )
 
     data class HlsParseResult(
@@ -49,6 +53,9 @@ object PlaylistParser {
         val segments: List<HlsSegment>,
         val totalDurationSec: Double,
         val mediaSequence: Long = 0L,
+        val initMapByteRange: String = "",
+        val isLive: Boolean = false,
+        val hasEndList: Boolean = true,
     )
 
     data class DashRepresentation(
@@ -168,6 +175,8 @@ object PlaylistParser {
                             name = a["NAME"].orEmpty(),
                             lang = a["LANGUAGE"].orEmpty(),
                             url = resolveUrl(manifestUrl, uri),
+                            isDefault = a["DEFAULT"]?.equals("YES", ignoreCase = true) == true,
+                            autoSelect = a["AUTOSELECT"]?.equals("YES", ignoreCase = true) == true,
                         )
                     }
                 }
@@ -183,6 +192,7 @@ object PlaylistParser {
                     val w = res.substringBefore('x', "0").toIntOrNull() ?: 0
                     val h = res.substringAfter('x', "0").toIntOrNull() ?: 0
                     val bw = (a["BANDWIDTH"] ?: a["AVERAGE-BANDWIDTH"])?.toIntOrNull() ?: 0
+                    val fps = a["FRAME-RATE"]?.toDoubleOrNull() ?: 0.0
                     variants += HlsVariant(
                         url = resolveUrl(manifestUrl, line),
                         bandwidth = bw,
@@ -190,6 +200,8 @@ object PlaylistParser {
                         height = h,
                         codecs = a["CODECS"].orEmpty(),
                         audioGroupId = a["AUDIO"].orEmpty(),
+                        name = a["NAME"].orEmpty(),
+                        frameRate = fps,
                     )
                 }
             }
@@ -203,11 +215,21 @@ object PlaylistParser {
         )
     }
 
+    private fun parseByteRangeSpec(spec: String, fallbackOffset: Long): Pair<String, Long> {
+        val clean = spec.trim()
+        val len = clean.substringBefore('@').toLongOrNull() ?: 0L
+        val off = clean.substringAfter('@', "").toLongOrNull() ?: fallbackOffset
+        if (len <= 0L) return "" to fallbackOffset
+        val end = off + len - 1L
+        return "bytes=$off-$end" to (end + 1L)
+    }
+
     fun parseHlsMediaPlaylist(playlistUrl: String, text: String): HlsMediaPlaylist {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         var drmStatus = DrmStatus.NONE
         var drmDetail = ""
         var initMapUrl = ""
+        var initMapByteRange = ""
         var curMethod = "NONE"
         var curKeyUri = ""
         var curKeyIv = ""
@@ -216,6 +238,8 @@ object PlaylistParser {
         var mediaSequence = 0L
         var nextByteRange = ""
         var lastByteEnd = 0L
+        var hasEndListTag = false
+        var playlistType = ""
         val segments = mutableListOf<HlsSegment>()
 
         for (line in lines) {
@@ -224,27 +248,39 @@ object PlaylistParser {
                 if (drmDetail.isBlank()) drmDetail = detail
             }
             when {
+                line.equals("#EXT-X-ENDLIST", true) -> {
+                    hasEndListTag = true
+                }
+                line.startsWith("#EXT-X-PLAYLIST-TYPE:", true) -> {
+                    playlistType = line.substringAfter(':', "").trim().uppercase()
+                }
                 line.startsWith("#EXT-X-MEDIA-SEQUENCE:", true) -> {
                     mediaSequence = line.substringAfter(':', "").trim().toLongOrNull() ?: 0L
                 }
                 line.startsWith("#EXT-X-MAP:", true) -> {
                     val a = parseAttrs(line.substringAfter(':', ""))
                     a["URI"]?.let { initMapUrl = resolveUrl(playlistUrl, it) }
+                    a["BYTERANGE"]?.let { br ->
+                        val (hdr, _) = parseByteRangeSpec(br, 0L)
+                        if (hdr.isNotBlank()) initMapByteRange = hdr
+                    }
                 }
                 line.startsWith("#EXT-X-KEY:", true) -> {
                     val a = parseAttrs(line.substringAfter(':', ""))
                     curMethod = a["METHOD"]?.uppercase().orEmpty().ifBlank { "NONE" }
-                    curKeyUri = a["URI"]?.let { resolveUrl(playlistUrl, it) }.orEmpty()
-                    curKeyIv = a["IV"].orEmpty()
+                    if (curMethod == "NONE") {
+                        curKeyUri = ""
+                        curKeyIv = ""
+                    } else {
+                        curKeyUri = a["URI"]?.let { resolveUrl(playlistUrl, it) }.orEmpty()
+                        curKeyIv = a["IV"].orEmpty()
+                    }
                 }
                 line.startsWith("#EXT-X-BYTERANGE:", true) -> {
-                    val spec = line.substringAfter(':', "").trim()
-                    val len = spec.substringBefore('@').toLongOrNull() ?: 0L
-                    val off = spec.substringAfter('@', "").toLongOrNull() ?: lastByteEnd
-                    if (len > 0L) {
-                        val end = off + len - 1L
-                        nextByteRange = "bytes=$off-$end"
-                        lastByteEnd = end + 1L
+                    val (hdr, nextOff) = parseByteRangeSpec(line.substringAfter(':', ""), lastByteEnd)
+                    if (hdr.isNotBlank()) {
+                        nextByteRange = hdr
+                        lastByteEnd = nextOff
                     }
                 }
                 line.startsWith("#EXTINF:", true) -> {
@@ -266,6 +302,8 @@ object PlaylistParser {
                 }
             }
         }
+        val effectiveHasEnd = hasEndListTag || playlistType == "VOD"
+        val isLive = !effectiveHasEnd && segments.isNotEmpty()
         return HlsMediaPlaylist(
             drmStatus = drmStatus,
             drmDetail = drmDetail,
@@ -273,6 +311,9 @@ object PlaylistParser {
             segments = segments,
             totalDurationSec = totalDur,
             mediaSequence = mediaSequence,
+            initMapByteRange = initMapByteRange,
+            isLive = isLive,
+            hasEndList = effectiveHasEnd,
         )
     }
 

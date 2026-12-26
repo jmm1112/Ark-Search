@@ -44,6 +44,20 @@ object YtdlpEngine {
         val error: String? = null,
     )
 
+    data class PlaylistEntry(
+        val id: String,
+        val url: String,
+        val title: String,
+        val durationSec: Int = 0,
+        val thumbnailUrl: String = "",
+    )
+
+    data class PlaylistProbeOutput(
+        val title: String = "",
+        val entries: List<PlaylistEntry> = emptyList(),
+        val error: String? = null,
+    )
+
     internal fun formatThrowableReason(t: Throwable): String {
         val chain = generateSequence(t) { cur -> cur.cause?.takeIf { it !== cur } }.toList()
         val root = chain.last()
@@ -285,8 +299,13 @@ object YtdlpEngine {
             if (pMatch != null) {
                 pMatch.groupValues[1].toIntOrNull()?.let { return it }
             }
+            val tokMatch = Regex("""(?:^|[/_=?\-])(?:quality=|res=|h=|hd)?(4320|2160|1440|1080|720|540|480|360|240|144)(?:$|[/_.\-&])""").find(low)
+            if (tokMatch != null) {
+                tokMatch.groupValues[1].toIntOrNull()?.let { return it }
+            }
             if (Regex("""(?:^|[^a-z0-9])(4k|uhd)(?:[^a-z0-9]|$)""").containsMatchIn(low)) return 2160
             if (Regex("""(?:^|[^a-z0-9])2k(?:[^a-z0-9]|$)""").containsMatchIn(low)) return 1440
+            if (Regex("""(?:^|[^a-z0-9])fhd(?:[^a-z0-9]|$)""").containsMatchIn(low)) return 1080
         }
         return 0
     }
@@ -315,6 +334,8 @@ object YtdlpEngine {
         var bestRawAudioKbps = 0
         var sawDrmFormat = false
 
+        var bestDirectAudioUrl = ""
+        var bestDirectAudioScore = -1
         for (i in 0 until formats.length()) {
             val f = formats.optJSONObject(i) ?: continue
             if (f.optBoolean("has_drm", false)) {
@@ -388,8 +409,18 @@ object YtdlpEngine {
                 val abr = f.optDouble("abr", tbr.toDouble()).toInt()
                 if (size > bestRawAudioSize) bestRawAudioSize = size
                 if (abr > bestRawAudioKbps) bestRawAudioKbps = abr
+                val proto = f.optString("protocol", "").lowercase(Locale.ROOT)
+                if (url.startsWith("http", ignoreCase = true) && !proto.contains("m3u8") && !proto.contains("dash")) {
+                    val m4aBonus = if (ext == "m4a" || ext == "aac" || ext == "mp4") 10_000 else 0
+                    val aScore = m4aBonus + abr
+                    if (aScore > bestDirectAudioScore) {
+                        bestDirectAudioScore = aScore
+                        bestDirectAudioUrl = url
+                    }
+                }
                 if (url.startsWith("http") && audios.size < 4) {
                     val fmtId = f.optString("format_id")
+                    val hdrs = extractFormatHeaders(f, j)
                     audios += MediaOption(
                         id = "ytdlp_a_$fmtId",
                         url = pageUrl,
@@ -407,6 +438,12 @@ object YtdlpEngine {
                         ytdlpFormatSpec = fmtId,
                         referer = pageUrl,
                         posterUrl = thumb,
+                        directAudioUrl = url.takeIf { !proto.contains("m3u8") && !proto.contains("dash") }.orEmpty(),
+                        directVideoUrl = url.takeIf { !proto.contains("m3u8") && !proto.contains("dash") }.orEmpty(),
+                        manifestUrl = f.optString("manifest_url").takeIf { it.startsWith("http") }
+                            ?: url.takeIf { proto.contains("m3u8") || url.contains(".m3u8", true) }.orEmpty(),
+                        streamProtocol = proto,
+                        httpHeaders = hdrs,
                     )
                 }
             }
@@ -436,6 +473,23 @@ object YtdlpEngine {
             return est to (est > 0L)
         }
 
+        fun streamFieldsFor(f: JSONObject, hasA: Boolean): StreamTransportInfo {
+            val rawUrl = f.optString("url").trim()
+            val proto = f.optString("protocol").trim().lowercase(Locale.ROOT)
+            val manUrl = f.optString("manifest_url").trim()
+            val hdrs = extractFormatHeaders(f, j)
+            val isHls = proto.contains("m3u8") || manUrl.contains(".m3u8", true) || rawUrl.contains(".m3u8", true)
+            val isDash = proto.contains("dash") || manUrl.contains(".mpd", true) || rawUrl.contains(".mpd", true)
+            val effManifest = when {
+                isHls -> manUrl.takeIf { it.startsWith("http") } ?: rawUrl.takeIf { it.startsWith("http") }.orEmpty()
+                isDash -> manUrl.takeIf { it.startsWith("http") }.orEmpty()
+                else -> ""
+            }
+            val effDirectV = if (!isHls && !isDash && rawUrl.startsWith("http")) rawUrl else ""
+            val effDirectA = if (!hasA && !isHls && !isDash && bestDirectAudioUrl.startsWith("http")) bestDirectAudioUrl else ""
+            return StreamTransportInfo(effDirectV, effDirectA, effManifest, proto, hdrs)
+        }
+
         val sortedHeights = bestByHeight.keys.sortedDescending()
         val videoList = mutableListOf<MediaOption>()
         // Standard quality rungs (Seal-style): show Original for best height without duplicating an identical row
@@ -448,6 +502,7 @@ object YtdlpEngine {
             val spec = if (hasA) "$fmtId/bv*+ba/b" else "$fmtId+ba/bv*+ba/b"
             val tbr = effectiveFormatBitrateKbps(bestFmt)
             val (sizeBytes, isEst) = computeCombinedVideoSize(bestFmt, hasA, tbr)
+            val tr = streamFieldsFor(bestFmt, hasA)
             videoList += MediaOption(
                 id = "ytdlp_v_best",
                 url = pageUrl,
@@ -473,6 +528,11 @@ object YtdlpEngine {
                 ytdlpFormatSpec = spec,
                 referer = pageUrl,
                 posterUrl = thumb,
+                directVideoUrl = tr.directVideoUrl,
+                directAudioUrl = tr.directAudioUrl,
+                manifestUrl = tr.manifestUrl,
+                streamProtocol = tr.protocol,
+                httpHeaders = tr.headers,
             )
         } else {
             // Single/unlabeled format or direct root-level video metadata (common on short-video & generic sites)
@@ -495,6 +555,7 @@ object YtdlpEngine {
             } else {
                 "bv*+ba/b"
             }
+            val tr = streamFieldsFor(fallbackFmt, hasA)
             videoList += MediaOption(
                 id = "ytdlp_v_best",
                 url = pageUrl,
@@ -520,6 +581,11 @@ object YtdlpEngine {
                 ytdlpFormatSpec = spec,
                 referer = pageUrl,
                 posterUrl = thumb,
+                directVideoUrl = tr.directVideoUrl,
+                directAudioUrl = tr.directAudioUrl,
+                manifestUrl = tr.manifestUrl,
+                streamProtocol = tr.protocol,
+                httpHeaders = tr.headers,
             )
         }
         for (h in sortedHeights.drop(1).take(7)) {
@@ -530,6 +596,7 @@ object YtdlpEngine {
             val spec = if (hasA) "$fmtId/bv*[height<=$h]+ba/b[height<=$h]" else "$fmtId+ba/bv*[height<=$h]+ba/b[height<=$h]"
             val tbr = effectiveFormatBitrateKbps(f)
             val (sizeBytes, isEst) = computeCombinedVideoSize(f, hasA, tbr)
+            val tr = streamFieldsFor(f, hasA)
             videoList += MediaOption(
                 id = "ytdlp_v_${h}_$fmtId",
                 url = pageUrl,
@@ -555,18 +622,25 @@ object YtdlpEngine {
                 ytdlpFormatSpec = spec,
                 referer = pageUrl,
                 posterUrl = thumb,
+                directVideoUrl = tr.directVideoUrl,
+                directAudioUrl = tr.directAudioUrl,
+                manifestUrl = tr.manifestUrl,
+                streamProtocol = tr.protocol,
+                httpHeaders = tr.headers,
             )
         }
 
-        // One-tap Audio-only targets (M4A, MP3, Opus) via FFmpeg postprocessor
+        // One-tap Audio-only targets (M4A, MP3, Opus, WAV) via FFmpeg postprocessor (VRKA-Android / AIO inspired)
         val oneTapAudio = listOf(
             Triple("m4a", "M4A · Best", "audio/mp4"),
             Triple("mp3", "MP3 · Compatible", "audio/mpeg"),
             Triple("opus", "Opus · Small", "audio/opus"),
+            Triple("wav", "WAV · Lossless", "audio/wav"),
         ).map { (fmt, label, mime) ->
             val estKbps = when (fmt) {
                 "mp3" -> 192
                 "opus" -> 128
+                "wav" -> 1411
                 else -> bestAudioKbps.takeIf { it > 0 } ?: 128
             }
             val estSize = if (fmt == "m4a" && bestAudioSize > 0L) bestAudioSize else estimateMediaSizeBytes(estKbps, dur)
@@ -636,6 +710,26 @@ object YtdlpEngine {
             audios = (oneTapAudio + audios).distinctBy { it.id },
             subtitles = subs,
         )
+    }
+
+    private data class StreamTransportInfo(
+        val directVideoUrl: String,
+        val directAudioUrl: String,
+        val manifestUrl: String,
+        val protocol: String,
+        val headers: Map<String, String>,
+    )
+
+    internal fun extractFormatHeaders(f: JSONObject, rootJson: JSONObject? = null): Map<String, String> {
+        val raw = f.optJSONObject("http_headers") ?: rootJson?.optJSONObject("http_headers") ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        val keys = raw.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = raw.optString(k)
+            if (k.isNotBlank() && v.isNotBlank()) out[k] = v
+        }
+        return out
     }
 
     internal fun parseYtdlpDetailLine(line: String): String {
@@ -771,11 +865,21 @@ object YtdlpEngine {
                     addOption("-x")
                     addOption("--audio-format", option.audioConvertFormat)
                     addOption("--audio-quality", "0")
+                    if (option.embedMetadata) {
+                        addOption("--embed-metadata")
+                        if (option.audioConvertFormat.lowercase(Locale.ROOT) in setOf("mp3", "m4a", "flac", "opus")) {
+                            addOption("--embed-thumbnail")
+                        }
+                    }
                 } else {
                     addOption("-f", formatOverride ?: option.ytdlpFormatSpec.ifBlank { buildFallbackFormatSpec(option) })
                     if (option.kind == MediaKind.VIDEO) {
                         addOption("--merge-output-format", "mp4")
                         addOption("--postprocessor-args", "Merger+ffmpeg:-movflags +faststart")
+                        if (option.embedMetadata) {
+                            addOption("--embed-metadata")
+                            addOption("--embed-thumbnail")
+                        }
                     }
                 }
                 // youtubedl-android requires exact binary name "libaria2c.so" so it injects --ca-certificate & --summary-interval.
@@ -916,15 +1020,370 @@ object YtdlpEngine {
         runCatching { YoutubeDL.getInstance().destroyProcessById(jobId) }
     }
 
-    suspend fun updateExtractors(ctx: Context): String = withContext(Dispatchers.IO) {
+    fun installedVersion(ctx: Context): String? {
+        if (!ensureInitialized(ctx)) return null
+        return runCatching {
+            YoutubeDL.getInstance().version(ctx.applicationContext)
+                ?: YoutubeDL.getInstance().versionName(ctx.applicationContext)
+        }.getOrNull()
+    }
+
+    suspend fun updateExtractors(ctx: Context, preferNightly: Boolean = true): String = withContext(Dispatchers.IO) {
+        if (!ensureInitialized(ctx)) {
+            initialized = false
+            if (!ensureInitialized(ctx)) {
+                val detail = lastInitError?.takeIf { it.isNotBlank() }
+                return@withContext if (detail != null) "Update failed: $detail" else "Update failed"
+            }
+        }
+        val app = ctx.applicationContext
+        val channels = if (preferNightly) {
+            listOf(YoutubeDL.UpdateChannel._NIGHTLY, YoutubeDL.UpdateChannel._STABLE)
+        } else {
+            listOf(YoutubeDL.UpdateChannel._STABLE, YoutubeDL.UpdateChannel._NIGHTLY)
+        }
+        var lastErr: Throwable? = null
+        for (ch in channels) {
+            val res = runCatching { YoutubeDL.getInstance().updateYoutubeDL(app, ch) }
+            val status = res.getOrNull()
+            if (status != null) {
+                return@withContext status.name
+            }
+            val err = res.exceptionOrNull()
+            if (err != null) {
+                lastErr = err
+                Log.w(TAG, "updateExtractors failed on channel ${ch.apiUrl}", err)
+            }
+        }
+        val reason = lastErr?.let { formatThrowableReason(it) }?.takeIf { it.isNotBlank() }
+        if (reason != null) "Update failed: $reason" else "Update failed"
+    }
+
+    internal fun isPlaylistUrl(rawUrl: String): Boolean {
+        val low = rawUrl.lowercase(Locale.ROOT)
+        return "list=" in low || "/playlist" in low || "/playlists" in low ||
+            "/sets/" in low || "/album/" in low || "/channel/" in low
+    }
+
+    internal fun parsePlaylistJson(sourceUrl: String, j: JSONObject): PlaylistProbeOutput {
+        val title = cleanMediaTitle(j.optString("title").ifBlank { j.optString("playlist_title") })
+        val arr = j.optJSONArray("entries")
+        if (arr == null || arr.length() == 0) {
+            val singleUrl = j.optString("webpage_url").ifBlank { sourceUrl }
+            val singleTitle = cleanMediaTitle(j.optString("title"))
+            if (singleUrl.startsWith("http", ignoreCase = true) && singleTitle.isNotBlank()) {
+                return PlaylistProbeOutput(
+                    title = singleTitle,
+                    entries = listOf(
+                        PlaylistEntry(
+                            id = j.optString("id").ifBlank { "1" },
+                            url = singleUrl,
+                            title = singleTitle,
+                            durationSec = j.optDouble("duration", 0.0).toInt().coerceAtLeast(0),
+                            thumbnailUrl = j.optString("thumbnail"),
+                        ),
+                    ),
+                )
+            }
+            return PlaylistProbeOutput(title = title, entries = emptyList())
+        }
+        val entries = mutableListOf<PlaylistEntry>()
+        for (i in 0 until minOf(arr.length(), 150)) {
+            val item = arr.optJSONObject(i) ?: continue
+            val rawId = item.optString("id").ifBlank { "${i + 1}" }
+            val rawEntryUrl = item.optString("url").ifBlank { item.optString("webpage_url") }
+            val resolvedUrl = when {
+                rawEntryUrl.startsWith("http", ignoreCase = true) -> rawEntryUrl
+                rawEntryUrl.isNotBlank() && isYouTubeUrl(sourceUrl) -> "https://www.youtube.com/watch?v=$rawEntryUrl"
+                rawEntryUrl.isNotBlank() -> runCatching { java.net.URI(sourceUrl).resolve(rawEntryUrl).toString() }.getOrDefault("")
+                item.optString("id").isNotBlank() && isYouTubeUrl(sourceUrl) -> "https://www.youtube.com/watch?v=${item.optString("id")}"
+                else -> ""
+            }
+            if (!resolvedUrl.startsWith("http", ignoreCase = true)) continue
+            val entryTitle = cleanMediaTitle(item.optString("title")).ifBlank { "Video ${i + 1}" }
+            if (entryTitle.equals("[Deleted video]", true) || entryTitle.equals("[Private video]", true)) continue
+            val thumb = item.optString("thumbnail").ifBlank {
+                val thumbs = item.optJSONArray("thumbnails")
+                if (thumbs != null && thumbs.length() > 0) {
+                    thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+                } else ""
+            }
+            entries += PlaylistEntry(
+                id = rawId,
+                url = resolvedUrl,
+                title = entryTitle,
+                durationSec = item.optDouble("duration", 0.0).toInt().coerceAtLeast(0),
+                thumbnailUrl = thumb,
+            )
+        }
+        return PlaylistProbeOutput(title = title, entries = entries)
+    }
+
+    /** Fast flat-playlist probe (AIO-Video-Downloader / Seal pattern) returning selectable entries without downloading each page. */
+    suspend fun probePlaylist(
+        ctx: Context,
+        rawUrl: String,
+        referer: String = "",
+        cookieNetscape: String = "",
+        maxItems: Int = 100,
+    ): PlaylistProbeOutput = withContext(Dispatchers.IO) {
+        if (!rawUrl.startsWith("http", ignoreCase = true)) {
+            return@withContext PlaylistProbeOutput(error = "Unsupported URL")
+        }
         if (!ensureInitialized(ctx)) {
             val detail = lastInitError?.takeIf { it.isNotBlank() }
-            return@withContext if (detail != null) "Update failed: $detail" else "Update failed"
+            return@withContext PlaylistProbeOutput(
+                error = if (detail != null) "Extractor unavailable ($detail)" else "Extractor unavailable",
+            )
         }
-        runCatching {
-            val status = YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext)
-            status?.name ?: "DONE"
-        }.getOrElse { formatThrowableReason(it) }
+        val targetUrl = normalizeExtractorUrl(rawUrl)
+        val cookieFile = writeTempCookies(ctx, cookieNetscape)
+        try {
+            val req = YoutubeDLRequest(targetUrl).apply {
+                addOption("--flat-playlist")
+                addOption("--dump-single-json")
+                addOption("--no-warnings")
+                addOption("--ignore-errors")
+                addOption("--playlist-end", maxItems.coerceIn(1, 150).toString())
+                addOption("--socket-timeout", "20")
+                if (!isYouTubeUrl(targetUrl) && referer.isNotBlank()) addOption("--referer", referer)
+                if (cookieFile != null && !isYouTubeUrl(targetUrl)) addOption("--cookies", cookieFile.absolutePath)
+            }
+            val res = YoutubeDL.getInstance().execute(req, "pl_${UUID.randomUUID()}", null)
+            val stdout = res.out.orEmpty().trim()
+            val stderr = res.err.orEmpty().trim()
+            val jsonLine = stdout.lines().lastOrNull { it.trimStart().startsWith("{") }.orEmpty()
+            if (jsonLine.isBlank()) {
+                val errLine = stderr.lines().firstOrNull { it.isNotBlank() }?.take(140) ?: "No items found"
+                return@withContext PlaylistProbeOutput(error = errLine)
+            }
+            parsePlaylistJson(targetUrl, JSONObject(jsonLine))
+        } catch (t: Throwable) {
+            PlaylistProbeOutput(error = extractErrorSummary(t))
+        } finally {
+            cookieFile?.delete()
+        }
+    }
+
+    private fun runFfmpeg(
+        ctx: Context,
+        outFile: File,
+        args: List<String>,
+        downloadId: Long = -1L,
+        minOutputBytes: Long = 1024L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        if (isCancelled() || !ensureInitialized(ctx)) return false
+        val ffmpegBin = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        if (!ffmpegBin.exists()) return false
+        val packagesDir = File(ctx.noBackupFilesDir, "youtubedl-android/packages")
+        val ldPath = listOf(
+            File(packagesDir, "ffmpeg/usr/lib").absolutePath,
+            File(packagesDir, "python/usr/lib").absolutePath,
+            File(packagesDir, "aria2c/usr/lib").absolutePath,
+        ).joinToString(":")
+        return runCatching {
+            if (isCancelled()) return false
+            outFile.delete()
+            val pb = ProcessBuilder(
+                listOf(
+                    ffmpegBin.absolutePath,
+                    "-y",
+                    "-analyzeduration", "20M",
+                    "-probesize", "20M",
+                    "-err_detect", "ignore_err",
+                    "-fflags", "+genpts+discardcorrupt",
+                ) + args,
+            ).apply {
+                redirectErrorStream(true)
+                environment()["LD_LIBRARY_PATH"] = ldPath
+            }
+            val proc = pb.start()
+            if (downloadId >= 0L) DownloadEngine.registry.registerProcess(downloadId, proc)
+            try {
+                proc.inputStream.bufferedReader().use { r ->
+                    while (!isCancelled() && r.readLine() != null) { /* drain stdout/stderr */ }
+                }
+                if (isCancelled()) {
+                    runCatching { proc.destroyForcibly() }
+                    outFile.delete()
+                    return false
+                }
+                val code = proc.waitFor()
+                val ok = code == 0 && outFile.isFile && outFile.length() >= minOutputBytes
+                if (!ok) outFile.delete()
+                ok
+            } finally {
+                if (downloadId >= 0L) DownloadEngine.registry.unregisterProcess(downloadId, proc)
+            }
+        }.onFailure {
+            Log.w(TAG, "FFmpeg command failed", it)
+            outFile.delete()
+        }.getOrDefault(false)
+    }
+
+    /** Formats seconds as HH:MM:SS for FFmpeg -ss / -to arguments. */
+    internal fun formatFfmpegTime(seconds: Int): String {
+        val s = seconds.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, sec)
+    }
+
+    /** Trims a media file locally via FFmpeg (VRKA-Android style): fast stream copy first, re-encode fallback. */
+    fun trimMedia(
+        ctx: Context,
+        inputFile: File,
+        outFile: File,
+        startSec: Int,
+        endSec: Int,
+        downloadId: Long = -1L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        val hasStart = startSec > 0
+        val hasEnd = endSec > startSec
+        if (!hasStart && !hasEnd) return false
+        val rangeArgs = buildList {
+            if (hasStart) { add("-ss"); add(formatFfmpegTime(startSec)) }
+            add("-i"); add(inputFile.absolutePath)
+            if (hasEnd) {
+                add("-t"); add(formatFfmpegTime(endSec - startSec.coerceAtLeast(0)))
+            }
+        }
+        val isAudioOnly = outFile.extension.lowercase(Locale.ROOT) in setOf("mp3", "m4a", "opus", "wav", "ogg", "flac")
+        val fastArgs = rangeArgs + listOf("-c", "copy", "-avoid_negative_ts", "make_zero") +
+            (if (outFile.extension.equals("mp4", true) || outFile.extension.equals("m4a", true)) listOf("-movflags", "+faststart") else emptyList()) +
+            outFile.absolutePath
+        if (runFfmpeg(ctx, outFile, fastArgs, downloadId, minOutputBytes = 1024L, isCancelled = isCancelled)) {
+            return true
+        }
+        if (isCancelled() || isAudioOnly) return false
+        val reencodeArgs = rangeArgs + listOf(
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", outFile.absolutePath,
+        )
+        return runFfmpeg(ctx, outFile, reencodeArgs, downloadId, minOutputBytes = 1024L, isCancelled = isCancelled)
+    }
+
+    /** Container-aware subtitle embedding via FFmpeg (VRKA-Android style): mov_text for MP4, webvtt for WebM, srt/copy for MKV. */
+    fun embedSubtitleIntoVideo(
+        ctx: Context,
+        videoFile: File,
+        subtitleFile: File,
+        lang: String,
+        outFile: File,
+        downloadId: Long = -1L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        if (!videoFile.isFile || !subtitleFile.isFile || subtitleFile.length() == 0L) return false
+        val ext = outFile.extension.lowercase(Locale.ROOT)
+        val subCodec = when (ext) {
+            "mp4", "m4v", "mov" -> "mov_text"
+            "webm" -> "webvtt"
+            else -> "srt"
+        }
+        val cleanLang = lang.trim().lowercase(Locale.ROOT).take(3).ifBlank { "und" }
+        val args = buildList {
+            add("-i"); add(videoFile.absolutePath)
+            add("-i"); add(subtitleFile.absolutePath)
+            add("-map"); add("0:v:0")
+            add("-map"); add("0:a?")
+            add("-map"); add("1:0")
+            add("-c:v"); add("copy")
+            add("-c:a"); add("copy")
+            add("-c:s"); add(subCodec)
+            add("-metadata:s:s:0"); add("language=$cleanLang")
+            if (ext == "mp4" || ext == "m4v" || ext == "mov") {
+                add("-movflags"); add("+faststart")
+            }
+            add(outFile.absolutePath)
+        }
+        val ok = runFfmpeg(ctx, outFile, args, downloadId, minOutputBytes = maxOf(1024L, videoFile.length() / 2L), isCancelled = isCancelled)
+        if (!ok) return false
+        return MediaOutputValidator.isPlausibleMuxedOutput(videoFile.length(), outFile.length())
+    }
+
+    /** Optional H.264 compatibility mode transcode (VRKA-Android style) for universal playback across older phones & editors. */
+    fun transcodeToH264(
+        ctx: Context,
+        inputFile: File,
+        outFile: File,
+        downloadId: Long = -1L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        val args = listOf(
+            "-i", inputFile.absolutePath,
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "22",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "160k",
+            "-movflags", "+faststart",
+            outFile.absolutePath,
+        )
+        return runFfmpeg(ctx, outFile, args, downloadId, minOutputBytes = 4096L, isCancelled = isCancelled)
+    }
+
+    /**
+     * Embeds title metadata and optional cover art into standard containers (VRKA-Android / AIO style).
+     * Falls back cleanly to metadata-only if attaching cover art fails for the container format.
+     */
+    fun embedMetadataAndCover(
+        ctx: Context,
+        inputFile: File,
+        outFile: File,
+        title: String,
+        coverImageFile: File? = null,
+        downloadId: Long = -1L,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        if (!inputFile.isFile || inputFile.length() == 0L || isCancelled()) return false
+        val cleanTitle = title.replace('\n', ' ').replace('\r', ' ').trim().take(180)
+        val ext = outFile.extension.lowercase(Locale.ROOT)
+        val supportsCover = ext in setOf("mp4", "m4a", "mkv", "mp3")
+        val hasCover = supportsCover && coverImageFile != null && coverImageFile.isFile && coverImageFile.length() > 256L
+        if (cleanTitle.isBlank() && !hasCover) return false
+
+        if (hasCover) {
+            val coverArgs = buildList {
+                add("-i"); add(inputFile.absolutePath)
+                add("-i"); add(coverImageFile!!.absolutePath)
+                add("-map"); add("0")
+                add("-map"); add("1")
+                add("-c"); add("copy")
+                if (ext == "mp3") {
+                    add("-id3v2_version"); add("3")
+                    add("-metadata:s:v"); add("title=Album cover")
+                    add("-metadata:s:v"); add("comment=Cover (front)")
+                } else if (ext == "mp4" || ext == "m4a") {
+                    add("-disposition:v:0"); add("attached_pic")
+                }
+                if (cleanTitle.isNotBlank()) {
+                    add("-metadata"); add("title=$cleanTitle")
+                }
+                if (ext == "mp4" || ext == "m4a") {
+                    add("-movflags"); add("+faststart")
+                }
+                add(outFile.absolutePath)
+            }
+            if (runFfmpeg(ctx, outFile, coverArgs, downloadId, minOutputBytes = 1024L, isCancelled = isCancelled)) {
+                return true
+            }
+        }
+        if (cleanTitle.isBlank() || isCancelled()) return false
+        val metaOnlyArgs = buildList {
+            add("-i"); add(inputFile.absolutePath)
+            add("-map"); add("0")
+            add("-c"); add("copy")
+            add("-metadata"); add("title=$cleanTitle")
+            if (ext == "mp4" || ext == "m4a") {
+                add("-movflags"); add("+faststart")
+            }
+            add(outFile.absolutePath)
+        }
+        return runFfmpeg(ctx, outFile, metaOnlyArgs, downloadId, minOutputBytes = 1024L, isCancelled = isCancelled)
     }
 
     /**
@@ -957,7 +1416,16 @@ object YtdlpEngine {
                 fun runFfmpeg(args: List<String>): Boolean = runCatching {
                     if (isCancelled()) return false
                     outFile.delete()
-                    val pb = ProcessBuilder(listOf(ffmpegBin.absolutePath, "-y", "-fflags", "+genpts+discardcorrupt") + args).apply {
+                    val pb = ProcessBuilder(
+                        listOf(
+                            ffmpegBin.absolutePath,
+                            "-y",
+                            "-analyzeduration", "20M",
+                            "-probesize", "20M",
+                            "-err_detect", "ignore_err",
+                            "-fflags", "+genpts+discardcorrupt",
+                        ) + args,
+                    ).apply {
                         redirectErrorStream(true)
                         environment()["LD_LIBRARY_PATH"] = ldPath
                     }

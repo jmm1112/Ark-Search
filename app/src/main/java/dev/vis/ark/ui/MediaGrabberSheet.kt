@@ -99,6 +99,7 @@ import dev.vis.ark.media.SourceKind
 import dev.vis.ark.media.TabMediaSnapshot
 import dev.vis.ark.media.YtdlpEngine
 import dev.vis.ark.media.formatMediaDuration
+import dev.vis.ark.media.parseMediaTimestamp
 import dev.vis.ark.media.sanitizeMediaFilename
 import dev.vis.ark.t
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +156,12 @@ fun MediaGrabberSheet(
     var userPickedOption by remember(tab.id, tab.url) { mutableStateOf(false) }
     var selectedOption by remember(tab.id, tab.url) { mutableStateOf<MediaOption?>(null) }
     var selectedSubtitleUrl by remember(tab.id, tab.url) { mutableStateOf("") }
+    var embedSubtitles by remember(tab.id, tab.url) { mutableStateOf(Prefs.mediaEmbedSubtitles) }
+    var embedMetadata by remember(tab.id, tab.url) { mutableStateOf(Prefs.mediaEmbedMetadata) }
+    var convertToH264 by remember(tab.id, tab.url) { mutableStateOf(Prefs.mediaForceH264) }
+    var showClipOptions by remember(tab.id, tab.url) { mutableStateOf(false) }
+    var trimStartText by remember(tab.id, tab.url) { mutableStateOf("") }
+    var trimEndText by remember(tab.id, tab.url) { mutableStateOf("") }
     var filename by remember(tab.id, tab.url) { mutableStateOf("") }
     var filenameEdited by remember(tab.id, tab.url) { mutableStateOf(false) }
     var waitForWifi by remember(tab.id, tab.url) {
@@ -164,6 +171,12 @@ fun MediaGrabberSheet(
     var previewImage by remember(tab.id, tab.url) { mutableStateOf<MediaOption?>(null) }
     var queuedCount by remember(tab.id, tab.url) { mutableIntStateOf(0) }
     var updatingExtractor by remember { mutableStateOf(false) }
+    var extractorVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Prefs.mediaYtdlpEnabled) {
+        if (Prefs.mediaYtdlpEnabled) {
+            extractorVersion = withContext(Dispatchers.IO) { YtdlpEngine.installedVersion(ctx) }
+        }
+    }
     val scope = rememberCoroutineScope()
     val thumbCache = remember(tab.id, tab.url) { LruCache<String, ImageBitmap>(64) }
     val cookieCache = remember(tab.id, tab.url) { ConcurrentHashMap<String, String>() }
@@ -173,7 +186,10 @@ fun MediaGrabberSheet(
         selectedOption = opt
         if (opt != null && !filenameEdited) {
             val ext = opt.audioConvertFormat.ifBlank { opt.ext }.ifBlank { "mp4" }
-            filename = sanitizeMediaFilename(opt.title.ifBlank { snapshot.pageTitle }, ext)
+            val preferredTitle = opt.title.ifBlank {
+                opt.dispositionName.substringBeforeLast('.').ifBlank { snapshot.pageTitle }
+            }
+            filename = sanitizeMediaFilename(preferredTitle, ext)
         }
     }
 
@@ -479,11 +495,12 @@ fun MediaGrabberSheet(
                                         updatingExtractor = true
                                         scope.launch {
                                             val res = YtdlpEngine.updateExtractors(ctx)
+                                            extractorVersion = withContext(Dispatchers.IO) { YtdlpEngine.installedVersion(ctx) }
                                             updatingExtractor = false
                                             val note = when (res) {
                                                 "DONE" -> "Site extractors updated".t
                                                 "ALREADY_UP_TO_DATE" -> "Site extractors are up to date".t
-                                                else -> res
+                                                else -> res.ifBlank { "Update failed".t }
                                             }
                                             Browser.host?.snack(note)
                                             rescanNonce++
@@ -505,6 +522,15 @@ fun MediaGrabberSheet(
                                 Text(if (updatingExtractor) "Updating…".t else "Update extractor".t)
                             }
                         }
+                    }
+                    val ver = extractorVersion?.takeIf { it.isNotBlank() }
+                    if (Prefs.mediaYtdlpEnabled && ver != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Extractor v$ver",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -569,6 +595,147 @@ fun MediaGrabberSheet(
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("media_pair_sub_${sub.id}"),
                             )
                         }
+                        if (selectedSubtitleUrl.isNotBlank()) {
+                            item(key = "embed_sub_toggle") {
+                                FilterChip(
+                                    selected = embedSubtitles,
+                                    onClick = { embedSubtitles = !embedSubtitles },
+                                    label = { Text("Embed in video".t) },
+                                    leadingIcon = if (embedSubtitles) ({ MIcon(Sym.Check, null, Modifier.size(16.dp)) }) else null,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("media_embed_sub_chip"),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (!activeChoice.isPartialBuffer && (activeChoice.kind == MediaKind.VIDEO || activeChoice.kind == MediaKind.AUDIO)) {
+                    val startParsed = parseMediaTimestamp(trimStartText)
+                    val endParsed = parseMediaTimestamp(trimEndText)
+                    val trimInvalid = (trimStartText.isNotBlank() && startParsed == null) ||
+                        (trimEndText.isNotBlank() && endParsed == null) ||
+                        (startParsed != null && endParsed != null && endParsed <= startParsed)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cs.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { showClipOptions = !showClipOptions }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .testTag("media_clip_options_toggle"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MIcon(Sym.Settings, null, Modifier.size(18.dp), tint = cs.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Clip & format options".t, style = MaterialTheme.typography.titleSmall)
+                                    val summary = buildList {
+                                        if (activeChoice.kind == MediaKind.VIDEO && convertToH264) add("H.264")
+                                        if (embedMetadata) add("Tags".t)
+                                        if (startParsed != null && startParsed > 0 || (endParsed != null && endParsed > (startParsed ?: 0))) {
+                                            add("Trimmed".t)
+                                        }
+                                    }.joinToString(" · ")
+                                    if (summary.isNotBlank()) {
+                                        Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                                MIcon(
+                                    if (showClipOptions) Sym.KeyboardArrowUp else Sym.KeyboardArrowDown,
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = cs.onSurfaceVariant,
+                                )
+                            }
+                            if (showClipOptions) {
+                                Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                                    if (activeChoice.kind == MediaKind.VIDEO) {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .toggleable(value = convertToH264, role = Role.Switch) { convertToH264 = it }
+                                                .heightIn(min = 48.dp)
+                                                .padding(vertical = 4.dp)
+                                                .testTag("media_h264_compat_toggle"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("H.264 compatibility".t, style = MaterialTheme.typography.bodyMedium)
+                                                Text(
+                                                    "Re-encode AV1/VP9 to play on all devices".t,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = cs.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Switch(checked = convertToH264, onCheckedChange = null)
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .toggleable(value = embedMetadata, role = Role.Switch) { embedMetadata = it }
+                                            .heightIn(min = 48.dp)
+                                            .padding(vertical = 4.dp)
+                                            .testTag("media_embed_metadata_toggle"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Embed metadata & cover art".t, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "Save title and thumbnail inside supported files".t,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(checked = embedMetadata, onCheckedChange = null)
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = trimStartText,
+                                            onValueChange = { trimStartText = it },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            label = { Text("Start (MM:SS)".t) },
+                                            placeholder = { Text("0:00") },
+                                            isError = trimStartText.isNotBlank() && startParsed == null,
+                                            modifier = Modifier.weight(1f).testTag("media_trim_start_input"),
+                                        )
+                                        OutlinedTextField(
+                                            value = trimEndText,
+                                            onValueChange = { trimEndText = it },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            label = { Text("End (MM:SS)".t) },
+                                            placeholder = { Text("1:30") },
+                                            isError = trimEndText.isNotBlank() && (endParsed == null || (startParsed != null && endParsed <= startParsed)),
+                                            modifier = Modifier.weight(1f).testTag("media_trim_end_input"),
+                                        )
+                                    }
+                                    if (trimInvalid) {
+                                        Text(
+                                            "Enter valid MM:SS timestamps with end after start".t,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.error,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -629,12 +796,18 @@ fun MediaGrabberSheet(
                             val pairedSub = if (activeTab == MediaTab.VIDEO && selectedSubtitleUrl.isNotBlank()) {
                                 snapshot.subtitles.firstOrNull { it.url == selectedSubtitleUrl }
                             } else null
-                            val optionToQueue = if (pairedSub != null) {
-                                activeChoice.copy(
-                                    subtitleUrl = pairedSub.url,
-                                    subtitleLang = pairedSub.subtitleLang,
-                                )
-                            } else activeChoice
+                            val parsedStart = parseMediaTimestamp(trimStartText) ?: 0
+                            val parsedEnd = parseMediaTimestamp(trimEndText) ?: 0
+                            val validEnd = if (parsedEnd > parsedStart) parsedEnd else 0
+                            val optionToQueue = activeChoice.copy(
+                                subtitleUrl = pairedSub?.url ?: activeChoice.subtitleUrl,
+                                subtitleLang = pairedSub?.subtitleLang ?: activeChoice.subtitleLang,
+                                embedSubtitles = pairedSub != null && embedSubtitles,
+                                convertToH264 = activeChoice.kind == MediaKind.VIDEO && convertToH264,
+                                trimStartSec = parsedStart.coerceAtLeast(0),
+                                trimEndSec = validEnd,
+                                embedMetadata = embedMetadata,
+                            )
                             Downloads.enqueueMedia(
                                 ctx = ctx,
                                 option = optionToQueue,
@@ -654,8 +827,11 @@ fun MediaGrabberSheet(
                     MIcon(Sym.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (readyImageBatch) "Download %s images".t(selectedImages.size)
-                        else "Download".t,
+                        when {
+                            readyImageBatch -> "Download %s images".t(selectedImages.size)
+                            activeChoice?.isLive == true -> "Record live".t
+                            else -> "Download".t
+                        },
                     )
                 }
             }
@@ -723,9 +899,14 @@ private fun OptionListSection(
             }
             val metaParts = buildList {
                 add(sourceTag)
+                if (opt.isLive) add("LIVE")
                 val durStr = formatMediaDuration(opt.durationSec)
-                if (opt.isPartialBuffer) {
-                    add("Partial buffer".t)
+                if (opt.sourceKind == SourceKind.MSE) {
+                    if (opt.isPartialBuffer) {
+                        add("Partial buffer".t)
+                    } else {
+                        add("Full Blob")
+                    }
                 } else if (durStr.isNotBlank()) {
                     add(durStr)
                 }
@@ -736,7 +917,7 @@ private fun OptionListSection(
                     add("${opt.bitrateKbps} kbps")
                 }
                 if (opt.videoCodec.isNotBlank()) add(opt.videoCodec)
-                if (opt.fps >= 45) add("${opt.fps}fps")
+                if (opt.fps >= 24) add("${opt.fps}fps")
                 if (opt.audioCodec.isNotBlank() && opt.kind == MediaKind.VIDEO && opt.videoCodec.isBlank()) {
                     add(opt.audioCodec)
                 }

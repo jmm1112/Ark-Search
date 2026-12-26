@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="widget_logo_name">Logo Ark</string>
+    <string name="widget_logo_desc">Scorciatoia flessibile del logo Ark per aprire Ark Search</string>
     <string name="widget_search_desc">Cerca sul web con Ark</string>
     <string name="widget_pins_desc">I tuoi siti fissati, a un tocco</string>
     <string name="widget_search_name">Ricerca di Ark</string>
