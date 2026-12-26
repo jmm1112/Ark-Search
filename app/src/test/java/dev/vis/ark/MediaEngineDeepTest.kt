@@ -876,6 +876,21 @@ class MediaEngineDeepTest {
         assertTrue(NewPipeEngine.isSupportedUrl("https://artist.bandcamp.com/track/song"))
         assertFalse(NewPipeEngine.isSupportedUrl("https://example.com/video.mp4"))
     }
+
+    @Test
+    fun isSingleStreamOnlyHostDetectsYouTubeAndStrictCdns() {
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://rr1---sn-4g5edn6s.googlevideo.com/videoplayback?expire=123"))
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://www.youtube.com/watch?v=12345"))
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://youtu.be/12345"))
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://v16-webapp-prime.tiktok.com/video/tos/"))
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://video.twimg.com/ext_tw_video/123.mp4"))
+        assertTrue(MediaDownloadRunner.isSingleStreamOnlyHost("https://scontent.cdninstagram.com/v/t50.2886-16/123.mp4"))
+
+        assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://archive.org/download/video/file.mp4"))
+        assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://github.com/user/repo/releases/download/v1/file.zip"))
+        assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
+        assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://example.com/media/sample.mp4"))
+    }
 }
 
 

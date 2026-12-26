@@ -24,8 +24,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -2998,6 +3004,11 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
     var found by remember { mutableStateOf<List<dev.vis.ark.browser.Addons.Found>?>(null) }
     var searchError by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<org.mozilla.geckoview.WebExtension?>(null) }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var dragItemIndex by remember { mutableIntStateOf(-1) }
+    val itemHeights = remember { mutableStateMapOf<String, Float>() }
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(if (query.isBlank()) 0 else 400)
@@ -3074,28 +3085,131 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                 ) { Prefs.showAddonsInMenu = it }
             }
             if (Engine.extensions.isNotEmpty()) {
-                item { SectionLabel("Installed".t) }
+                item {
+                    val count = Engine.extensions.size
+                    val subtitle = if (count > 1) " · " + "Drag to reorder or use arrows".t else ""
+                    SectionLabel("Installed".t + subtitle)
+                }
                 itemsIndexed(Engine.extensions, key = { _, e -> e.id }) { i, e ->
                     val md = e.metaData
-                    Surface(onClick = { details = e }, shape = segmentShape(i, Engine.extensions.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-                        Row(Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val isDragging = draggingId == e.id
+                    val canReorder = Engine.extensions.size > 1
+                    Surface(
+                        onClick = { if (draggingId == null) details = e },
+                        shape = if (isDragging) androidx.compose.foundation.shape.RoundedCornerShape(16.dp) else segmentShape(i, Engine.extensions.size),
+                        color = if (isDragging) cs.surfaceContainerHigh else cs.surfaceContainerHighest,
+                        shadowElevation = if (isDragging) 8.dp else 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 2.dp)
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .onGloballyPositioned { coords ->
+                                itemHeights[e.id] = coords.size.height.toFloat()
+                            }
+                            .testTag("addon_item_${e.id}"),
+                    ) {
+                        Row(
+                            Modifier.padding(
+                                start = if (canReorder) 6.dp else 18.dp,
+                                end = 12.dp,
+                                top = 10.dp,
+                                bottom = 10.dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (canReorder) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .pointerInput(e.id) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    draggingId = e.id
+                                                    dragItemIndex = Engine.extensions.indexOfFirst { it.id == e.id }
+                                                    dragOffsetY = 0f
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    val dId = draggingId ?: return@detectDragGestures
+                                                    if (dId != e.id) return@detectDragGestures
+                                                    change.consume()
+                                                    dragOffsetY += dragAmount.y
+                                                    val curIdx = dragItemIndex
+                                                    val height = (itemHeights[e.id] ?: 72f).coerceAtLeast(40f)
+                                                    val threshold = height * 0.5f
+                                                    if (dragOffsetY > threshold && curIdx < Engine.extensions.lastIndex) {
+                                                        val target = curIdx + 1
+                                                        Engine.reorderExtensions(curIdx, target)
+                                                        dragItemIndex = target
+                                                        dragOffsetY -= height
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    } else if (dragOffsetY < -threshold && curIdx > 0) {
+                                                        val target = curIdx - 1
+                                                        Engine.reorderExtensions(curIdx, target)
+                                                        dragItemIndex = target
+                                                        dragOffsetY += height
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    draggingId = null
+                                                    dragOffsetY = 0f
+                                                    dragItemIndex = -1
+                                                    Prefs.saveAddonOrder(Engine.extensions.map { it.id })
+                                                },
+                                                onDragCancel = {
+                                                    draggingId = null
+                                                    dragOffsetY = 0f
+                                                    dragItemIndex = -1
+                                                    Prefs.saveAddonOrder(Engine.extensions.map { it.id })
+                                                }
+                                            )
+                                        }
+                                        .testTag("addon_drag_handle_${e.id}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MIcon(
+                                        name = Sym.DragHandle,
+                                        contentDescription = "Drag to reorder or use arrows".t,
+                                        tint = if (isDragging) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            }
                             AddonIcon(md.icon, 28.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(md.name ?: e.id, style = MaterialTheme.typography.titleMedium)
-                                Text("v${md.version}" + if (md.allowedInPrivateBrowsing) " · runs in private tabs".t else "", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text(md.name ?: e.id, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "v${md.version}" + if (md.allowedInPrivateBrowsing) " · runs in private tabs".t else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Switch(checked = md.enabled, onCheckedChange = { on ->
-                                val ctrl = Engine.runtime.webExtensionController
-                                (if (on) ctrl.enable(e, org.mozilla.geckoview.WebExtensionController.EnableSource.USER) else ctrl.disable(e, org.mozilla.geckoview.WebExtensionController.EnableSource.USER))
-                                    .accept {
-                                        if (Engine.isSyncableAddonGuid(e.id)) {
-                                            Prefs.touchAddon(e.id)
-                                            dev.vis.ark.sync.LocalSync.addonsChanged()
+                            Switch(
+                                checked = md.enabled,
+                                onCheckedChange = { on ->
+                                    val ctrl = Engine.runtime.webExtensionController
+                                    (if (on) ctrl.enable(e, org.mozilla.geckoview.WebExtensionController.EnableSource.USER)
+                                     else ctrl.disable(e, org.mozilla.geckoview.WebExtensionController.EnableSource.USER))
+                                        .accept {
+                                            if (Engine.isSyncableAddonGuid(e.id)) {
+                                                Prefs.touchAddon(e.id)
+                                                dev.vis.ark.sync.LocalSync.addonsChanged()
+                                            }
+                                            Engine.refreshExtensions()
                                         }
-                                        Engine.refreshExtensions()
-                                    }
-                            })
+                                },
+                                modifier = Modifier.testTag("addon_switch_${e.id}"),
+                            )
                         }
                     }
                 }

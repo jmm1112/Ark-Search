@@ -1,9 +1,11 @@
 package dev.vis.ark.media
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.util.Log
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.DownloadEngine
 import dev.vis.ark.browser.DownloadService
@@ -51,6 +53,7 @@ import javax.crypto.spec.SecretKeySpec
  *  - MSE & Blob in-memory buffer export + split track muxing
  */
 object MediaDownloadRunner {
+    private const val TAG = "MediaDownloadRunner"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
     private val jobs = ConcurrentHashMap<Long, MediaJobSpec>()
@@ -692,11 +695,8 @@ object MediaDownloadRunner {
                     throw t
                 } catch (t: Throwable) {
                     if (d.cancel) throw t
-                    cleanTempArtifactsPreservingSpec(tempDir)
+                    Log.w(TAG, "Fast-path direct download interrupted, attempting resilient fallback: ${t.message}", t)
                     main.post {
-                        d.written = 0L
-                        d.downloadedBytes = 0L
-                        d.rate = 0L
                         d.statusDetail = "Preparing media…"
                     }
                     null
@@ -750,7 +750,7 @@ object MediaDownloadRunner {
         }
 
         val baseOut = File(tempDir, "out")
-        val useAria2c = !d.private && (!Prefs.isReady || Prefs.downloadTurbo)
+        val useAria2c = !d.private && (!Prefs.isReady || Prefs.downloadTurbo) && !YtdlpEngine.isYouTubeUrl(opt.url)
         var lastNotify = 0L
         try {
             return YtdlpEngine.download(
@@ -1058,6 +1058,23 @@ object MediaDownloadRunner {
             head != null -> head
             else -> ranged ?: HttpProbeMeta()
         }
+    }
+
+    internal fun isSingleStreamOnlyHost(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+            ?: runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+            ?: url.substringAfter("://", "").substringBefore("/").substringBefore(":").lowercase(Locale.ROOT)
+        if (host.isBlank()) return false
+        return host.contains("googlevideo.com") ||
+            host.contains("youtube.com") ||
+            host.contains("youtu.be") ||
+            host.contains("tiktok.com") ||
+            host.contains("byteoversea.com") ||
+            host.contains("ibyteimg.com") ||
+            host.contains("muscdn.com") ||
+            host.contains("cdninstagram.com") ||
+            host.contains("fbcdn.net") ||
+            host.contains("twimg.com")
     }
 
     internal suspend fun downloadHttpChunked(
@@ -1400,8 +1417,8 @@ object MediaDownloadRunner {
                 if (code !in 200..299) throw IOException("HTTP $code")
 
                 val appendMode = decision is DownloadEngine.DirectResumeDecision.Append
-                if (appendMode) {
-                    val dTotal = (decision as DownloadEngine.DirectResumeDecision.Append).expectedTotal
+                if (decision is DownloadEngine.DirectResumeDecision.Append) {
+                    val dTotal = decision.expectedTotal
                     if (dTotal > 0L) expectedTotal = dTotal
                 } else {
                     writtenTotal = 0L
@@ -1499,8 +1516,13 @@ object MediaDownloadRunner {
         }
 
         val turboEnabled = !d.private && (!Prefs.isReady || Prefs.downloadTurbo)
+        val isSingleStream = isSingleStreamOnlyHost(spec.option.url) ||
+            isSingleStreamOnlyHost(spec.option.origin) ||
+            isSingleStreamOnlyHost(spec.option.referer)
+        val canUseChunked = turboEnabled && !isSingleStream &&
+            (spec.option.kind == MediaKind.VIDEO || spec.option.kind == MediaKind.AUDIO)
         var finalBytes = -1L
-        if (turboEnabled && (spec.option.kind == MediaKind.VIDEO || spec.option.kind == MediaKind.AUDIO)) {
+        if (canUseChunked) {
             val probe = probeHttpRangeMeta(
                 downloadId = d.id,
                 url = spec.option.url,
@@ -1526,6 +1548,10 @@ object MediaDownloadRunner {
                         cancelled = { d.cancel },
                     )
                 } catch (r: RangeNotSupportedException) {
+                    finalBytes = -1L
+                } catch (t: Throwable) {
+                    if (d.cancel) throw t
+                    Log.w(TAG, "Chunked download interrupted, falling back to direct stream resume: ${t.message}", t)
                     finalBytes = -1L
                 }
             }

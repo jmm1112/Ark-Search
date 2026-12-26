@@ -55,7 +55,8 @@ object AddonActions {
     fun buttons(t: Tab?, forMenu: Boolean = false): List<Button> {
         if (forMenu && !Prefs.showAddonsInMenu) return emptyList()
         val out = ArrayList<Button>()
-        for (ext in Engine.extensions) {
+        val orderedExts = Prefs.sortAddonsByOrder(Engine.extensions) { it.id }
+        for (ext in orderedExts) {
             if (!ext.metaData.enabled) continue
             if (t?.private == true && !ext.metaData.allowedInPrivateBrowsing) continue
             if (forMenu && !shouldShowAddonInMenu(Prefs.showAddonsInMenu, Prefs.hiddenMenuAddons, ext.id)) continue

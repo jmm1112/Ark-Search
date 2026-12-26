@@ -94,6 +94,7 @@ object Prefs {
         neverSave.addAll(loadSet("neverSave"))
         awake.addAll(loadSet("awake"))
         hiddenMenuAddons.addAll(loadSet("hiddenMenuAddons"))
+        addonOrder.addAll(loadSet("addonOrder"))
         loadHidden()
     }
 
@@ -525,6 +526,9 @@ object Prefs {
     fun removeAddonMeta(guid: String) {
         if (!isReady) return
         val changed = addonMeta.remove(guid) != null || pendingAddonInstallsList.removeAll { it.guid == guid }
+        if (addonOrder.remove(guid)) {
+            saveSet("addonOrder", addonOrder)
+        }
         if (changed) saveAddonsState()
     }
 
@@ -656,6 +660,7 @@ object Prefs {
         neverSave.clear(); neverSave.addAll(loadSet("neverSave"))
         awake.clear(); awake.addAll(loadSet("awake"))
         hiddenMenuAddons.clear(); hiddenMenuAddons.addAll(loadSet("hiddenMenuAddons"))
+        addonOrder.clear(); addonOrder.addAll(loadSet("addonOrder"))
         hiddenMap.clear(); loadHidden(); hiddenVersion.intValue++
         zoom.clear(); loadZoom(); zoomVersion.intValue++
         loadPins()
@@ -925,6 +930,22 @@ object Prefs {
         saveSet("hiddenMenuAddons", hiddenMenuAddons)
         touchAddon(id)
         dev.vis.ark.sync.LocalSync.addonsChanged()
+    }
+
+    // Custom user ordering of installed add-ons (by extension id).
+    val addonOrder = mutableStateListOf<String>()
+    fun saveAddonOrder(order: List<String>) {
+        val distinct = order.filter { it.isNotBlank() }.distinct()
+        addonOrder.clear()
+        addonOrder.addAll(distinct)
+        saveSet("addonOrder", addonOrder)
+        dev.vis.ark.sync.LocalSync.addonsChanged()
+    }
+
+    fun <T> sortAddonsByOrder(items: List<T>, idSelector: (T) -> String): List<T> {
+        if (addonOrder.isEmpty()) return items
+        val indexMap = addonOrder.withIndex().associate { it.value to it.index }
+        return items.sortedWith(compareBy { indexMap[idSelector(it)] ?: Int.MAX_VALUE })
     }
 
     // Elements hidden for good, per site: host -> CSS selectors (Menu › Hide).

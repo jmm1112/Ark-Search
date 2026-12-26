@@ -439,8 +439,10 @@ object Engine {
     fun refreshExtensions() {
         runtime.webExtensionController.list().accept { list ->
             val prevIds = extensions.mapTo(HashSet()) { it.id }
+            val raw = list?.filter { !it.isBuiltIn }.orEmpty()
+            val sorted = Prefs.sortAddonsByOrder(raw) { it.id }
             extensions.clear()
-            list?.filter { !it.isBuiltIn }?.let { extensions.addAll(it) }
+            extensions.addAll(sorted)
             if (Prefs.isReady) {
                 val defaultAt = if (initialExtensionsLoaded) System.currentTimeMillis() else 1L
                 var newlyAdded = false
@@ -457,6 +459,22 @@ object Engine {
             initialExtensionsLoaded = true
             AddonActions.sync()
         }
+    }
+
+    fun reorderExtensions(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex || fromIndex !in extensions.indices || toIndex !in extensions.indices) return
+        val item = extensions.removeAt(fromIndex)
+        extensions.add(toIndex, item)
+        Prefs.saveAddonOrder(extensions.map { it.id })
+        AddonActions.sync()
+    }
+
+    fun applyExtensionOrder(orderedIds: List<String>) {
+        Prefs.saveAddonOrder(orderedIds)
+        val sorted = Prefs.sortAddonsByOrder(extensions.toList()) { it.id }
+        extensions.clear()
+        extensions.addAll(sorted)
+        AddonActions.sync()
     }
 
     fun install(url: String, onDone: (Throwable?) -> Unit) {
