@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package dev.vis.ark.ui
 
@@ -7,19 +7,28 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
@@ -33,12 +42,16 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
@@ -56,7 +69,7 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value ?: return
     val sizeText = Updater.formatSize(ctx, rel.apkSize)
-    Surface(shape = RoundedCornerShape(32.dp), color = cs.secondaryContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(rd(32.dp)), color = cs.secondaryContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.secondary), contentAlignment = Alignment.Center) {
@@ -68,44 +81,141 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
                     Text(
                         "Ark %s · you have %s".t(rel.version, Updater.currentVersion) +
                             if (sizeText.isNotEmpty()) " · $sizeText" else "",
-                        style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(alpha = 0.85f),
                     )
                 }
             }
             Spacer(Modifier.height(16.dp))
-            UpdateAction(onOpenPage)
+            UpdateAction(onOpenPage = onOpenPage, onSecondaryContainer = true)
         }
     }
 }
 
 @Composable
-private fun UpdateAction(onOpenPage: (String) -> Unit) {
+private fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Boolean = false) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value
+    var showNotes by remember(rel?.version) { mutableStateOf(false) }
+    val statusTextColor = if (onSecondaryContainer) cs.onSecondaryContainer else cs.onSurface
+
     when (Updater.state.value) {
         UpdateState.DOWNLOADING -> {
-            Text("Downloading… %s%%".t((Updater.progress.floatValue * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Downloading… %s%%".t((Updater.progress.floatValue * 100).toInt()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = statusTextColor,
+            )
             Spacer(Modifier.height(8.dp))
             LinearWavyProgressIndicator(progress = { Updater.progress.floatValue }, modifier = Modifier.fillMaxWidth())
         }
-        UpdateState.INSTALLING -> Text("Confirm the install in the system dialog.".t, style = MaterialTheme.typography.bodyMedium)
+        UpdateState.INSTALLING -> Text(
+            "Confirm the install in the system dialog.".t,
+            style = MaterialTheme.typography.bodyMedium,
+            color = statusTextColor,
+        )
         else -> if (rel != null) {
             val sizeText = Updater.formatSize(ctx, rel.apkSize)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { Updater.install(ctx) }, modifier = Modifier.weight(1f).height(52.dp)) {
-                    Text("Update now".t + if (sizeText.isNotEmpty()) " ($sizeText)" else "")
+            val secondaryFg = if (onSecondaryContainer) cs.onSecondaryContainer else cs.onSurface
+            val secondaryBg = if (onSecondaryContainer) cs.onSecondaryContainer.copy(alpha = 0.08f) else Color.Transparent
+            val secondaryBorder = if (onSecondaryContainer) cs.onSecondaryContainer.copy(alpha = 0.42f) else cs.outline.copy(alpha = 0.65f)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Button(
+                    onClick = { Updater.install(ctx) },
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = 148.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("update_now_button"),
+                ) {
+                    Text(
+                        "Update now".t + if (sizeText.isNotEmpty()) " ($sizeText)" else "",
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (rel.page.isNotEmpty()) OutlinedButton(
-                    onClick = { onOpenPage(rel.page) },
-                    modifier = Modifier.height(52.dp),
-                ) { Text("What's new".t) }
+                if (rel.notes.isNotBlank() || rel.page.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            if (rel.notes.isNotBlank()) showNotes = true
+                            else if (rel.page.isNotEmpty()) onOpenPage(rel.page)
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryBg,
+                            contentColor = secondaryFg,
+                        ),
+                        border = BorderStroke(1.dp, secondaryBorder),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_whats_new_button"),
+                    ) {
+                        Text(
+                            "What's new".t,
+                            color = secondaryFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
     if (Updater.message.value.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
         Text(Updater.message.value, style = MaterialTheme.typography.bodySmall, color = cs.error)
+    }
+
+    if (showNotes && rel != null && rel.notes.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { showNotes = false },
+            title = {
+                Text(
+                    "What's new".t + " · Ark ${rel.version}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    MarkdownText(
+                        markdown = rel.notes.trim(),
+                        textColor = cs.onSurface,
+                    )
+                }
+            },
+            dismissButton = if (rel.page.isNotEmpty()) {
+                {
+                    TextButton(
+                        onClick = {
+                            showNotes = false
+                            onOpenPage(rel.page)
+                        },
+                        modifier = Modifier.testTag("whats_new_github_button"),
+                    ) {
+                        Text("GitHub Releases".t)
+                    }
+                }
+            } else null,
+            confirmButton = {
+                TextButton(
+                    onClick = { showNotes = false },
+                    modifier = Modifier.testTag("whats_new_close_button"),
+                ) {
+                    Text("Close".t)
+                }
+            },
+        )
     }
 }
 
@@ -122,7 +232,7 @@ fun UpdateSection(
         Build.VERSION.SDK_INT < 33 ||
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
-    var hasNotifyPerm by androidx.compose.runtime.remember(ctx) { androidx.compose.runtime.mutableStateOf(hasPermission()) }
+    var hasNotifyPerm by remember(ctx) { mutableStateOf(hasPermission()) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, ctx) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -177,7 +287,7 @@ fun UpdateSection(
                 }
                 if (state == UpdateState.AVAILABLE || state == UpdateState.DOWNLOADING || state == UpdateState.INSTALLING) {
                     Spacer(Modifier.height(14.dp))
-                    UpdateAction(onOpenPage)
+                    UpdateAction(onOpenPage = onOpenPage, onSecondaryContainer = false)
                 } else if (state == UpdateState.ERROR && Updater.message.value.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(Updater.message.value, style = MaterialTheme.typography.bodySmall, color = cs.error)
