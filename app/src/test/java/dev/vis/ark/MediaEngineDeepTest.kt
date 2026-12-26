@@ -952,6 +952,11 @@ class MediaEngineDeepTest {
         val attempts = YtdlpEngine.buildYouTubeDownloadAttempts(hasCookies = true, fallbackSpec = "bv*+ba/b")
         assertEquals("youtube:player_client=android_vr", attempts.first().first)
         assertFalse(attempts.first().second)
+
+        assertEquals("", MediaDownloadRunner.clearTransientStatusIfActive("Trying fallback stream…"))
+        assertEquals("", MediaDownloadRunner.clearTransientStatusIfActive("Fetching video info…"))
+        assertEquals("", MediaDownloadRunner.clearTransientStatusIfActive("Preparing media…"))
+        assertEquals("Merging audio & video…", MediaDownloadRunner.clearTransientStatusIfActive("Merging audio & video…"))
     }
 }
 

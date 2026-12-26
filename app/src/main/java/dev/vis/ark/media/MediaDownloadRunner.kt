@@ -63,6 +63,16 @@ object MediaDownloadRunner {
     private const val SIGNED_URL_EXPIRY_BUFFER_SEC = 60L
     private const val MAX_LEARNED_SINGLE_STREAM_HOSTS = 64
     private val learnedSingleStreamHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val TRANSIENT_PREP_LABELS = setOf(
+        "Trying fallback stream…",
+        "Fetching video info…",
+        "Preparing media…",
+        "Resuming media…",
+        "Resuming…",
+    )
+
+    internal fun clearTransientStatusIfActive(current: String): String =
+        if (current in TRANSIENT_PREP_LABELS) "" else current
 
     data class MediaJobSpec(
         val option: MediaOption,
@@ -813,7 +823,11 @@ object MediaDownloadRunner {
                                 if (d.total <= 0L) d.total = 100L
                                 d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
                             }
-                            if (nextDetail.isNotBlank()) d.statusDetail = nextDetail
+                            if (nextDetail.isNotBlank()) {
+                                d.statusDetail = nextDetail
+                            } else if (pct > 0f) {
+                                d.statusDetail = clearTransientStatusIfActive(d.statusDetail)
+                            }
                             Notifier.progress(ctx, d.id, d.name, d.progress, d.statusDetail.ifBlank { Downloads.speedText(ctx, d) })
                             DownloadService.sync(ctx)
                         }
@@ -1621,6 +1635,9 @@ object MediaDownloadRunner {
             }
             d.written = w
             d.downloadedBytes = w
+            if (w > 0L && clearTransientStatusIfActive(d.statusDetail) != d.statusDetail) {
+                main.post { d.statusDetail = clearTransientStatusIfActive(d.statusDetail) }
+            }
             if (total > 0L) d.total = maxOf(d.total, total)
             if (activeConns > 0) d.segments = activeConns
             if (now - lastNotify > 400L) {
