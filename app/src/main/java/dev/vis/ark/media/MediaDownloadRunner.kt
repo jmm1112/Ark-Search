@@ -690,16 +690,24 @@ object MediaDownloadRunner {
                     val splitAudio = candidate.directAudioUrl.takeIf {
                         it.startsWith("http", ignoreCase = true) && it != directUrl && !isSignedStreamUrlExpired(it)
                     }.orEmpty()
+                    val stripBrowserCtx = isGoogleVideoStreamUrl(directUrl)
+                    val effectiveUa = resolveEffectiveUserAgent(spec.userAgent, candidate.httpHeaders)
                     val fastSpec = spec.copy(
+                        userAgent = effectiveUa,
                         option = candidate.copy(
                             url = directUrl,
                             sourceKind = SourceKind.DIRECT,
                             splitAudioUrl = splitAudio,
                             needsMux = splitAudio.isNotBlank(),
-                            origin = candOrigin,
+                            referer = if (stripBrowserCtx) "" else candidate.referer,
+                            origin = if (stripBrowserCtx) "" else candOrigin,
                         ),
                     )
-                    val targetCookies = MediaRegistry.exportCookies(directUrl, d.private).second.ifBlank { cookieHeader }
+                    val targetCookies = if (stripBrowserCtx) {
+                        ""
+                    } else {
+                        MediaRegistry.exportCookies(directUrl, d.private).second.ifBlank { cookieHeader }
+                    }
                     runDirectHttpJob(ctx, d, fastSpec, tempDir, targetCookies)
                 } catch (t: CancellationException) {
                     throw t
@@ -753,7 +761,7 @@ object MediaDownloadRunner {
         // Fast-path native HTTP / HLS download when probe already resolved fresh direct/manifest URLs
         tryDirectFastPath(opt)?.let { return it }
 
-        // If the cached direct URL expired (or wasn't present), refresh via Flow-style InnerTube before spawning Python
+        // If the cached direct URL expired (or failed), refresh via native InnerTube before spawning Python
         if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !d.cancel) {
             triedInnerTube = true
             main.post { d.statusDetail = "Fetching video info…" }
@@ -763,6 +771,15 @@ object MediaDownloadRunner {
             val freshIt = runCatching { InnerTubeExtractor.resolveMatchingOption(opt, forceRefresh = forceFresh) }.getOrNull()
             if (freshIt != null) {
                 tryDirectFastPath(freshIt)?.let { return it }
+            }
+            // Try native NewPipeExtractor (Rhino JS deciphering) before booting slow Python yt-dlp
+            if (NewPipeEngine.isSupportedUrl(opt.url) && !d.cancel) {
+                triedNewPipe = true
+                main.post { d.statusDetail = "Trying fallback stream…" }
+                val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
+                if (npFresh != null) {
+                    tryDirectFastPath(npFresh)?.let { return it }
+                }
             }
         }
 
@@ -874,6 +891,38 @@ object MediaDownloadRunner {
         }
     }
 
+    internal fun isGoogleVideoStreamUrl(url: String): Boolean {
+        val host = extractHostKey(url)
+        return host.contains("googlevideo.com")
+    }
+
+    internal fun resolveEffectiveUserAgent(defaultUa: String, extraHeaders: Map<String, String>): String =
+        extraHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value?.trim()?.takeIf { it.isNotBlank() }
+            ?: defaultUa
+
+    internal fun applyRequestHeaders(
+        conn: HttpURLConnection,
+        url: String,
+        referer: String,
+        origin: String,
+        ua: String,
+        cookieHeader: String,
+        extraHeaders: Map<String, String>,
+        sendRefAndOrigin: Boolean,
+        includeAcceptEncodingIdentity: Boolean = false,
+    ) {
+        val stripBrowserCtx = isGoogleVideoStreamUrl(url)
+        val allowRefOrigin = sendRefAndOrigin && !stripBrowserCtx
+        if (includeAcceptEncodingIdentity) conn.setRequestProperty("Accept-Encoding", "identity")
+        if (ua.isNotBlank()) conn.setRequestProperty("User-Agent", ua)
+        if (allowRefOrigin && referer.isNotBlank()) conn.setRequestProperty("Referer", referer)
+        if (allowRefOrigin && origin.isNotBlank()) conn.setRequestProperty("Origin", origin)
+        if (!stripBrowserCtx && cookieHeader.isNotBlank()) conn.setRequestProperty("Cookie", cookieHeader)
+        // Always apply extractor-supplied headers LAST so client-matched User-Agent etc. win over browser defaults
+        applyExtraHeaders(conn, extraHeaders, sendRefAndOrigin)
+    }
+
     private fun openHttpBytes(
         downloadId: Long,
         url: String,
@@ -891,11 +940,7 @@ object MediaDownloadRunner {
             connectTimeout = 15_000
             readTimeout = 25_000
             instanceFollowRedirects = true
-            applyExtraHeaders(this, extraHeaders, sendRefAndOrigin)
-            if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
-            if (sendRefAndOrigin && referer.isNotBlank()) setRequestProperty("Referer", referer)
-            if (sendRefAndOrigin && origin.isNotBlank()) setRequestProperty("Origin", origin)
-            if (cookieHeader.isNotBlank()) setRequestProperty("Cookie", cookieHeader)
+            applyRequestHeaders(this, url, referer, origin, ua, cookieHeader, extraHeaders, sendRefAndOrigin)
             if (byteRange.isNotBlank()) setRequestProperty("Range", byteRange)
         }
         DownloadEngine.registry.registerConnection(downloadId, conn)
@@ -1025,12 +1070,17 @@ object MediaDownloadRunner {
                 connectTimeout = 5_000
                 readTimeout = 5_000
                 instanceFollowRedirects = true
-                applyExtraHeaders(this, extraHeaders, sendRefAndOrigin)
-                setRequestProperty("Accept-Encoding", "identity")
-                if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
-                if (sendRefAndOrigin && referer.isNotBlank()) setRequestProperty("Referer", referer)
-                if (sendRefAndOrigin && origin.isNotBlank()) setRequestProperty("Origin", origin)
-                if (cookieHeader.isNotBlank()) setRequestProperty("Cookie", cookieHeader)
+                applyRequestHeaders(
+                    conn = this,
+                    url = url,
+                    referer = referer,
+                    origin = origin,
+                    ua = ua,
+                    cookieHeader = cookieHeader,
+                    extraHeaders = extraHeaders,
+                    sendRefAndOrigin = sendRefAndOrigin,
+                    includeAcceptEncodingIdentity = true,
+                )
                 if (withRangeZero) setRequestProperty("Range", "bytes=0-0")
             }
             DownloadEngine.registry.registerConnection(downloadId, conn)
@@ -1257,12 +1307,17 @@ object MediaDownloadRunner {
                                         connectTimeout = 15_000
                                         readTimeout = 30_000
                                         instanceFollowRedirects = true
-                                        applyExtraHeaders(this, extraHeaders, sendRefAndOrigin)
-                                        setRequestProperty("Accept-Encoding", "identity")
-                                        if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
-                                        if (sendRefAndOrigin && referer.isNotBlank()) setRequestProperty("Referer", referer)
-                                        if (sendRefAndOrigin && origin.isNotBlank()) setRequestProperty("Origin", origin)
-                                        if (cookieHeader.isNotBlank()) setRequestProperty("Cookie", cookieHeader)
+                                        applyRequestHeaders(
+                                            conn = this,
+                                            url = url,
+                                            referer = referer,
+                                            origin = origin,
+                                            ua = ua,
+                                            cookieHeader = cookieHeader,
+                                            extraHeaders = extraHeaders,
+                                            sendRefAndOrigin = sendRefAndOrigin,
+                                            includeAcceptEncodingIdentity = true,
+                                        )
                                         setRequestProperty("Range", "bytes=$reqStart-$reqEnd")
                                         if (probeMeta.etag.isNotBlank()) setRequestProperty("If-Range", probeMeta.etag)
                                         else if (probeMeta.lastModified.isNotBlank()) setRequestProperty("If-Range", probeMeta.lastModified)
@@ -1414,12 +1469,17 @@ object MediaDownloadRunner {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
-                applyExtraHeaders(this, extraHeaders, sendRefAndOrigin)
-                setRequestProperty("Accept-Encoding", "identity")
-                if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
-                if (sendRefAndOrigin && referer.isNotBlank()) setRequestProperty("Referer", referer)
-                if (sendRefAndOrigin && origin.isNotBlank()) setRequestProperty("Origin", origin)
-                if (cookieHeader.isNotBlank()) setRequestProperty("Cookie", cookieHeader)
+                applyRequestHeaders(
+                    conn = this,
+                    url = url,
+                    referer = referer,
+                    origin = origin,
+                    ua = ua,
+                    cookieHeader = cookieHeader,
+                    extraHeaders = extraHeaders,
+                    sendRefAndOrigin = sendRefAndOrigin,
+                    includeAcceptEncodingIdentity = true,
+                )
                 if (resuming) {
                     setRequestProperty("Range", "bytes=$writtenTotal-")
                     if (etag.isNotBlank()) setRequestProperty("If-Range", etag)
@@ -1457,7 +1517,7 @@ object MediaDownloadRunner {
                     if (++attempts >= 5) throw IOException("HTTP 416")
                     continue
                 }
-                if (code in listOf(401, 403, 503) && allowGeckoFallback && Engine.isReady) {
+                if (code in listOf(401, 403, 503) && allowGeckoFallback && Engine.isReady && !isGoogleVideoStreamUrl(url)) {
                     val (gStatus, gBytes) = Engine.fetchViaGecko(
                         url = url,
                         referer = if (sendRefAndOrigin) referer else "",
@@ -1686,17 +1746,23 @@ object MediaDownloadRunner {
         if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http")) {
             val audioFile = File(tempDir, "split_audio.m4a")
             main.post { d.statusDetail = "Downloading audio track…" }
-            val audioCookies = MediaRegistry.exportCookies(spec.option.splitAudioUrl, d.private).second.ifBlank { cookieHeader }
+            val audioStripBrowserCtx = isGoogleVideoStreamUrl(spec.option.splitAudioUrl)
+            val audioCookies = if (audioStripBrowserCtx) {
+                ""
+            } else {
+                MediaRegistry.exportCookies(spec.option.splitAudioUrl, d.private).second.ifBlank { cookieHeader }
+            }
             downloadHttpToFile(
                 downloadId = d.id,
                 url = spec.option.splitAudioUrl,
-                referer = spec.option.referer,
-                origin = effOrigin,
-                ua = spec.userAgent,
+                referer = if (audioStripBrowserCtx) "" else spec.option.referer,
+                origin = if (audioStripBrowserCtx) "" else effOrigin,
+                ua = resolveEffectiveUserAgent(spec.userAgent, spec.option.httpHeaders),
                 cookieHeader = audioCookies,
                 outFile = audioFile,
                 extraHeaders = spec.option.httpHeaders,
                 privateTab = d.private,
+                allowGeckoFallback = !audioStripBrowserCtx,
                 onBytes = { _, _ -> },
                 cancelled = { d.cancel },
             )

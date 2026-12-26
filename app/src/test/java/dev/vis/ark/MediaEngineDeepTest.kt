@@ -909,6 +909,51 @@ class MediaEngineDeepTest {
         MediaDownloadRunner.clearLearnedSingleStreamHosts()
         assertFalse(MediaDownloadRunner.shouldUseSingleStream(hostUrl))
     }
+
+    @Test
+    fun googlevideoStreamsPreserveExtractorUserAgentAndStripBrowserContext() {
+        val gvUrl = "https://rr3---sn-4g5e6ns7.googlevideo.com/videoplayback?expire=9999999999&itag=18"
+        assertTrue(MediaDownloadRunner.isGoogleVideoStreamUrl(gvUrl))
+        assertFalse(MediaDownloadRunner.isGoogleVideoStreamUrl("https://cdn.example.com/video.mp4"))
+
+        val iosUa = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        val browserUa = "Mozilla/5.0 (Android 14; Mobile; rv:128.0) Gecko/128.0 Firefox/128.0"
+        assertEquals(
+            iosUa,
+            MediaDownloadRunner.resolveEffectiveUserAgent(browserUa, mapOf("User-Agent" to iosUa)),
+        )
+        assertEquals(
+            iosUa,
+            MediaDownloadRunner.resolveEffectiveUserAgent(browserUa, mapOf("user-agent" to iosUa)),
+        )
+        assertEquals(
+            browserUa,
+            MediaDownloadRunner.resolveEffectiveUserAgent(browserUa, emptyMap()),
+        )
+
+        val fakeConn = (java.net.URL(gvUrl).openConnection() as java.net.HttpURLConnection)
+        MediaDownloadRunner.applyRequestHeaders(
+            conn = fakeConn,
+            url = gvUrl,
+            referer = "https://www.youtube.com/watch?v=abc",
+            origin = "https://www.youtube.com",
+            ua = browserUa,
+            cookieHeader = "SID=secret",
+            extraHeaders = mapOf("User-Agent" to iosUa),
+            sendRefAndOrigin = true,
+            includeAcceptEncodingIdentity = true,
+        )
+        assertEquals(iosUa, fakeConn.getRequestProperty("User-Agent"))
+        org.junit.Assert.assertNull(fakeConn.getRequestProperty("Referer"))
+        org.junit.Assert.assertNull(fakeConn.getRequestProperty("Origin"))
+        org.junit.Assert.assertNull(fakeConn.getRequestProperty("Cookie"))
+
+        val attempts = YtdlpEngine.buildYouTubeDownloadAttempts(hasCookies = true, fallbackSpec = "bv*+ba/b")
+        assertTrue(
+            "Expected cookieless android_vr,ios first to avoid cookie/PO-token 403s",
+            attempts.first().first?.contains("android_vr") == true && !attempts.first().second,
+        )
+    }
 }
 
 

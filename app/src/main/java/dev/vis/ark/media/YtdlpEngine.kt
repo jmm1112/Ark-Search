@@ -780,12 +780,13 @@ object YtdlpEngine {
         hasCookies: Boolean,
         fallbackSpec: String,
     ): List<Triple<String?, Boolean, String?>> = buildList {
+        // Cookieless mobile/VR clients first (matches Flow-Tube, avoids PO-token 403s from web/tv cookies)
+        add(Triple("youtube:player_client=android_vr,ios", false, fallbackSpec))
+        // Default yt-dlp negotiated clients next
+        add(Triple(null, false, fallbackSpec))
         if (hasCookies) {
             add(Triple("youtube:player_client=tv,web_embedded,mweb", true, null))
         }
-        // Let yt-dlp use its own default negotiated clients first (avoids hardcoded stale clients)
-        add(Triple(null, false, fallbackSpec))
-        add(Triple("youtube:player_client=android_vr,ios,android", false, fallbackSpec))
         add(Triple("youtube:player_client=tv_embedded,mweb,web_safari", false, "b[ext=mp4]/b/bv*+ba/best"))
         add(Triple(null, false, "b[ext=mp4]/b/bv*+ba/best"))
     }
@@ -860,8 +861,8 @@ object YtdlpEngine {
                 addOption("--retries", retries.toString())
                 addOption("--fragment-retries", fragmentRetries.toString())
                 addOption("--file-access-retries", "5")
-                addOption("--retry-sleep", "fragment:exp=1:8")
-                addOption("--concurrent-fragments", if (isYouTube) "4" else "6")
+                addOption("--retry-sleep", if (isYouTube) "fragment:exp=1:3" else "fragment:exp=1:8")
+                addOption("--concurrent-fragments", if (isYouTube) "1" else "6")
                 addOption("--socket-timeout", socketTimeoutSec.toString())
                 if (isYouTube && !clientArgs.isNullOrBlank()) {
                     addOption("--extractor-args", clientArgs)
@@ -958,22 +959,34 @@ object YtdlpEngine {
                     if (isCancelled()) throw IllegalStateException("Cancelled")
                     val (clients, sendCookies, fmtOverride) = attempt
                     if (idx > 0) onProgress(-1f, -1L, "Trying fallback stream…")
+                    lastErrorLine = null
                     try {
                         return@withContext runAndLocate(
                             allowAria2c = false,
                             clientArgs = clients,
                             useCookies = sendCookies,
                             formatOverride = fmtOverride,
-                            retries = if (idx == 0) 3 else 4,
-                            fragmentRetries = if (idx == 0) 4 else 6,
-                            socketTimeoutSec = 15,
+                            retries = if (idx == 0) 2 else 3,
+                            fragmentRetries = if (idx == 0) 2 else 3,
+                            socketTimeoutSec = 12,
                         )
                     } catch (t: Throwable) {
                         lastFailure = t
+                        val summary = extractErrorSummary(t, lastErrorLine)
                         if (isCancelled() || isDrmErrorText(t.message.orEmpty()) || isDrmErrorText(lastErrorLine.orEmpty())) {
-                            throw IllegalStateException(extractErrorSummary(t, lastErrorLine), t)
+                            throw IllegalStateException(summary, t)
                         }
-                        Log.w(TAG, "YouTube download attempt ${idx + 1} ($clients) failed: ${extractErrorSummary(t, lastErrorLine)}", t)
+                        if (summary.contains("403", ignoreCase = true) || summary.contains("Forbidden", ignoreCase = true)) {
+                            // Clear partial chunk artifacts from the rejected client before trying the next client
+                            outParent.listFiles()?.forEach { f ->
+                                if (f.name.startsWith(targetBaseNoExt.name + ".") &&
+                                    (f.name.endsWith(".part") || f.name.endsWith(".ytdl"))
+                                ) {
+                                    runCatching { f.delete() }
+                                }
+                            }
+                        }
+                        Log.w(TAG, "YouTube download attempt ${idx + 1} ($clients) failed: $summary", t)
                     }
                 }
                 val err = lastFailure ?: IllegalStateException("Download failed")
