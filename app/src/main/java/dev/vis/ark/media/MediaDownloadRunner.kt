@@ -761,16 +761,16 @@ object MediaDownloadRunner {
         // Fast-path native HTTP / HLS download when probe already resolved fresh direct/manifest URLs
         tryDirectFastPath(opt)?.let { return it }
 
-        // If the cached direct URL expired (or failed), refresh via native InnerTube before spawning Python
+        // If the cached direct URL expired or returned 403, race all InnerTube client profiles (ANDROID_VR first)
         if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !d.cancel) {
             triedInnerTube = true
             main.post { d.statusDetail = "Fetching video info…" }
-            val forceFresh = isSignedStreamUrlExpired(opt.directVideoUrl) ||
-                isSignedStreamUrlExpired(opt.manifestUrl) ||
-                opt.directVideoUrl.isNotBlank()
-            val freshIt = runCatching { InnerTubeExtractor.resolveMatchingOption(opt, forceRefresh = forceFresh) }.getOrNull()
-            if (freshIt != null) {
-                tryDirectFastPath(freshIt)?.let { return it }
+            val candidates = runCatching {
+                InnerTubeExtractor.resolveCandidateOptions(opt, skipUrls = attemptedDirectUrls)
+            }.getOrDefault(emptyList())
+            for (cand in candidates) {
+                if (d.cancel) break
+                tryDirectFastPath(cand)?.let { return it }
             }
             // Try native NewPipeExtractor (Rhino JS deciphering) before booting slow Python yt-dlp
             if (NewPipeEngine.isSupportedUrl(opt.url) && !d.cancel) {
@@ -781,6 +781,7 @@ object MediaDownloadRunner {
                     tryDirectFastPath(npFresh)?.let { return it }
                 }
             }
+            cleanTempArtifactsPreservingSpec(tempDir)
         }
 
         val baseOut = File(tempDir, "out")

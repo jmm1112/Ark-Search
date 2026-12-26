@@ -54,17 +54,6 @@ object InnerTubeExtractor {
 
     internal val CLIENT_PROFILES = listOf(
         ClientProfile(
-            name = "IOS",
-            clientName = "IOS",
-            clientVersion = "20.10.4",
-            clientIdHeader = "5",
-            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            deviceMake = "Apple",
-            deviceModel = "iPhone16,2",
-            osName = "iPhone",
-            osVersion = "18.3.2.22D82",
-        ),
-        ClientProfile(
             name = "ANDROID_VR",
             clientName = "ANDROID_VR",
             clientVersion = "1.65.10",
@@ -85,6 +74,17 @@ object InnerTubeExtractor {
             osName = "Android",
             osVersion = "14",
             androidSdkVersion = 34,
+        ),
+        ClientProfile(
+            name = "IOS",
+            clientName = "IOS",
+            clientVersion = "20.10.4",
+            clientIdHeader = "5",
+            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            deviceMake = "Apple",
+            deviceModel = "iPhone16,2",
+            osName = "iPhone",
+            osVersion = "18.3.2.22D82",
         ),
         ClientProfile(
             name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
@@ -548,8 +548,10 @@ object InnerTubeExtractor {
                 setRequestProperty("User-Agent", profile.userAgent)
                 setRequestProperty("X-YouTube-Client-Name", profile.clientIdHeader)
                 setRequestProperty("X-YouTube-Client-Version", profile.clientVersion)
-                setRequestProperty("Origin", "https://www.youtube.com")
-                setRequestProperty("Referer", "https://www.youtube.com/watch?v=$videoId")
+                if (profile.thirdPartyEmbedUrl.isNotBlank()) {
+                    setRequestProperty("Origin", "https://www.youtube.com")
+                    setRequestProperty("Referer", "https://www.youtube.com/watch?v=$videoId")
+                }
             }
             val body = buildRequestPayload(videoId, profile).toString().toByteArray(Charsets.UTF_8)
             conn.setFixedLengthStreamingMode(body.size)
@@ -643,24 +645,22 @@ object InnerTubeExtractor {
         bestFallback?.let { cacheAndReturn(it) } ?: lastError?.let { YtdlpEngine.ProbeOutput(error = it) }
     }
 
-    /** Picks the closest direct stream (video+audio or audio-only) matching [option] for fast download fallback. */
-    suspend fun resolveMatchingOption(option: MediaOption, forceRefresh: Boolean = false): MediaOption? = withContext(Dispatchers.IO) {
-        val probe = probe(option.url, forceRefresh = forceRefresh) ?: return@withContext null
-        if (probe.drmDetected) return@withContext null
+    private fun pickMatchingOption(probe: YtdlpEngine.ProbeOutput, option: MediaOption): MediaOption? {
+        if (probe.drmDetected) return null
         if (option.kind == MediaKind.AUDIO) {
             val exact = probe.audios.firstOrNull {
                 it.directVideoUrl.startsWith("http") &&
                     (it.ext.equals(option.ext, true) || option.audioConvertFormat.equals(it.ext, true))
             }
-            return@withContext exact ?: probe.audios.firstOrNull { it.directVideoUrl.startsWith("http") }
+            return exact ?: probe.audios.firstOrNull { it.directVideoUrl.startsWith("http") }
         }
         val desiredH = option.qualityHeight.takeIf { it in 144..4320 } ?: 1080
         val candidates = probe.videos.filter { it.directVideoUrl.startsWith("http") || it.manifestUrl.startsWith("http") }
-        if (candidates.isEmpty()) return@withContext null
+        if (candidates.isEmpty()) return null
         val picked = candidates.firstOrNull { it.qualityHeight == desiredH }
             ?: candidates.filter { it.qualityHeight in 144..desiredH }.maxByOrNull { it.qualityHeight }
             ?: candidates.minByOrNull { it.qualityHeight }
-        picked?.copy(
+        return picked?.copy(
             title = option.title.ifBlank { picked.title },
             embedSubtitles = option.embedSubtitles,
             convertToH264 = option.convertToH264,
@@ -670,5 +670,37 @@ object InnerTubeExtractor {
             subtitleLang = option.subtitleLang,
             subtitleUrl = option.subtitleUrl,
         )
+    }
+
+    /** Picks the closest direct stream (video+audio or audio-only) matching [option] for fast download fallback. */
+    suspend fun resolveMatchingOption(option: MediaOption, forceRefresh: Boolean = false): MediaOption? = withContext(Dispatchers.IO) {
+        val probe = probe(option.url, forceRefresh = forceRefresh) ?: return@withContext null
+        pickMatchingOption(probe, option)
+    }
+
+    /**
+     * Resolves distinct candidate streams across all InnerTube client profiles (ANDROID_VR first)
+     * so download failover can hop past a 403ing client in milliseconds without booting Python yt-dlp.
+     */
+    suspend fun resolveCandidateOptions(option: MediaOption, skipUrls: Set<String> = emptySet()): List<MediaOption> = withContext(Dispatchers.IO) {
+        val videoId = extractVideoId(option.url) ?: return@withContext emptyList()
+        val canonicalUrl = "https://www.youtube.com/watch?v=$videoId"
+        val results = coroutineScope {
+            CLIENT_PROFILES.take(3).map { profile ->
+                async(Dispatchers.IO) {
+                    val json = postPlayer(videoId, profile) ?: return@async null
+                    val parsed = parsePlayerResponse(canonicalUrl, json, profile.userAgent, profile.name)
+                    if (parsed.drmDetected) return@async null
+                    pickMatchingOption(parsed, option)
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val seen = HashSet<String>(skipUrls)
+        buildList {
+            for (cand in results) {
+                val key = cand.directVideoUrl.ifBlank { cand.manifestUrl }
+                if (key.isNotBlank() && seen.add(key)) add(cand)
+            }
+        }
     }
 }

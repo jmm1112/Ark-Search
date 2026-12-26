@@ -948,11 +948,10 @@ class MediaEngineDeepTest {
         org.junit.Assert.assertNull(fakeConn.getRequestProperty("Origin"))
         org.junit.Assert.assertNull(fakeConn.getRequestProperty("Cookie"))
 
+        assertEquals("ANDROID_VR", InnerTubeExtractor.CLIENT_PROFILES.first().name)
         val attempts = YtdlpEngine.buildYouTubeDownloadAttempts(hasCookies = true, fallbackSpec = "bv*+ba/b")
-        assertTrue(
-            "Expected cookieless android_vr,ios first to avoid cookie/PO-token 403s",
-            attempts.first().first?.contains("android_vr") == true && !attempts.first().second,
-        )
+        assertEquals("youtube:player_client=android_vr", attempts.first().first)
+        assertFalse(attempts.first().second)
     }
 }
 

@@ -780,14 +780,14 @@ object YtdlpEngine {
         hasCookies: Boolean,
         fallbackSpec: String,
     ): List<Triple<String?, Boolean, String?>> = buildList {
-        // Cookieless mobile/VR clients first (matches Flow-Tube, avoids PO-token 403s from web/tv cookies)
-        add(Triple("youtube:player_client=android_vr,ios", false, fallbackSpec))
+        // Pure cookieless android_vr first (matches Flow-Tube, avoids mixing in PO-token 403 ios formats)
+        add(Triple("youtube:player_client=android_vr", false, fallbackSpec))
         // Default yt-dlp negotiated clients next
         add(Triple(null, false, fallbackSpec))
         if (hasCookies) {
             add(Triple("youtube:player_client=tv,web_embedded,mweb", true, null))
         }
-        add(Triple("youtube:player_client=tv_embedded,mweb,web_safari", false, "b[ext=mp4]/b/bv*+ba/best"))
+        add(Triple("youtube:player_client=android,tv_embedded,mweb", false, "b[ext=mp4]/b/bv*+ba/best"))
         add(Triple(null, false, "b[ext=mp4]/b/bv*+ba/best"))
     }
 
