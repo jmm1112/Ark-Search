@@ -118,8 +118,8 @@ object MediaAnalyzer {
         fun tryProbe(method: String, withRange: Boolean, sendRefAndOrigin: Boolean): DirectProbeMeta? = runCatching {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
-                connectTimeout = 3_500
-                readTimeout = 3_500
+                connectTimeout = 2_500
+                readTimeout = 2_500
                 instanceFollowRedirects = true
                 setRequestProperty("Accept-Encoding", "identity")
                 if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
@@ -303,7 +303,7 @@ object MediaAnalyzer {
 
         coroutineScope {
             val domDeferred = async {
-                tab.requestPort("scanMedia", JSONObject(), timeoutMs = 4_500L)
+                tab.requestPort("scanMedia", JSONObject(), timeoutMs = 3_000L)
             }
             val ytdlpDeferred = async {
                 if (Prefs.mediaYtdlpEnabled && pageUrl.startsWith("http")) {
@@ -336,12 +336,14 @@ object MediaAnalyzer {
                         .mapNotNull { embedsArr.optString(it).takeIf { u -> u.startsWith("http") && u != pageUrl } }
                         .distinct()
                         .take(2)
-                    for (embedUrl in embedUrls) {
-                        val embedProbe = probeWithCascade(ctx, embedUrl, pageUrl, ua, cookieNetscape)
-                        if (embedProbe.videos.isNotEmpty() || embedProbe.audios.isNotEmpty() || embedProbe.drmDetected) {
-                            probe = embedProbe
-                            break
-                        }
+                    val embedResults = embedUrls.map { embedUrl ->
+                        async { probeWithCascade(ctx, embedUrl, pageUrl, ua, cookieNetscape) }
+                    }.awaitAll()
+                    val bestEmbed = embedResults.firstOrNull { it.drmDetected }
+                        ?: embedResults.firstOrNull { it.videos.isNotEmpty() }
+                        ?: embedResults.firstOrNull { it.audios.isNotEmpty() }
+                    if (bestEmbed != null) {
+                        probe = bestEmbed
                     }
                 }
             }
@@ -1004,8 +1006,14 @@ object MediaAnalyzer {
 
         // 4) Lightweight Content-Length + Accept-Ranges probe for direct video/audio streams lacking sizeBytes
         val sizeProbeSem = Semaphore(4)
-        val probeTargets = (videos + audios)
-            .filter { it.sourceKind == SourceKind.DIRECT && (it.sizeBytes <= 0L || !it.acceptRanges) && it.url.startsWith("http") }
+        val skipDirectMetaProbe = Prefs.mediaYtdlpEnabled && YtdlpEngine.isYouTubeUrl(pageUrl)
+        val probeTargets = if (skipDirectMetaProbe) emptyList() else (videos + audios)
+            .filter {
+                it.sourceKind == SourceKind.DIRECT &&
+                    (it.sizeBytes <= 0L || !it.acceptRanges) &&
+                    it.url.startsWith("http") &&
+                    !isAdaptiveChunkUrl(it.url)
+            }
             .distinctBy { it.url }
             .take(10)
         val probedMeta: Map<String, DirectProbeMeta> = if (probeTargets.isNotEmpty()) {

@@ -2,7 +2,11 @@ package dev.vis.ark.media
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -21,9 +25,18 @@ import java.util.Locale
 object InnerTubeExtractor {
     private const val TAG = "ArkInnerTube"
     private const val PLAYER_ENDPOINT = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 15_000
+    private const val CONNECT_TIMEOUT_MS = 6_000
+    private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+    private const val PROBE_CACHE_TTL_MS = 90_000L
+    private const val PROBE_CACHE_MAX_ENTRIES = 24
+
+    private data class CachedProbe(val output: YtdlpEngine.ProbeOutput, val cachedAtMs: Long)
+    private val probeCache = ConcurrentHashMap<String, CachedProbe>()
+
+    internal fun clearProbeCache() {
+        probeCache.clear()
+    }
 
     data class ClientProfile(
         val name: String,
@@ -564,31 +577,75 @@ object InnerTubeExtractor {
         }
     }
 
-    suspend fun probe(pageUrl: String): YtdlpEngine.ProbeOutput? = withContext(Dispatchers.IO) {
+    internal suspend fun probe(pageUrl: String, forceRefresh: Boolean = false): YtdlpEngine.ProbeOutput? = withContext(Dispatchers.IO) {
         val videoId = extractVideoId(pageUrl) ?: return@withContext null
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = probeCache[videoId]
+            if (cached != null && now - cached.cachedAtMs in 0..PROBE_CACHE_TTL_MS) {
+                return@withContext cached.output
+            }
+        }
         val canonicalUrl = "https://www.youtube.com/watch?v=$videoId"
         var lastError: String? = null
         var bestFallback: YtdlpEngine.ProbeOutput? = null
 
-        for (profile in CLIENT_PROFILES) {
-            val json = postPlayer(videoId, profile) ?: continue
-            val parsed = parsePlayerResponse(canonicalUrl, json, profile.userAgent, profile.name)
-            if (parsed.drmDetected) return@withContext parsed
+        fun cacheAndReturn(result: YtdlpEngine.ProbeOutput): YtdlpEngine.ProbeOutput {
+            if (result.drmDetected || result.videos.isNotEmpty() || result.audios.isNotEmpty()) {
+                if (probeCache.size >= PROBE_CACHE_MAX_ENTRIES) {
+                    val oldestKey = probeCache.entries.minByOrNull { it.value.cachedAtMs }?.key
+                    if (oldestKey != null) probeCache.remove(oldestKey)
+                }
+                probeCache[videoId] = CachedProbe(result, System.currentTimeMillis())
+            }
+            return result
+        }
+
+        // Race the two fastest primary clients in parallel so healthy videos return on the first fast reply
+        val primaryProfiles = CLIENT_PROFILES.take(2)
+        val primaryResults = coroutineScope {
+            primaryProfiles.map { profile ->
+                async(Dispatchers.IO) {
+                    val json = postPlayer(videoId, profile) ?: return@async null
+                    parsePlayerResponse(canonicalUrl, json, profile.userAgent, profile.name)
+                }
+            }.awaitAll().filterNotNull()
+        }
+        for (parsed in primaryResults) {
+            if (parsed.drmDetected) return@withContext cacheAndReturn(parsed)
             if (parsed.videos.isNotEmpty()) {
                 val maxH = parsed.videos.maxOfOrNull { it.qualityHeight } ?: 0
-                // Prefer a result that exposes HD (>=720p) or keep best candidate and keep trying one more client.
-                if (maxH >= 720 || bestFallback != null) return@withContext parsed
+                if (maxH >= 720) return@withContext cacheAndReturn(parsed)
+                if (bestFallback == null || maxH > (bestFallback.videos.maxOfOrNull { it.qualityHeight } ?: 0)) {
+                    bestFallback = parsed
+                }
+            } else if (!parsed.error.isNullOrBlank()) {
+                lastError = parsed.error
+            }
+        }
+        if (bestFallback != null && primaryResults.count { it.videos.isNotEmpty() } >= 2) {
+            return@withContext cacheAndReturn(bestFallback)
+        }
+
+        // Try remaining fallback clients sequentially only if primary pair didn't give HD or DRM status
+        for (profile in CLIENT_PROFILES.drop(2)) {
+            val json = postPlayer(videoId, profile) ?: continue
+            val parsed = parsePlayerResponse(canonicalUrl, json, profile.userAgent, profile.name)
+            if (parsed.drmDetected) return@withContext cacheAndReturn(parsed)
+            if (parsed.videos.isNotEmpty()) {
+                val maxH = parsed.videos.maxOfOrNull { it.qualityHeight } ?: 0
+                if (maxH >= 720 || bestFallback != null) return@withContext cacheAndReturn(parsed)
                 bestFallback = parsed
             } else if (!parsed.error.isNullOrBlank()) {
                 lastError = parsed.error
             }
         }
-        bestFallback ?: lastError?.let { YtdlpEngine.ProbeOutput(error = it) }
+        bestFallback?.let { cacheAndReturn(it) } ?: lastError?.let { YtdlpEngine.ProbeOutput(error = it) }
     }
 
     /** Picks the closest direct stream (video+audio or audio-only) matching [option] for fast download fallback. */
-    suspend fun resolveMatchingOption(option: MediaOption): MediaOption? = withContext(Dispatchers.IO) {
-        val probe = probe(option.url) ?: return@withContext null
+    suspend fun resolveMatchingOption(option: MediaOption, forceRefresh: Boolean = false): MediaOption? = withContext(Dispatchers.IO) {
+        val probe = probe(option.url, forceRefresh = forceRefresh) ?: return@withContext null
         if (probe.drmDetected) return@withContext null
         if (option.kind == MediaKind.AUDIO) {
             val exact = probe.audios.firstOrNull {

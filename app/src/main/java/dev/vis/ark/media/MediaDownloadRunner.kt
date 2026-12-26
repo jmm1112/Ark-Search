@@ -60,6 +60,9 @@ object MediaDownloadRunner {
 
     private const val DEFAULT_CHUNK_THRESHOLD = 4L * 1024 * 1024
     private const val DEFAULT_WORK_STEAL_BYTES = 1L * 1024 * 1024
+    private const val SIGNED_URL_EXPIRY_BUFFER_SEC = 60L
+    private const val MAX_LEARNED_SINGLE_STREAM_HOSTS = 64
+    private val learnedSingleStreamHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     data class MediaJobSpec(
         val option: MediaOption,
@@ -667,6 +670,10 @@ object MediaDownloadRunner {
         val opt = spec.option
         val effOrigin = MediaAnalyzer.deriveOrigin(opt.referer, opt.origin)
 
+        val attemptedDirectUrls = HashSet<String>()
+        var triedInnerTube = false
+        var triedNewPipe = false
+
         suspend fun tryDirectFastPath(candidate: MediaOption): File? {
             if (candidate.audioConvertFormat.isNotBlank()) return null
             val protoLow = candidate.streamProtocol.lowercase(Locale.ROOT)
@@ -678,8 +685,11 @@ object MediaDownloadRunner {
                 !directUrl.contains(".m3u8", ignoreCase = true) &&
                 !directUrl.contains(".mpd", ignoreCase = true)
             ) {
+                if (isSignedStreamUrlExpired(directUrl) || !attemptedDirectUrls.add(directUrl)) return null
                 return try {
-                    val splitAudio = candidate.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != directUrl }.orEmpty()
+                    val splitAudio = candidate.directAudioUrl.takeIf {
+                        it.startsWith("http", ignoreCase = true) && it != directUrl && !isSignedStreamUrlExpired(it)
+                    }.orEmpty()
                     val fastSpec = spec.copy(
                         option = candidate.copy(
                             url = directUrl,
@@ -704,8 +714,11 @@ object MediaDownloadRunner {
             } else if (manifestUrl.startsWith("http", ignoreCase = true) &&
                 ("m3u8" in protoLow || manifestUrl.contains(".m3u8", ignoreCase = true))
             ) {
+                if (isSignedStreamUrlExpired(manifestUrl) || !attemptedDirectUrls.add(manifestUrl)) return null
                 return try {
-                    val splitAudio = candidate.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != manifestUrl }.orEmpty()
+                    val splitAudio = candidate.directAudioUrl.takeIf {
+                        it.startsWith("http", ignoreCase = true) && it != manifestUrl && !isSignedStreamUrlExpired(it)
+                    }.orEmpty()
                     val fastSpec = spec.copy(
                         option = candidate.copy(
                             url = manifestUrl,
@@ -737,14 +750,18 @@ object MediaDownloadRunner {
             return null
         }
 
-        // Fast-path native HTTP / HLS download when probe already resolved clean direct/manifest URLs
+        // Fast-path native HTTP / HLS download when probe already resolved fresh direct/manifest URLs
         tryDirectFastPath(opt)?.let { return it }
 
         // If the cached direct URL expired (or wasn't present), refresh via Flow-style InnerTube before spawning Python
         if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !d.cancel) {
+            triedInnerTube = true
             main.post { d.statusDetail = "Fetching video info…" }
-            val freshIt = runCatching { InnerTubeExtractor.resolveMatchingOption(opt) }.getOrNull()
-            if (freshIt != null && freshIt.directVideoUrl != opt.directVideoUrl) {
+            val forceFresh = isSignedStreamUrlExpired(opt.directVideoUrl) ||
+                isSignedStreamUrlExpired(opt.manifestUrl) ||
+                opt.directVideoUrl.isNotBlank()
+            val freshIt = runCatching { InnerTubeExtractor.resolveMatchingOption(opt, forceRefresh = forceFresh) }.getOrNull()
+            if (freshIt != null) {
                 tryDirectFastPath(freshIt)?.let { return it }
             }
         }
@@ -789,16 +806,20 @@ object MediaDownloadRunner {
             throw t
         } catch (t: Throwable) {
             if (d.cancel || YtdlpEngine.isDrmErrorText(t.message.orEmpty())) throw t
-            // Final native rescue via NewPipeExtractor (Rhino JS deciphering) or fresh InnerTube stream
+            // Final native rescue via NewPipeExtractor (Rhino JS deciphering) or fresh InnerTube stream (no duplicate tries)
             if (NewPipeEngine.isSupportedUrl(opt.url) && opt.audioConvertFormat.isBlank()) {
                 main.post { d.statusDetail = "Trying fallback stream…" }
                 cleanTempArtifactsPreservingSpec(tempDir)
-                val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
-                if (npFresh != null) {
-                    tryDirectFastPath(npFresh)?.let { return it }
+                if (!triedNewPipe) {
+                    triedNewPipe = true
+                    val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
+                    if (npFresh != null) {
+                        tryDirectFastPath(npFresh)?.let { return it }
+                    }
                 }
-                if (YtdlpEngine.isYouTubeUrl(opt.url)) {
-                    val itFresh = runCatching { InnerTubeExtractor.resolveMatchingOption(opt) }.getOrNull()
+                if (!triedInnerTube && YtdlpEngine.isYouTubeUrl(opt.url)) {
+                    triedInnerTube = true
+                    val itFresh = runCatching { InnerTubeExtractor.resolveMatchingOption(opt, forceRefresh = true) }.getOrNull()
                     if (itFresh != null) {
                         tryDirectFastPath(itFresh)?.let { return it }
                     }
@@ -1001,8 +1022,8 @@ object MediaDownloadRunner {
         fun tryProbe(method: String, withRangeZero: Boolean, sendRefAndOrigin: Boolean): HttpProbeMeta? = runCatching {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
-                connectTimeout = 10_000
-                readTimeout = 10_000
+                connectTimeout = 5_000
+                readTimeout = 5_000
                 instanceFollowRedirects = true
                 applyExtraHeaders(this, extraHeaders, sendRefAndOrigin)
                 setRequestProperty("Accept-Encoding", "identity")
@@ -1060,10 +1081,47 @@ object MediaDownloadRunner {
         }
     }
 
-    internal fun isSingleStreamOnlyHost(url: String): Boolean {
-        val host = runCatching { java.net.URI(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+    internal fun extractHostKey(url: String): String =
+        (runCatching { java.net.URI(url).host?.lowercase(Locale.ROOT) }.getOrNull()
             ?: runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
-            ?: url.substringAfter("://", "").substringBefore("/").substringBefore(":").lowercase(Locale.ROOT)
+            ?: url.substringAfter("://", "").substringBefore("/").substringBefore(":").lowercase(Locale.ROOT))
+            .trim()
+
+    internal fun recordSingleStreamHost(url: String) {
+        val host = extractHostKey(url)
+        if (host.isBlank()) return
+        if (learnedSingleStreamHosts.size >= MAX_LEARNED_SINGLE_STREAM_HOSTS) {
+            learnedSingleStreamHosts.clear()
+        }
+        learnedSingleStreamHosts.add(host)
+    }
+
+    internal fun clearLearnedSingleStreamHosts() {
+        learnedSingleStreamHosts.clear()
+    }
+
+    internal fun shouldUseSingleStream(url: String): Boolean {
+        if (isSingleStreamOnlyHost(url)) return true
+        val host = extractHostKey(url)
+        return host.isNotBlank() && learnedSingleStreamHosts.contains(host)
+    }
+
+    internal fun isSignedStreamUrlExpired(
+        url: String,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        bufferSec: Long = SIGNED_URL_EXPIRY_BUFFER_SEC,
+    ): Boolean {
+        if (url.isBlank()) return false
+        val query = url.substringAfter('?', "").substringBefore('#')
+        if (query.isBlank()) return false
+        val expStr = Regex("(?:^|&)expire=(\\d+)(?:&|$)").find(query)?.groupValues?.getOrNull(1)
+            ?: return false
+        val exp = expStr.toLongOrNull() ?: return false
+        return exp <= nowEpochSec + bufferSec
+    }
+
+    internal fun isSingleStreamOnlyHost(url: String): Boolean {
+        val host = extractHostKey(url)
         if (host.isBlank()) return false
         return host.contains("googlevideo.com") ||
             host.contains("youtube.com") ||
@@ -1516,22 +1574,27 @@ object MediaDownloadRunner {
         }
 
         val turboEnabled = !d.private && (!Prefs.isReady || Prefs.downloadTurbo)
-        val isSingleStream = isSingleStreamOnlyHost(spec.option.url) ||
-            isSingleStreamOnlyHost(spec.option.origin) ||
-            isSingleStreamOnlyHost(spec.option.referer)
+        val isSingleStream = shouldUseSingleStream(spec.option.url) ||
+            shouldUseSingleStream(spec.option.origin) ||
+            shouldUseSingleStream(spec.option.referer)
         val canUseChunked = turboEnabled && !isSingleStream &&
             (spec.option.kind == MediaKind.VIDEO || spec.option.kind == MediaKind.AUDIO)
         var finalBytes = -1L
         if (canUseChunked) {
-            val probe = probeHttpRangeMeta(
-                downloadId = d.id,
-                url = spec.option.url,
-                referer = spec.option.referer,
-                origin = effOrigin,
-                ua = spec.userAgent,
-                cookieHeader = cookieHeader,
-                extraHeaders = spec.option.httpHeaders,
-            )
+            val cachedSize = spec.option.sizeBytes
+            val probe = if (spec.option.acceptRanges && !spec.option.sizeIsEstimate && cachedSize >= DEFAULT_CHUNK_THRESHOLD) {
+                HttpProbeMeta(totalBytes = cachedSize, acceptRanges = true)
+            } else {
+                probeHttpRangeMeta(
+                    downloadId = d.id,
+                    url = spec.option.url,
+                    referer = spec.option.referer,
+                    origin = effOrigin,
+                    ua = spec.userAgent,
+                    cookieHeader = cookieHeader,
+                    extraHeaders = spec.option.httpHeaders,
+                )
+            }
             if (probe.acceptRanges && probe.totalBytes >= DEFAULT_CHUNK_THRESHOLD) {
                 try {
                     finalBytes = downloadHttpChunked(
@@ -1548,12 +1611,16 @@ object MediaDownloadRunner {
                         cancelled = { d.cancel },
                     )
                 } catch (r: RangeNotSupportedException) {
+                    recordSingleStreamHost(spec.option.url)
                     finalBytes = -1L
                 } catch (t: Throwable) {
                     if (d.cancel) throw t
+                    recordSingleStreamHost(spec.option.url)
                     Log.w(TAG, "Chunked download interrupted, falling back to direct stream resume: ${t.message}", t)
                     finalBytes = -1L
                 }
+            } else if (!probe.acceptRanges && probe.totalBytes >= DEFAULT_CHUNK_THRESHOLD) {
+                recordSingleStreamHost(spec.option.url)
             }
         }
 

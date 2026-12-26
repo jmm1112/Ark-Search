@@ -35,8 +35,8 @@ object NewPipeEngine {
         override fun execute(request: Request): Response {
             val conn = (URL(request.url()).openConnection() as HttpURLConnection).apply {
                 requestMethod = request.httpMethod()
-                connectTimeout = 12_000
-                readTimeout = 20_000
+                connectTimeout = 7_000
+                readTimeout = 12_000
                 instanceFollowRedirects = true
                 useCaches = false
                 setRequestProperty("User-Agent", DEFAULT_UA)

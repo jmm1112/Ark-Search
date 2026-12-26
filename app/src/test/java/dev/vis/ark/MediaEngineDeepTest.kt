@@ -891,6 +891,24 @@ class MediaEngineDeepTest {
         assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
         assertFalse(MediaDownloadRunner.isSingleStreamOnlyHost("https://example.com/media/sample.mp4"))
     }
+
+    @Test
+    fun signedStreamUrlExpiryAndLearnedSingleStreamHostCacheWork() {
+        val now = 1_700_000_000L
+        assertTrue(MediaDownloadRunner.isSignedStreamUrlExpired("https://rr1.googlevideo.com/videoplayback?expire=${now - 10}&itag=22", nowEpochSec = now))
+        assertTrue(MediaDownloadRunner.isSignedStreamUrlExpired("https://rr1.googlevideo.com/videoplayback?expire=${now + 30}&itag=22", nowEpochSec = now, bufferSec = 60L))
+        assertFalse(MediaDownloadRunner.isSignedStreamUrlExpired("https://rr1.googlevideo.com/videoplayback?expire=${now + 600}&itag=22", nowEpochSec = now, bufferSec = 60L))
+        assertFalse(MediaDownloadRunner.isSignedStreamUrlExpired("https://example.com/video.mp4", nowEpochSec = now))
+
+        MediaDownloadRunner.clearLearnedSingleStreamHosts()
+        val hostUrl = "https://strict-cdn.example.net/files/big.mp4"
+        assertFalse(MediaDownloadRunner.shouldUseSingleStream(hostUrl))
+        MediaDownloadRunner.recordSingleStreamHost(hostUrl)
+        assertTrue(MediaDownloadRunner.shouldUseSingleStream("https://strict-cdn.example.net/other.mp4"))
+        assertFalse(MediaDownloadRunner.shouldUseSingleStream("https://other-cdn.example.net/big.mp4"))
+        MediaDownloadRunner.clearLearnedSingleStreamHosts()
+        assertFalse(MediaDownloadRunner.shouldUseSingleStream(hostUrl))
+    }
 }
 
 
