@@ -568,6 +568,29 @@ fun ArkRoot(activity: MainActivity) {
         }
     }
 
+    var showAgentLocalMedia by remember { mutableStateOf(false) }
+    val rootVideoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.VIDEO)
+        }
+    }
+    val rootAudioPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.AUDIO)
+        }
+    }
+    val rootImagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.IMAGE)
+        }
+    }
+
     val latestCs = androidx.compose.runtime.rememberUpdatedState(cs)
     androidx.compose.runtime.DisposableEffect(activity) {
         val keepCb: (Boolean) -> Unit = { on ->
@@ -581,6 +604,8 @@ fun ArkRoot(activity: MainActivity) {
             sheet = null
             when (key) {
                 "downloads" -> pushScreen(Screen.Downloads)
+                "downloader" -> Browser.current?.let { sheet = Sheet.MediaGrabber(it.id) }
+                "local_media" -> showAgentLocalMedia = true
                 "saved" -> pushScreen(Screen.Saved)
                 "history" -> pushScreen(Screen.History)
                 "settings" -> pushScreen(Screen.Settings)
@@ -592,6 +617,19 @@ fun ArkRoot(activity: MainActivity) {
                 "summary" -> pushScreen(Screen.Summary)
                 "customize" -> Browser.current?.let { customizing = it.id to it.host }
                 "tabs" -> openSwitcher()
+            }
+        }
+        val localMediaCb: (String?) -> Unit = { kind ->
+            sheet = null
+            when (kind) {
+                "video" -> rootVideoPicker.launch(arrayOf("video/*"))
+                "audio" -> rootAudioPicker.launch(arrayOf("audio/*"))
+                "image" -> rootImagePicker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+                else -> showAgentLocalMedia = true
             }
         }
         val readerCb: (dev.vis.ark.browser.Tab) -> Unit = { targetTab ->
@@ -654,6 +692,7 @@ fun ArkRoot(activity: MainActivity) {
         dev.vis.ark.browser.AgentRunner.onKeepScreenOnChanged = keepCb
         dev.vis.ark.browser.AgentRunner.onSpeakUpdate = speakCb
         dev.vis.ark.browser.AgentRunner.onOpenScreen = screenCb
+        dev.vis.ark.browser.AgentRunner.onOpenLocalMedia = localMediaCb
         dev.vis.ark.browser.AgentRunner.onToggleReader = readerCb
         dev.vis.ark.browser.AgentRunner.onAccentHex = accentCb
         dev.vis.ark.browser.AgentRunner.onCaptureViewportBase64 = captureCb
@@ -663,6 +702,7 @@ fun ArkRoot(activity: MainActivity) {
             if (dev.vis.ark.browser.AgentRunner.onKeepScreenOnChanged === keepCb) dev.vis.ark.browser.AgentRunner.onKeepScreenOnChanged = null
             if (dev.vis.ark.browser.AgentRunner.onSpeakUpdate === speakCb) dev.vis.ark.browser.AgentRunner.onSpeakUpdate = null
             if (dev.vis.ark.browser.AgentRunner.onOpenScreen === screenCb) dev.vis.ark.browser.AgentRunner.onOpenScreen = null
+            if (dev.vis.ark.browser.AgentRunner.onOpenLocalMedia === localMediaCb) dev.vis.ark.browser.AgentRunner.onOpenLocalMedia = null
             if (dev.vis.ark.browser.AgentRunner.onToggleReader === readerCb) dev.vis.ark.browser.AgentRunner.onToggleReader = null
             if (dev.vis.ark.browser.AgentRunner.onAccentHex === accentCb) dev.vis.ark.browser.AgentRunner.onAccentHex = null
             if (dev.vis.ark.browser.AgentRunner.onCaptureViewportBase64 === captureCb) dev.vis.ark.browser.AgentRunner.onCaptureViewportBase64 = null
@@ -1688,7 +1728,8 @@ fun ArkRoot(activity: MainActivity) {
                 addonPanel == null &&
                 sheet == null &&
                 ctxReq == null &&
-                dlPrompt == null
+                dlPrompt == null &&
+                dev.vis.ark.player.ArkMediaViewer.current == null
             stateHolder.SaveableStateProvider(sc) {
                 if (isCurrentScreen) {
                     BackHandler {
@@ -1916,6 +1957,23 @@ fun ArkRoot(activity: MainActivity) {
             ThemeRestartPromptCard(
                 onLater = { ThemeRestartController.dismissPrompt() },
                 onRestart = { activity.restartForTheme() },
+            )
+        }
+
+        // ---- In-app Video Player, Audio Player & Image Viewer overlay
+        dev.vis.ark.player.ArkMediaViewerHost(inPip = MainActivity.inPip)
+        if (showAgentLocalMedia) {
+            dev.vis.ark.player.OpenLocalMediaSheet(
+                onPickVideos = { rootVideoPicker.launch(arrayOf("video/*")) },
+                onPickAudio = { rootAudioPicker.launch(arrayOf("audio/*")) },
+                onPickImages = {
+                    rootImagePicker.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
+                onDismiss = { showAgentLocalMedia = false },
             )
         }
 

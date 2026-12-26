@@ -494,6 +494,18 @@ internal fun splashMatchedLogoPalette(
             markStart = Color(0xFF8E3F63),
             markEnd = Color(0xFF5E1639),
         )
+        AppIcons.IconColor.MONO -> BlankHomeLogoPalette(
+            glow = Color(0x3D1C1C1E),
+            backCardStart = Color(0xFF27272A),
+            backCardEnd = Color(0xFF141416),
+            backCardBorder = Color.Transparent,
+            cardShadow = Color(0x24000000),
+            frontCardStart = Color(0xFFE4E4E7),
+            frontCardEnd = Color(0xFFD4D4D8),
+            frontCardBorder = Color.Transparent,
+            markStart = Color(0xFF1C1C1E),
+            markEnd = Color(0xFF09090B),
+        )
     }
 } else {
     when (color) {
@@ -592,6 +604,18 @@ internal fun splashMatchedLogoPalette(
             frontCardBorder = Color.Transparent,
             markStart = Color(0xFF6E2249),
             markEnd = Color(0xFF4A112F),
+        )
+        AppIcons.IconColor.MONO -> BlankHomeLogoPalette(
+            glow = Color(0x3D71717A),
+            backCardStart = Color(0xFF3F3F46),
+            backCardEnd = Color(0xFF232327),
+            backCardBorder = Color.Transparent,
+            cardShadow = Color(0x52000000),
+            frontCardStart = Color(0xFFE4E4E7),
+            frontCardEnd = Color(0xFFA1A1AA),
+            frontCardBorder = Color.Transparent,
+            markStart = Color(0xFF1C1C1E),
+            markEnd = Color(0xFF09090B),
         )
     }
 }
@@ -778,6 +802,7 @@ internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): A
             AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFD4860E.toInt(), 0xFFFFE08A.toInt(), white, shadowNear, shadowFar)
             AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFF83249B.toInt(), 0xFFE2B2F4.toInt(), white, shadowNear, shadowFar)
             AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFAA3E70.toInt(), 0xFFF8B4CE.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.MONO -> ArkEmblemPalette(0xFF1C1C1E.toInt(), 0xFFA1A1AA.toInt(), white, shadowNear, shadowFar)
         }
     } else {
         when (color) {
@@ -789,6 +814,7 @@ internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): A
             AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFF2A724.toInt(), 0xFFFFDC85.toInt(), white, shadowNear, shadowFar)
             AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFFB850D4.toInt(), 0xFFE3B2F4.toInt(), white, shadowNear, shadowFar)
             AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFDB6096.toInt(), 0xFFFFC0DA.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.MONO -> ArkEmblemPalette(0xFF2B2B30.toInt(), 0xFF9E9EA8.toInt(), white, shadowNear, shadowFar)
         }
     }
 }

@@ -190,4 +190,99 @@ class DownloadEngineUpgradeTest {
         assertEquals(1400L, DownloadEngine.retryBackoffMs(2))
         assertEquals(8000L, DownloadEngine.retryBackoffMs(10))
     }
+
+    @Test
+    fun autoResumeOnlyTriggersForRecoverableActiveDownloads() {
+        assertTrue(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+                hasUri = true,
+                autoResumesUsed = 0,
+            ),
+        )
+        assertTrue(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+                hasUri = true,
+                autoResumesUsed = DownloadEngine.MAX_AUTO_RESUMES - 1,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+                hasUri = true,
+                autoResumesUsed = DownloadEngine.MAX_AUTO_RESUMES,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = false,
+                isPrivate = false,
+                cancelled = false,
+                hasUri = true,
+                autoResumesUsed = 0,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = true,
+                cancelled = false,
+                hasUri = true,
+                autoResumesUsed = 0,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = false,
+                cancelled = true,
+                hasUri = true,
+                autoResumesUsed = 0,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldAutoResumeAfterDrop(
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+                hasUri = false,
+                autoResumesUsed = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun backoffConnectionsStepsDownGracefully() {
+        assertEquals(8, DownloadEngine.backoffConnectionsOnRetry(8, 0))
+        assertEquals(4, DownloadEngine.backoffConnectionsOnRetry(8, 1))
+        assertEquals(2, DownloadEngine.backoffConnectionsOnRetry(8, 2))
+        assertEquals(1, DownloadEngine.backoffConnectionsOnRetry(8, 3))
+        assertEquals(1, DownloadEngine.backoffConnectionsOnRetry(8, 10))
+        assertEquals(1, DownloadEngine.backoffConnectionsOnRetry(1, 0))
+    }
+
+    @Test
+    fun retryBudgetResetsOnlyAfterMeaningfulProgress() {
+        assertFalse(DownloadEngine.shouldResetRetryBudget(0L))
+        assertFalse(DownloadEngine.shouldResetRetryBudget(DownloadEngine.PROGRESS_RESET_BYTES - 1L))
+        assertTrue(DownloadEngine.shouldResetRetryBudget(DownloadEngine.PROGRESS_RESET_BYTES))
+        assertTrue(DownloadEngine.shouldResetRetryBudget(2L * 1024L * 1024L))
+    }
+
+    @Test
+    fun permanentHttpErrorsStopAutoRetry() {
+        assertTrue(DownloadEngine.isPermanentHttpError(404))
+        assertTrue(DownloadEngine.isPermanentHttpError(410))
+        assertFalse(DownloadEngine.isPermanentHttpError(429))
+        assertFalse(DownloadEngine.isPermanentHttpError(503))
+        assertFalse(DownloadEngine.isPermanentHttpError(403))
+        assertFalse(DownloadEngine.isPermanentHttpError(null))
+    }
 }

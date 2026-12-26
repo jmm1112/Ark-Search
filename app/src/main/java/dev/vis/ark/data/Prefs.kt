@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -618,6 +619,11 @@ object Prefs {
         val oldDarken = darkenSites
         val oldWebTheme = webTheme
         val oldThemeMode = themeMode
+        val oldColorSource = colorSource
+        val oldCustomSeed = customSeed
+        val oldPaletteStyle = paletteStyle
+        val oldOled = oled
+        val oldAppIcon = appIcon
         val oldLanguage = language
         val oldWebLook = webLook
         val oldWebLookColour = webLookColour
@@ -643,6 +649,12 @@ object Prefs {
             oldWebTheme = oldWebTheme,
             oldThemeMode = oldThemeMode,
             oldLanguage = oldLanguage,
+            appearanceIconChanged = themeMode != oldThemeMode ||
+                colorSource != oldColorSource ||
+                customSeed != oldCustomSeed ||
+                paletteStyle != oldPaletteStyle ||
+                oled != oldOled ||
+                appIcon != oldAppIcon,
             restyleChanged = webLook != oldWebLook ||
                 webLookColour != oldWebLookColour ||
                 siteLooks != oldSiteLooks ||
@@ -676,11 +688,34 @@ object Prefs {
         oldWebTheme: Int,
         oldThemeMode: Int,
         oldLanguage: String,
+        appearanceIconChanged: Boolean,
         restyleChanged: Boolean,
         siteFocusChanged: Boolean,
     ) {
         if (::appCtx.isInitialized) {
             if (language != oldLanguage) runCatching { dev.vis.ark.Lang.apply(appCtx) }
+            if (appearanceIconChanged) {
+                runCatching {
+                    dev.vis.ark.ui.AppIcons.syncSystemNightMode(appCtx, themeMode)
+                    val accent = dev.vis.ark.ui.currentAccentForIcons()
+                    val dyn = dev.vis.ark.ui.currentDynamicForIcons()
+                    val primaryArgb = if (dyn) {
+                        dev.vis.ark.ui.resolveArkColorScheme(appCtx).primary.toArgb()
+                    } else 0
+                    val desiredAlias = dev.vis.ark.ui.AppIcons.resolveAliasClassNameForStyle(
+                        style = appIcon,
+                        accent = accent,
+                        dynamicColor = dyn,
+                        themeMode = themeMode,
+                        primaryArgb = primaryArgb,
+                    )
+                    dev.vis.ark.ui.ThemeRestartController.ensureBaseline {
+                        dev.vis.ark.ui.AppIcons.currentEnabledAlias(appCtx)
+                    }
+                    dev.vis.ark.ui.ThemeRestartController.evaluate(desiredAlias)
+                    dev.vis.ark.widget.WidgetTheme.refreshAll(appCtx)
+                }
+            }
             if (dev.vis.ark.browser.Engine.isReady) {
                 if (adBlock != oldAdBlock) dev.vis.ark.browser.Engine.setAdBlock(appCtx, adBlock)
                 if (darkenSites != oldDarken || webTheme != oldWebTheme || themeMode != oldThemeMode) {

@@ -231,7 +231,9 @@ fun DownloadConfirmSheet(
                             TextButton(
                                 onClick = {
                                     onCancel()
-                                    Downloads.open(ctx, existing)
+                                    if (!dev.vis.ark.player.ArkMediaViewer.openDownloadItem(existing)) {
+                                        Downloads.open(ctx, existing)
+                                    }
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("download_prompt_open_existing_button"),
                             ) {

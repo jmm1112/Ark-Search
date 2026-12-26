@@ -92,6 +92,7 @@ object Backup {
             .put("created", System.currentTimeMillis())
             .put("prefs", Prefs.exportAll())
             .put("vault", Vault.toJson())
+            .put("playerPrefs", dev.vis.ark.player.PlayerPrefs.exportSyncJson(ctx))
             .put("profiles", profiles)
         val plain = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(o.toString().toByteArray(Charsets.UTF_8)) } }.toByteArray()
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -176,6 +177,9 @@ object Backup {
                 Saved.reload()
                 Spaces.reload()
             }
+        }
+        o.optJSONObject("playerPrefs")?.let { pp ->
+            onMain { dev.vis.ark.player.PlayerPrefs.importSyncJson(ctx, pp, forceReplace = true) }
         }
         Profiles.load()
         // Saved passwords are read on the main thread while pages autofill; change them there too.

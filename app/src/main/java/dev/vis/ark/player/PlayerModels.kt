@@ -1,0 +1,491 @@
+package dev.vis.ark.player
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.media3.ui.AspectRatioFrameLayout
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+enum class MediaViewerKind { VIDEO, AUDIO, IMAGE }
+
+enum class VideoScaleMode(val label: String, val resizeMode: Int, val aspectOverride: Float? = null) {
+    FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    FILL("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    ZOOM("Crop", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    RATIO_16_9("16:9", AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH, 16f / 9f),
+    RATIO_4_3("4:3", AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH, 4f / 3f),
+}
+
+enum class VideoPlayerControl(val id: String, val label: String) {
+    ASPECT_RATIO("aspect_ratio", "Aspect ratio"),
+    MUTE("mute", "Mute audio"),
+    LOCK("lock", "Lock screen"),
+    LOOP("loop", "Loop"),
+    ROTATE("rotate", "Rotate"),
+    PIP("pip", "PiP"),
+    AUDIO_TRACK("audio_track", "Audio track"),
+    SUBTITLES("subtitles", "Subtitles"),
+    SPEED("speed", "Speed");
+
+    companion object {
+        val defaultVisible: Set<VideoPlayerControl> = entries.toSet()
+    }
+}
+
+enum class AudioRepeatMode(val label: String) {
+    OFF("Off"),
+    ALL("All"),
+    ONE("One"),
+}
+
+enum class EqPreset(val label: String, val bandsMb: IntArray) {
+    FLAT("Flat", intArrayOf(0, 0, 0, 0, 0)),
+    BASS_BOOST("Bass Boost", intArrayOf(650, 450, 0, 100, 150)),
+    VOCAL("Vocal", intArrayOf(-200, 150, 500, 350, -100)),
+    ROCK("Rock", intArrayOf(450, 200, -150, 300, 500)),
+    POP("Pop", intArrayOf(-150, 250, 450, 200, -100)),
+    JAZZ("Jazz", intArrayOf(350, 150, -100, 250, 400)),
+    CLASSICAL("Classical", intArrayOf(400, 200, -100, 250, 350)),
+    CUSTOM("Custom", intArrayOf(0, 0, 0, 0, 0)),
+}
+
+data class PlayerItem(
+    val uri: String,
+    val name: String,
+    val mime: String,
+    val size: Long = 0L,
+    val source: String = "",
+    val downloadId: Long? = null,
+    val durationMs: Long = 0L,
+    val artist: String = "",
+    val album: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val addedAt: Long = 0L,
+    val isLocalPicked: Boolean = false,
+) {
+    val extension: String
+        get() = name.substringAfterLast('.', "")
+            .ifBlank { mime.substringAfter('/', "").substringBefore(';') }
+            .uppercase()
+            .take(8)
+}
+
+data class MediaViewerRequest(
+    val kind: MediaViewerKind,
+    val items: List<PlayerItem>,
+    val startIndex: Int = 0,
+    val isPrivate: Boolean = false,
+    val autoPlay: Boolean = true,
+) {
+    val safeStartIndex: Int
+        get() = if (items.isEmpty()) 0 else startIndex.coerceIn(0, items.lastIndex)
+}
+
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val language: String,
+    val selected: Boolean,
+)
+
+data class ImageExifInfo(
+    val width: Int = 0,
+    val height: Int = 0,
+    val orientation: Int = 0,
+    val dateTaken: String = "",
+    val cameraMake: String = "",
+    val cameraModel: String = "",
+    val aperture: String = "",
+    val shutter: String = "",
+    val iso: String = "",
+    val focalLength: String = "",
+    val gpsLabel: String = "",
+    val colorSpace: String = "",
+)
+
+/** Pure-Kotlin media viewer utilities (unit-tested on JVM). */
+object PlayerUtils {
+    private val VIDEO_EXTS = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "3gp", "ts", "mts", "m3u8", "mpd", "flv", "wmv", "ogv")
+    private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "mka", "amr", "mid", "midi", "aiff")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "tiff", "tif")
+
+    fun classifyViewerKind(name: String, mime: String): MediaViewerKind? {
+        val m = mime.substringBefore(';').trim().lowercase()
+        val ext = name.substringAfterLast('.', "").trim().lowercase()
+        if (m.startsWith("video/")) return MediaViewerKind.VIDEO
+        if (m.startsWith("audio/")) return MediaViewerKind.AUDIO
+        if (m.startsWith("image/") && m != "image/svg+xml") return MediaViewerKind.IMAGE
+        return when {
+            ext in VIDEO_EXTS -> MediaViewerKind.VIDEO
+            ext in AUDIO_EXTS -> MediaViewerKind.AUDIO
+            ext in IMAGE_EXTS -> MediaViewerKind.IMAGE
+            else -> null
+        }
+    }
+
+    fun formatTimeMs(ms: Long): String {
+        if (ms <= 0L || ms == Long.MIN_VALUE) return "00:00"
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%02d:%02d".format(minutes, seconds)
+        }
+    }
+
+    fun formatSignedDeltaMs(deltaMs: Long): String {
+        val sign = if (deltaMs >= 0L) "+" else "−"
+        return "$sign${formatTimeMs(abs(deltaMs))}"
+    }
+
+    fun formatResolutionBadge(width: Int, height: Int): String {
+        if (width <= 0 || height <= 0) return ""
+        val minDim = min(width, height)
+        val maxDim = max(width, height)
+        return when {
+            minDim >= 2160 || maxDim >= 3840 -> "4K"
+            minDim >= 1440 || maxDim >= 2560 -> "1440p"
+            minDim >= 1080 || maxDim >= 1920 -> "1080p"
+            minDim >= 720 || maxDim >= 1280 -> "720p"
+            minDim >= 480 -> "480p"
+            minDim >= 360 -> "360p"
+            else -> "${width}×${height}"
+        }
+    }
+
+    fun formatMegapixels(width: Int, height: Int): String {
+        if (width <= 0 || height <= 0) return ""
+        val mp = (width.toLong() * height.toLong()) / 1_000_000.0
+        return if (mp >= 1.0) "%.1f MP".format(mp) else "${width}×${height}"
+    }
+
+    fun formatSpeedLabel(speed: Float): String {
+        val rounded = (speed * 100f).roundToInt() / 100f
+        return if (rounded == rounded.toInt().toFloat()) {
+            "${rounded.toInt()}.0×"
+        } else {
+            "${rounded.toString().trimEnd('0').trimEnd('.')}×"
+        }
+    }
+
+    fun formatFileSize(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
+        return when {
+            gb >= 1.0 -> "%.2f GB".format(gb)
+            mb >= 1.0 -> "%.1f MB".format(mb)
+            kb >= 1.0 -> "%.0f KB".format(kb)
+            else -> "$bytes B"
+        }
+    }
+
+    fun computeDoubleTapSeek(
+        currentPosMs: Long,
+        durationMs: Long,
+        stepMs: Long,
+        forward: Boolean,
+    ): Long {
+        val delta = if (forward) stepMs else -stepMs
+        val target = currentPosMs + delta
+        return if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L)
+    }
+
+    fun computeSwipeLevel(currentLevel: Float, dragDeltaPx: Float, screenHeightPx: Float): Float {
+        if (screenHeightPx <= 1f) return currentLevel.coerceIn(0f, 1f)
+        val sensitivity = 1.45f
+        val change = (-dragDeltaPx / screenHeightPx) * sensitivity
+        return (currentLevel + change).coerceIn(0f, 1f)
+    }
+
+    fun computeHorizontalSeekTarget(
+        startPosMs: Long,
+        durationMs: Long,
+        dragDeltaPx: Float,
+        screenWidthPx: Float,
+    ): Long {
+        if (durationMs <= 0L || screenWidthPx <= 1f) return startPosMs.coerceAtLeast(0L)
+        // Full-width swipe scrubs up to 180s (or full duration if shorter).
+        val fullRangeMs = min(durationMs, 180_000L).coerceAtLeast(15_000L)
+        val deltaMs = ((dragDeltaPx / screenWidthPx) * fullRangeMs).toLong()
+        return (startPosMs + deltaMs).coerceIn(0L, durationMs)
+    }
+
+    fun clampZoom(scale: Float, minZoom: Float = 1f, maxZoom: Float = 8f): Float =
+        scale.coerceIn(minZoom, maxZoom)
+
+    fun wrapRotationDegrees(degrees: Float): Float {
+        val mod = degrees % 360f
+        return if (mod < 0f) mod + 360f else mod
+    }
+
+    fun clampEqBandLevel(levelMb: Int, minMb: Int, maxMb: Int): Short =
+        levelMb.coerceIn(minMb, maxMb).toShort()
+
+    fun shouldResumeSavedPosition(savedMs: Long, durationMs: Long): Boolean {
+        if (durationMs <= 15_000L || savedMs <= 5_000L) return false
+        return savedMs < (durationMs * 0.94f).toLong()
+    }
+
+    fun nextRepeatMode(current: AudioRepeatMode): AudioRepeatMode = when (current) {
+        AudioRepeatMode.OFF -> AudioRepeatMode.ALL
+        AudioRepeatMode.ALL -> AudioRepeatMode.ONE
+        AudioRepeatMode.ONE -> AudioRepeatMode.OFF
+    }
+
+    fun nextScaleMode(current: VideoScaleMode): VideoScaleMode {
+        val entries = VideoScaleMode.entries
+        return entries[(current.ordinal + 1) % entries.size]
+    }
+}
+
+/** Lightweight persistence for playback speed, resume positions, favorites, and equalizer state. */
+object PlayerPrefs {
+    private const val FILE = "ark_media_player"
+    private const val KEY_VIDEO_SPEED = "video_speed"
+    private const val KEY_AUDIO_SPEED = "audio_speed"
+    private const val KEY_AUDIO_PITCH = "audio_pitch"
+    private const val KEY_SCALE_MODE = "video_scale_mode"
+    private const val KEY_REPEAT_MODE = "audio_repeat_mode"
+    private const val KEY_SHUFFLE = "audio_shuffle"
+    private const val KEY_EQ_ENABLED = "eq_enabled"
+    private const val KEY_EQ_PRESET = "eq_preset"
+    private const val KEY_EQ_BANDS = "eq_bands"
+    private const val KEY_BASS_BOOST = "bass_boost"
+    private const val KEY_FAVORITES = "audio_favorites"
+    private const val KEY_BG_VIDEO_AUDIO = "video_bg_audio"
+    private const val KEY_VISIBLE_CONTROLS = "video_visible_controls"
+    private const val KEY_SKIP_AS_PREV_NEXT = "video_skip_as_prev_next"
+    private const val KEY_UPDATED_AT = "sync_updated_at"
+    private const val KEY_RESUME_PREFIX = "resume_"
+    private const val KEY_RESUME_ORDER = "resume_keys"
+    private const val MAX_RESUME_ENTRIES = 120
+
+    private fun prefs(ctx: Context): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    private fun touchAndNotify(ctx: Context) {
+        prefs(ctx).edit().putLong(KEY_UPDATED_AT, System.currentTimeMillis()).apply()
+        runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
+    }
+
+    fun getUpdatedAt(ctx: Context): Long = prefs(ctx).getLong(KEY_UPDATED_AT, 0L)
+
+    fun getVideoSpeed(ctx: Context): Float = prefs(ctx).getFloat(KEY_VIDEO_SPEED, 1f).coerceIn(0.25f, 3f)
+    fun setVideoSpeed(ctx: Context, speed: Float) {
+        prefs(ctx).edit().putFloat(KEY_VIDEO_SPEED, speed.coerceIn(0.25f, 3f)).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getAudioSpeed(ctx: Context): Float = prefs(ctx).getFloat(KEY_AUDIO_SPEED, 1f).coerceIn(0.5f, 2.5f)
+    fun setAudioSpeed(ctx: Context, speed: Float) {
+        prefs(ctx).edit().putFloat(KEY_AUDIO_SPEED, speed.coerceIn(0.5f, 2.5f)).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getAudioPitch(ctx: Context): Float = prefs(ctx).getFloat(KEY_AUDIO_PITCH, 1f).coerceIn(0.5f, 2f)
+    fun setAudioPitch(ctx: Context, pitch: Float) {
+        prefs(ctx).edit().putFloat(KEY_AUDIO_PITCH, pitch.coerceIn(0.5f, 2f)).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getScaleMode(ctx: Context): VideoScaleMode {
+        val name = prefs(ctx).getString(KEY_SCALE_MODE, VideoScaleMode.FIT.name)
+        return VideoScaleMode.entries.firstOrNull { it.name == name } ?: VideoScaleMode.FIT
+    }
+
+    fun setScaleMode(ctx: Context, mode: VideoScaleMode) {
+        prefs(ctx).edit().putString(KEY_SCALE_MODE, mode.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getRepeatMode(ctx: Context): AudioRepeatMode {
+        val name = prefs(ctx).getString(KEY_REPEAT_MODE, AudioRepeatMode.OFF.name)
+        return AudioRepeatMode.entries.firstOrNull { it.name == name } ?: AudioRepeatMode.OFF
+    }
+
+    fun setRepeatMode(ctx: Context, mode: AudioRepeatMode) {
+        prefs(ctx).edit().putString(KEY_REPEAT_MODE, mode.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getShuffle(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SHUFFLE, false)
+    fun setShuffle(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_SHUFFLE, enabled).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getBackgroundVideoAudio(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_BG_VIDEO_AUDIO, false)
+    fun setBackgroundVideoAudio(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_BG_VIDEO_AUDIO, enabled).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getVisibleVideoControls(ctx: Context): Set<VideoPlayerControl> {
+        val raw = prefs(ctx).getString(KEY_VISIBLE_CONTROLS, null) ?: return VideoPlayerControl.defaultVisible
+        if (raw.isEmpty()) return emptySet()
+        val ids = raw.split(",").toSet()
+        return VideoPlayerControl.entries.filter { it.id in ids }.toSet()
+    }
+
+    fun setVisibleVideoControls(ctx: Context, controls: Set<VideoPlayerControl>) {
+        prefs(ctx).edit().putString(KEY_VISIBLE_CONTROLS, controls.joinToString(",") { it.id }).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getVideoSkipAsPrevNext(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SKIP_AS_PREV_NEXT, false)
+    fun setVideoSkipAsPrevNext(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_SKIP_AS_PREV_NEXT, enabled).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getEqEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EQ_ENABLED, false)
+    fun setEqEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_EQ_ENABLED, enabled).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getEqPreset(ctx: Context): EqPreset {
+        val name = prefs(ctx).getString(KEY_EQ_PRESET, EqPreset.FLAT.name)
+        return EqPreset.entries.firstOrNull { it.name == name } ?: EqPreset.FLAT
+    }
+
+    fun setEqPreset(ctx: Context, preset: EqPreset) {
+        prefs(ctx).edit().putString(KEY_EQ_PRESET, preset.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getEqBands(ctx: Context, count: Int): List<Int> {
+        val raw = prefs(ctx).getString(KEY_EQ_BANDS, null)?.split(",")?.mapNotNull { it.toIntOrNull() }
+        if (raw != null && raw.size == count) return raw
+        return List(count) { 0 }
+    }
+
+    fun setEqBands(ctx: Context, bands: List<Int>) {
+        prefs(ctx).edit().putString(KEY_EQ_BANDS, bands.joinToString(",")).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getBassBoost(ctx: Context): Int = prefs(ctx).getInt(KEY_BASS_BOOST, 0).coerceIn(0, 1000)
+    fun setBassBoost(ctx: Context, strength: Int) {
+        prefs(ctx).edit().putInt(KEY_BASS_BOOST, strength.coerceIn(0, 1000)).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getFavorites(ctx: Context): Set<String> =
+        prefs(ctx).getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
+
+    fun toggleFavorite(ctx: Context, uri: String): Boolean {
+        val current = getFavorites(ctx).toMutableSet()
+        val added = if (uri in current) {
+            current.remove(uri)
+            false
+        } else {
+            current.add(uri)
+            true
+        }
+        prefs(ctx).edit().putStringSet(KEY_FAVORITES, current).apply()
+        touchAndNotify(ctx)
+        return added
+    }
+
+    /** Exports portable media player preferences & favorites for Local Sync and Encrypted Backup. */
+    fun exportSyncJson(ctx: Context): org.json.JSONObject {
+        val p = prefs(ctx)
+        val favs = org.json.JSONArray()
+        getFavorites(ctx).sorted().forEach { favs.put(it) }
+        val bandsRaw = p.getString(KEY_EQ_BANDS, "").orEmpty()
+        return org.json.JSONObject()
+            .put("updatedAt", p.getLong(KEY_UPDATED_AT, 0L))
+            .put("videoSpeed", getVideoSpeed(ctx).toDouble())
+            .put("audioSpeed", getAudioSpeed(ctx).toDouble())
+            .put("audioPitch", getAudioPitch(ctx).toDouble())
+            .put("scaleMode", getScaleMode(ctx).name)
+            .put("repeatMode", getRepeatMode(ctx).name)
+            .put("shuffle", getShuffle(ctx))
+            .put("bgVideoAudio", getBackgroundVideoAudio(ctx))
+            .put("eqEnabled", getEqEnabled(ctx))
+            .put("eqPreset", getEqPreset(ctx).name)
+            .put("eqBands", bandsRaw)
+            .put("bassBoost", getBassBoost(ctx))
+            .put("videoVisibleControls", getVisibleVideoControls(ctx).joinToString(",") { it.id })
+            .put("videoSkipAsPrevNext", getVideoSkipAsPrevNext(ctx))
+            .put("favorites", favs)
+    }
+
+    /** Applies merged media player preferences received from Local Sync or Encrypted Backup. */
+    fun importSyncJson(ctx: Context, o: org.json.JSONObject, forceReplace: Boolean = false) {
+        val localAt = getUpdatedAt(ctx)
+        val remoteAt = o.optLong("updatedAt", 0L)
+        if (!forceReplace && remoteAt < localAt) return
+
+        val favSet = LinkedHashSet<String>()
+        if (!forceReplace) favSet.addAll(getFavorites(ctx))
+        o.optJSONArray("favorites")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val u = arr.optString(i)
+                if (u.isNotBlank()) favSet.add(u)
+            }
+        }
+
+        val ed = prefs(ctx).edit()
+        if (o.has("videoSpeed")) ed.putFloat(KEY_VIDEO_SPEED, o.optDouble("videoSpeed", 1.0).toFloat().coerceIn(0.25f, 3f))
+        if (o.has("audioSpeed")) ed.putFloat(KEY_AUDIO_SPEED, o.optDouble("audioSpeed", 1.0).toFloat().coerceIn(0.5f, 2.5f))
+        if (o.has("audioPitch")) ed.putFloat(KEY_AUDIO_PITCH, o.optDouble("audioPitch", 1.0).toFloat().coerceIn(0.5f, 2f))
+        o.optString("scaleMode").takeIf { it.isNotBlank() && VideoScaleMode.entries.any { m -> m.name == it } }?.let {
+            ed.putString(KEY_SCALE_MODE, it)
+        }
+        o.optString("repeatMode").takeIf { it.isNotBlank() && AudioRepeatMode.entries.any { m -> m.name == it } }?.let {
+            ed.putString(KEY_REPEAT_MODE, it)
+        }
+        if (o.has("shuffle")) ed.putBoolean(KEY_SHUFFLE, o.optBoolean("shuffle"))
+        if (o.has("bgVideoAudio")) ed.putBoolean(KEY_BG_VIDEO_AUDIO, o.optBoolean("bgVideoAudio"))
+        if (o.has("eqEnabled")) ed.putBoolean(KEY_EQ_ENABLED, o.optBoolean("eqEnabled"))
+        o.optString("eqPreset").takeIf { it.isNotBlank() && EqPreset.entries.any { p -> p.name == it } }?.let {
+            ed.putString(KEY_EQ_PRESET, it)
+        }
+        if (o.has("eqBands")) ed.putString(KEY_EQ_BANDS, o.optString("eqBands"))
+        if (o.has("bassBoost")) ed.putInt(KEY_BASS_BOOST, o.optInt("bassBoost", 0).coerceIn(0, 1000))
+        if (o.has("videoVisibleControls")) {
+            val ids = o.optString("videoVisibleControls", "")
+                .split(",")
+                .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
+            ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
+        }
+        if (o.has("videoSkipAsPrevNext")) ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, o.optBoolean("videoSkipAsPrevNext"))
+        ed.putStringSet(KEY_FAVORITES, favSet)
+        ed.putLong(KEY_UPDATED_AT, maxOf(localAt, remoteAt))
+        ed.apply()
+    }
+
+    fun getResumePosition(ctx: Context, uri: String): Long =
+        prefs(ctx).getLong(KEY_RESUME_PREFIX + uri.hashCode(), 0L)
+
+    fun saveResumePosition(ctx: Context, uri: String, posMs: Long, durationMs: Long) {
+        val p = prefs(ctx)
+        val key = KEY_RESUME_PREFIX + uri.hashCode()
+        val order = (p.getString(KEY_RESUME_ORDER, "") ?: "")
+            .split("|")
+            .filter { it.isNotBlank() && it != key }
+            .toMutableList()
+        val editor = p.edit()
+        if (posMs <= 5_000L || (durationMs > 0L && posMs >= (durationMs * 0.94f).toLong())) {
+            editor.remove(key)
+        } else {
+            editor.putLong(key, posMs)
+            order.add(key)
+            while (order.size > MAX_RESUME_ENTRIES) {
+                editor.remove(order.removeAt(0))
+            }
+        }
+        editor.putString(KEY_RESUME_ORDER, order.joinToString("|")).apply()
+    }
+}

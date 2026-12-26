@@ -23,11 +23,11 @@ class UpstreamV117ToV118PortTest {
     // ------------------------------------------------------------------ AppIcons (v1.17.0 / v1.17.1)
 
     @Test
-    fun appIconsPreserve24ThemeAliasesAndAdd8StaticAliases() {
+    fun appIconsPreserve27ThemeAliasesAndAdd8StaticAliases() {
         assertEquals(9, AppIcons.STYLE_COUNT)
-        assertEquals(24, AppIcons.allAliases.toSet().size)
+        assertEquals(27, AppIcons.allAliases.toSet().size)
         assertEquals(8, AppIcons.staticStyleAliases.toSet().size)
-        assertEquals(32, AppIcons.allLauncherAliases.toSet().size)
+        assertEquals(35, AppIcons.allLauncherAliases.toSet().size)
         val overlap = AppIcons.allAliases.toSet().intersect(AppIcons.staticStyleAliases.toSet())
         assertTrue("Theme and static aliases must not overlap", overlap.isEmpty())
     }

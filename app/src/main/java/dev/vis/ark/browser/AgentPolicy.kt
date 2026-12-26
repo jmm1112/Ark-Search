@@ -56,6 +56,8 @@ object AgentPolicy {
         EXTRACT_PAGE,
         FIND_IN_PAGE,
         COPY_TEXT,
+        OPEN_MEDIA,
+        PLAYER_CONTROL,
         ;
 
         companion object {
@@ -90,6 +92,8 @@ object AgentPolicy {
                 "extract_page", "extract", "read_page", "full_text" -> EXTRACT_PAGE
                 "find_in_page", "find_text" -> FIND_IN_PAGE
                 "copy_text", "copy", "clipboard_copy" -> COPY_TEXT
+                "open_media", "play_download", "play_downloaded", "play_local", "open_player", "view_image" -> OPEN_MEDIA
+                "player_control", "audio_control", "media_control", "video_control" -> PLAYER_CONTROL
                 else -> null
             }
         }
@@ -290,11 +294,11 @@ object AgentPolicy {
     )
 
     private val KNOWN_SCREENS = setOf(
-        "downloads", "saved", "history", "settings", "ai", "extensions", "passwords", "sync", "profiles", "tabs", "summary", "customize",
+        "downloads", "downloader", "local_media", "saved", "history", "settings", "ai", "extensions", "passwords", "sync", "profiles", "tabs", "summary", "customize",
     )
 
     private val APP_SETTING_GOAL_HINT_REGEX = Regex(
-        """\b(setting|settings|theme|dark|light|oled|dynamic color|darken|font|text size|zoom|scale|search engine|google|duckduckgo|brave|home|weather|wiki|hacker news|hn|recent|bottom|layout|tab view|cards|grid|list|group|sleep|autoplay|desktop mode|summary depth|browse depth|voice|speak|pinch|ad ?block|tracker|tracking|https|dns|doh|safe browsing|javascript|fire mode|lock|screenshot)\b""",
+        """\b(setting|settings|theme|dark|light|oled|dynamic color|darken|font|text size|zoom|scale|search engine|google|duckduckgo|brave|home|weather|wiki|hacker news|hn|recent|bottom|layout|tab view|cards|grid|list|group|sleep|autoplay|desktop mode|summary depth|browse depth|voice|speak|pinch|ad ?block|tracker|tracking|https|dns|doh|safe browsing|javascript|fire mode|lock|screenshot|speed|pitch|aspect|stretch|crop|16:9|4:3|equalizer|eq|bass|shuffle|repeat|loop|background audio|video player|audio player|player controls|skip button|previous|next|10s)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -361,6 +365,18 @@ object AgentPolicy {
         "switcher_bottom",
         "tab_swipe",
         "ai_read_all_pages",
+        "video_speed",
+        "audio_speed",
+        "audio_pitch",
+        "video_scale_mode",
+        "audio_repeat_mode",
+        "audio_shuffle",
+        "video_bg_audio",
+        "eq_enabled",
+        "eq_preset",
+        "bass_boost",
+        "video_skip_as_prev_next",
+        "video_visible_controls",
     )
 
     private val SENSITIVE_SETTING_KEYS = setOf(
@@ -621,12 +637,16 @@ object AgentPolicy {
             },
         )
         val rawTool = (obj["tool"] as? String)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        val tool = normalizePageTool(
-            rawTool ?: when (rawAction) {
-                "reader", "desktop", "mobile", "summarize", "duplicate", "pin_tab", "unpin_tab", "pin_site", "share", "refresh", "reload" -> rawAction
-                else -> null
-            },
-        )
+        val tool = if (action == ActionType.PAGE_TOOL) {
+            normalizePageTool(
+                rawTool ?: when (rawAction) {
+                    "reader", "desktop", "mobile", "summarize", "duplicate", "pin_tab", "unpin_tab", "pin_site", "share", "refresh", "reload" -> rawAction
+                    else -> null
+                },
+            )
+        } else {
+            rawTool
+        }
         val readingList = (obj["readingList"] as? Boolean)
             ?: (obj["reading_list"] as? Boolean)
             ?: (rawAction == "reading_list" || rawAction == "save_reading" || rawAction == "search_reading_list")
@@ -676,7 +696,7 @@ object AgentPolicy {
         if (g.isEmpty() || Regex("""\b(and|then|change|set|enable|disable|turn|toggle|delete|clear|remove|search|find)\b""").containsMatchIn(g)) {
             return false
         }
-        return Regex("""^(?:please\s+)?(?:open|show|go to|launch|view)\s+(?:my\s+|the\s+)?(?:app\s+)?(?:settings?|downloads?|history|saved|bookmarks?|reading list|extensions?|add-ons?|passwords?|sync|local sync|profiles?|tabs?|ai settings?|ark ai)\b""").containsMatchIn(g)
+        return Regex("""^(?:please\s+)?(?:open|show|go to|launch|view)\s+(?:my\s+|the\s+)?(?:app\s+|ark\s+)?(?:settings?|downloads?|downloader|media grabber|local media|local files?|video player|audio player|music player|image viewer|photo viewer|history|saved|bookmarks?|reading list|extensions?|add-ons?|passwords?|sync|local sync|profiles?|tabs?|ai settings?|ark ai)\b""").containsMatchIn(g)
     }
 
     /** Merges planner checklist proposals and completion updates cleanly, keeping at most one active step. */
@@ -803,6 +823,8 @@ object AgentPolicy {
             "add_ons", "addons" -> "extensions"
             "ai_settings", "ark_ai" -> "ai"
             "local_sync" -> "sync"
+            "ark_downloader", "media_grabber", "grabber", "download_media", "video_downloader", "audio_downloader" -> "downloader"
+            "open_local_media", "local_files", "local_player", "media_player", "video_player", "audio_player", "music_player", "image_viewer", "photo_viewer", "local_video", "local_audio", "local_photos" -> "local_media"
             "theme", "appearance", "privacy", "search_settings" -> "settings"
             in KNOWN_SCREENS -> clean
             else -> null
@@ -814,7 +836,8 @@ object AgentPolicy {
         return when (clean) {
             "reload" -> "refresh"
             "pin", "bookmark" -> if (clean == "pin") "pin_tab" else null
-            "reader", "desktop", "mobile", "pin_tab", "unpin_tab", "pin_site", "duplicate", "summarize", "share", "refresh" -> clean
+            "grab_media", "download_media", "media_grabber", "ark_downloader" -> "downloader"
+            "reader", "desktop", "mobile", "pin_tab", "unpin_tab", "pin_site", "duplicate", "summarize", "share", "refresh", "downloader" -> clean
             else -> null
         }
     }
@@ -881,6 +904,18 @@ object AgentPolicy {
             "savepasswords", "save_passwords" -> "save_passwords"
             "filllogins", "fill_logins" -> "fill_logins"
             "arkpasswords", "ark_passwords" -> "ark_passwords"
+            "videospeed", "video_speed", "playback_speed" -> "video_speed"
+            "audiospeed", "audio_speed", "music_speed" -> "audio_speed"
+            "audiopitch", "audio_pitch", "pitch" -> "audio_pitch"
+            "videoscalemode", "video_scale_mode", "aspect_ratio", "scale_mode", "video_aspect" -> "video_scale_mode"
+            "audiorepeatmode", "audio_repeat_mode", "repeat_mode", "repeat" -> "audio_repeat_mode"
+            "audioshuffle", "audio_shuffle", "shuffle" -> "audio_shuffle"
+            "videobgaudio", "video_bg_audio", "background_audio", "background_video_audio" -> "video_bg_audio"
+            "eqenabled", "eq_enabled", "equalizer_enabled", "equalizer" -> "eq_enabled"
+            "eqpreset", "eq_preset", "equalizer_preset" -> "eq_preset"
+            "bassboost", "bass_boost", "bass" -> "bass_boost"
+            "videoskipasprevnext", "video_skip_as_prev_next", "skip_as_prev_next", "replace_10s_skip", "prev_next_buttons" -> "video_skip_as_prev_next"
+            "videovisiblecontrols", "video_visible_controls", "visible_video_controls", "player_controls" -> "video_visible_controls"
             else -> null
         }
     }
@@ -1376,7 +1411,7 @@ object AgentPolicy {
                 }
                 return when (tool) {
                     "share" -> PolicyResult(RiskDecision.CONFIRM, "Open Android share sheet for this page?", promptTitle = "Confirm share")
-                    "reader", "desktop", "mobile", "summarize", "refresh" -> PolicyResult(RiskDecision.ALLOW, "Run $tool")
+                    "reader", "desktop", "mobile", "summarize", "refresh", "downloader" -> PolicyResult(RiskDecision.ALLOW, "Run $tool")
                     else -> if (mode == AgentMode.Normal) {
                         PolicyResult(RiskDecision.CONFIRM, "Apply \"$tool\" to current tab?", promptTitle = "Confirm browser action")
                     } else {
@@ -1389,6 +1424,9 @@ object AgentPolicy {
                 val screen = step.screen ?: return PolicyResult(RiskDecision.BLOCK, "Unknown Ark screen")
                 if (screen == "customize" && snapshot == null) {
                     return PolicyResult(RiskDecision.BLOCK, "Open a web page before customizing it.")
+                }
+                if (screen == "downloader" && snapshot == null) {
+                    return PolicyResult(RiskDecision.BLOCK, "Open a web page before launching Ark Downloader.")
                 }
                 if (screen in alreadyOpenedScreens) {
                     return PolicyResult(RiskDecision.BLOCK, "Screen \"$screen\" was already opened in this run — finish or proceed to the next step.")
@@ -1405,6 +1443,26 @@ object AgentPolicy {
                 } else {
                     PolicyResult(RiskDecision.ALLOW, "Open $screen")
                 }
+            }
+
+            ActionType.OPEN_MEDIA -> {
+                if (isPrivateTab) {
+                    return PolicyResult(RiskDecision.BLOCK, "Downloaded library access is disabled in private agent mode")
+                }
+                return if (mode == AgentMode.Normal && snapshot != null) {
+                    PolicyResult(RiskDecision.CONFIRM, "Open media in Ark's built-in player?", promptTitle = "Open media")
+                } else {
+                    PolicyResult(RiskDecision.ALLOW, "Open media in Ark player")
+                }
+            }
+
+            ActionType.PLAYER_CONTROL -> {
+                val cmd = (step.tool ?: step.settingKey ?: step.text).orEmpty().trim().lowercase()
+                val allowed = setOf("play", "pause", "toggle", "next", "previous", "prev", "stop", "sleep_timer", "sleep_end_of_track", "eq_preset", "eq_enabled", "shuffle", "repeat", "close", "speed")
+                if (cmd !in allowed) {
+                    return PolicyResult(RiskDecision.BLOCK, "Unsupported player control command")
+                }
+                return PolicyResult(RiskDecision.ALLOW, "Control Ark media player ($cmd)")
             }
 
             ActionType.EXTRACT_PAGE -> {
@@ -1574,8 +1632,8 @@ object AgentPolicy {
     private fun isTabLeavingAction(step: PlannedStep): Boolean = when (step.action) {
         ActionType.NAVIGATE, ActionType.BACK, ActionType.WEB_SEARCH,
         ActionType.NEW_TAB, ActionType.SWITCH_TAB, ActionType.CLOSE_TAB, ActionType.REOPEN_TAB,
-        ActionType.OPEN_SCREEN, ActionType.MANAGE_SPACE -> true
-        ActionType.PAGE_TOOL -> step.tool in setOf("duplicate", "summarize", "share")
+        ActionType.OPEN_SCREEN, ActionType.OPEN_MEDIA, ActionType.MANAGE_SPACE -> true
+        ActionType.PAGE_TOOL -> step.tool in setOf("duplicate", "summarize", "share", "downloader")
         else -> false
     }
 

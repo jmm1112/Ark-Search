@@ -1122,4 +1122,78 @@ class AgentPolicyAndRunnerTest {
         assertEquals("Ask 1 tab", dev.vis.ark.ui.askTabsConfirmLabel("What is the price?", 1))
         assertEquals("Ask 3 tabs", dev.vis.ark.ui.askTabsConfirmLabel("Compare battery life", 3))
     }
+
+    @Test
+    fun downloaderMediaPlayersAndSyncedPlayerSettingsEnforcePolicy() {
+        val page = sampleShoppingSnapshot()
+        val ctx = sampleBrowserContext()
+
+        assertEquals("downloader", AgentPolicy.normalizeScreenName("ark_downloader"))
+        assertEquals("downloader", AgentPolicy.normalizeScreenName("media_grabber"))
+        assertEquals("local_media", AgentPolicy.normalizeScreenName("video_player"))
+        assertEquals("local_media", AgentPolicy.normalizeScreenName("audio_player"))
+        assertEquals("local_media", AgentPolicy.normalizeScreenName("image_viewer"))
+        assertEquals("downloader", AgentPolicy.normalizePageTool("grab_media"))
+        assertEquals("downloader", AgentPolicy.normalizePageTool("ark_downloader"))
+
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open ark downloader"))
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open local media"))
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open video player"))
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open audio player"))
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open image viewer"))
+
+        val downloaderScreen = AgentPolicy.PlannedStep("Open downloader", AgentPolicy.ActionType.OPEN_SCREEN, screen = "downloader")
+        assertEquals(
+            AgentPolicy.RiskDecision.BLOCK,
+            AgentPolicy.evaluateStep(downloaderScreen, null, AgentPolicy.AgentMode.Auto, true, false, false, browser = ctx).decision,
+        )
+        assertEquals(
+            AgentPolicy.RiskDecision.ALLOW,
+            AgentPolicy.evaluateStep(downloaderScreen, page, AgentPolicy.AgentMode.Auto, true, false, false, browser = ctx).decision,
+        )
+
+        val downloaderTool = AgentPolicy.parsePlannedStep("""{"action":"page_tool","tool":"grab_media"}""")!!
+        assertEquals("downloader", downloaderTool.tool)
+        assertEquals(
+            AgentPolicy.RiskDecision.ALLOW,
+            AgentPolicy.evaluateStep(downloaderTool, page, AgentPolicy.AgentMode.Normal, true, false, false, browser = ctx).decision,
+        )
+
+        val openMedia = AgentPolicy.parsePlannedStep("""{"action":"open_media","tool":"video","query":"demo"}""")!!
+        assertEquals(AgentPolicy.ActionType.OPEN_MEDIA, openMedia.action)
+        assertEquals("video", openMedia.tool)
+        assertEquals(
+            AgentPolicy.RiskDecision.BLOCK,
+            AgentPolicy.evaluateStep(openMedia, null, AgentPolicy.AgentMode.Auto, true, isPrivateTab = true, isHandoverLocked = false, browser = ctx).decision,
+        )
+        assertEquals(
+            AgentPolicy.RiskDecision.ALLOW,
+            AgentPolicy.evaluateStep(openMedia, null, AgentPolicy.AgentMode.Normal, true, isPrivateTab = false, isHandoverLocked = false, browser = ctx).decision,
+        )
+
+        val pause = AgentPolicy.parsePlannedStep("""{"action":"player_control","tool":"pause"}""")!!
+        assertEquals(AgentPolicy.ActionType.PLAYER_CONTROL, pause.action)
+        assertEquals("pause", pause.tool)
+        assertEquals(
+            AgentPolicy.RiskDecision.ALLOW,
+            AgentPolicy.evaluateStep(pause, null, AgentPolicy.AgentMode.Normal, true, false, false, browser = ctx).decision,
+        )
+        val badControl = AgentPolicy.PlannedStep("Bad", AgentPolicy.ActionType.PLAYER_CONTROL, tool = "delete_everything")
+        assertEquals(
+            AgentPolicy.RiskDecision.BLOCK,
+            AgentPolicy.evaluateStep(badControl, null, AgentPolicy.AgentMode.Auto, true, false, false, browser = ctx).decision,
+        )
+
+        val playerKeys = listOf(
+            "video_speed", "audio_speed", "audio_pitch", "video_scale_mode",
+            "audio_repeat_mode", "audio_shuffle", "video_bg_audio",
+            "eq_enabled", "eq_preset", "bass_boost",
+            "video_skip_as_prev_next", "video_visible_controls",
+        )
+        for (key in playerKeys) {
+            val canonical = AgentPolicy.canonicalSettingKey(key)
+            assertEquals(key, canonical)
+            assertEquals(AgentPolicy.SettingRiskTier.SAFE, AgentPolicy.classifySetting(canonical!!))
+        }
+    }
 }

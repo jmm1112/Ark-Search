@@ -131,4 +131,19 @@
         <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_rose_dark</item>
     </style>
+
+    <!-- Monochrome Black / Charcoal -->
+    <style name="Theme.Ark.Splash.Mono" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_mono_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Mono.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_mono_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Mono.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_mono_dark</item>
+    </style>
 </resources>

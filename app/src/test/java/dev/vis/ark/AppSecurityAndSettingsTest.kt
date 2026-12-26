@@ -950,6 +950,8 @@ class AppSecurityAndSettingsTest {
             0xFFE53935.toInt() to "Red",
             0xFF8E24AA.toInt() to "Purple",
             0xFF8E3F63.toInt() to "Rose",
+            dev.vis.ark.ui.ARK_MONOCHROME_BLACK to "Mono",
+            0xFF000000.toInt() to "Mono",
         )
         for ((accent, name) in expected) {
             assertEquals("dev.vis.ark.Launcher${name}System", dev.vis.ark.ui.AppIcons.resolveAliasClassName(accent, false, 0))
@@ -966,14 +968,18 @@ class AppSecurityAndSettingsTest {
             dev.vis.ark.ui.AppIcons.IconColor.GREEN,
             dev.vis.ark.ui.AppIcons.resolveIconColor(accent = 0xFF2E7D32.toInt(), dynamicColor = false),
         )
-        // Neutral monochrome grey falls back gracefully to default Ark Orange.
+        // Neutral mid-grey falls back gracefully to default Ark Orange; black/charcoal maps to MONO.
         assertEquals(
             dev.vis.ark.ui.AppIcons.IconColor.ORANGE,
             dev.vis.ark.ui.AppIcons.resolveIconColor(accent = 0, dynamicColor = true, primaryArgb = 0xFF808080.toInt()),
         )
+        assertEquals(
+            dev.vis.ark.ui.AppIcons.IconColor.MONO,
+            dev.vis.ark.ui.AppIcons.resolveIconColor(accent = 0xFF1C1C1E.toInt(), dynamicColor = false),
+        )
 
-        // 8 colours × 3 theme modes = 24 unique aliases.
-        assertEquals(24, dev.vis.ark.ui.AppIcons.allAliases.toSet().size)
+        // 9 colours × 3 theme modes = 27 unique aliases.
+        assertEquals(27, dev.vis.ark.ui.AppIcons.allAliases.toSet().size)
     }
 
     // ------------------------------------------------------------------ Ark Spin Fidget Spinner Physics
@@ -1341,10 +1347,10 @@ class AppSecurityAndSettingsTest {
                 res
             }
         }
-        // 8 colours × 3 theme modes (System / Light / Dark) = 24 unique splash themes.
-        assertEquals(24, allStyles.toSet().size)
+        // 9 colours × 3 theme modes (System / Light / Dark) = 27 unique splash themes.
+        assertEquals(27, allStyles.toSet().size)
 
-        // Preset accents and Material You wallpaper colour resolve to their exact splash style.
+        // Preset accents, monochrome black/charcoal, and Material You wallpaper colour resolve to their exact splash style.
         assertEquals(
             R.style.Theme_Ark_Splash_Blue_Dark,
             dev.vis.ark.ui.AppIcons.splashThemeRes(accent = 0xFF3F6FD8.toInt(), dynamicColor = false, themeMode = 2),
@@ -1352,6 +1358,18 @@ class AppSecurityAndSettingsTest {
         assertEquals(
             R.style.Theme_Ark_Splash_Rose_Light,
             dev.vis.ark.ui.AppIcons.splashThemeRes(accent = 0xFF8E3F63.toInt(), dynamicColor = false, themeMode = 1),
+        )
+        assertEquals(
+            R.style.Theme_Ark_Splash_Mono,
+            dev.vis.ark.ui.AppIcons.splashThemeRes(accent = dev.vis.ark.ui.ARK_MONOCHROME_BLACK, dynamicColor = false, themeMode = 0),
+        )
+        assertEquals(
+            R.style.Theme_Ark_Splash_Mono_Light,
+            dev.vis.ark.ui.AppIcons.splashThemeRes(accent = 0xFF000000.toInt(), dynamicColor = false, themeMode = 1),
+        )
+        assertEquals(
+            R.style.Theme_Ark_Splash_Mono_Dark,
+            dev.vis.ark.ui.AppIcons.splashThemeRes(accent = dev.vis.ark.ui.ARK_MONOCHROME_BLACK, dynamicColor = false, themeMode = 2),
         )
         assertEquals(
             R.style.Theme_Ark_Splash_Green,

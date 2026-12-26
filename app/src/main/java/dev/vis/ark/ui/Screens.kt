@@ -2308,8 +2308,25 @@ fun DownloadsScreen(
     val selectedIds = remember { mutableStateListOf<Long>() }
     val selectionMode = selectedIds.isNotEmpty()
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var showOpenLocalSheet by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     var mediaChangeTick by remember { mutableIntStateOf(0) }
+
+    val localVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.VIDEO)
+        }
+    }
+    val localAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.AUDIO)
+        }
+    }
+    val localImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) {
+            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.IMAGE)
+        }
+    }
 
     val aiEnabled = dev.vis.ark.security.AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)
 
@@ -2464,15 +2481,25 @@ fun DownloadsScreen(
                     ) { MIcon(Sym.DeleteSweep, "Clear list".t) }
                 }
                 IconButton(
+                    onClick = { showOpenLocalSheet = true },
+                    modifier = Modifier.testTag("downloads_open_local_media_button"),
+                ) {
+                    androidx.compose.material3.Icon(
+                        dev.vis.ark.player.PlayerIcons.Movie,
+                        contentDescription = "Open local media".t,
+                    )
+                }
+                IconButton(
                     onClick = { activity.openDownloadsFolder() },
                     modifier = Modifier.testTag("downloads_open_folder_button"),
                 ) { MIcon(Sym.FolderOpen, "Open folder".t) }
             }
         },
     ) {
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
-            modifier = Modifier.navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         ) {
             if (allItems.isNotEmpty()) {
                 item(key = "downloads_controls") {
@@ -2692,8 +2719,13 @@ fun DownloadsScreen(
                                 onOpenOrInspect = {
                                     scope.launch {
                                         val valid = Downloads.ensureAvailable(activity, d)
-                                        if (valid != null) Downloads.open(activity, valid)
-                                        else inspectedItem = d
+                                        if (valid != null) {
+                                            if (!dev.vis.ark.player.ArkMediaViewer.openDownloadItem(valid, allItems)) {
+                                                Downloads.open(activity, valid)
+                                            }
+                                        } else {
+                                            inspectedItem = d
+                                        }
                                     }
                                 },
                                 onInspect = { inspectedItem = d },
@@ -2715,8 +2747,13 @@ fun DownloadsScreen(
                             onOpenOrInspect = {
                                 scope.launch {
                                     val valid = Downloads.ensureAvailable(activity, d)
-                                    if (valid != null) Downloads.open(activity, valid)
-                                    else inspectedItem = d
+                                    if (valid != null) {
+                                        if (!dev.vis.ark.player.ArkMediaViewer.openDownloadItem(valid, allItems)) {
+                                            Downloads.open(activity, valid)
+                                        }
+                                    } else {
+                                        inspectedItem = d
+                                    }
                                 }
                             },
                             onInspect = { inspectedItem = d },
@@ -2744,6 +2781,26 @@ fun DownloadsScreen(
                 }
             }
         }
+        dev.vis.ark.player.MiniAudioPlayerBar(
+            onExpand = {
+                val st = dev.vis.ark.player.ArkAudioHub.state.value
+                if (st.queue.isNotEmpty()) {
+                    dev.vis.ark.player.ArkMediaViewer.open(
+                        dev.vis.ark.player.MediaViewerRequest(
+                            kind = dev.vis.ark.player.MediaViewerKind.AUDIO,
+                            items = st.queue,
+                            startIndex = st.currentIndex,
+                            autoPlay = false,
+                        ),
+                    )
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        )
+        }
     }
 
     inspectedItem?.let { current ->
@@ -2757,8 +2814,13 @@ fun DownloadsScreen(
                 inspectedItem = null
                 scope.launch {
                     val valid = Downloads.ensureAvailable(activity, item)
-                    if (valid != null) Downloads.open(activity, valid)
-                    else inspectedItem = item
+                    if (valid != null) {
+                        if (!dev.vis.ark.player.ArkMediaViewer.openDownloadItem(valid, allItems)) {
+                            Downloads.open(activity, valid)
+                        }
+                    } else {
+                        inspectedItem = item
+                    }
                 }
             },
             onShare = {
@@ -2805,6 +2867,21 @@ fun DownloadsScreen(
 
     if (showBatchSheet) {
         BatchDownloadSheet(onDismiss = { showBatchSheet = false })
+    }
+
+    if (showOpenLocalSheet) {
+        dev.vis.ark.player.OpenLocalMediaSheet(
+            onPickVideos = { localVideoLauncher.launch(arrayOf("video/*")) },
+            onPickAudio = { localAudioLauncher.launch(arrayOf("audio/*")) },
+            onPickImages = {
+                localImageLauncher.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            },
+            onDismiss = { showOpenLocalSheet = false },
+        )
     }
 
     editingLinkTarget?.let { target ->

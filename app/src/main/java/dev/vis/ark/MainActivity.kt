@@ -706,7 +706,21 @@ class MainActivity : ComponentActivity(), Host {
         }
         if (i.action in LINK_ACTIONS) openedFromIntent++
         when (i.action) {
-            Intent.ACTION_VIEW -> i.dataString?.let { Browser.newTab(it) }
+            Intent.ACTION_VIEW -> {
+                val dataUri = i.data
+                val mime = i.type ?: dataUri?.let { runCatching { contentResolver.getType(it) }.getOrNull() }.orEmpty()
+                val isLocalScheme = dataUri?.scheme.equals("content", ignoreCase = true) ||
+                    dataUri?.scheme.equals("file", ignoreCase = true)
+                val isMediaMime = mime.startsWith("video/", ignoreCase = true) ||
+                    mime.startsWith("audio/", ignoreCase = true) ||
+                    mime.startsWith("image/", ignoreCase = true)
+                if (dataUri != null && (isLocalScheme || isMediaMime) &&
+                    dev.vis.ark.player.ArkMediaViewer.openLocalUri(this, dataUri, mime.ifBlank { null })
+                ) {
+                    return
+                }
+                i.dataString?.let { Browser.newTab(it) }
+            }
             Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH -> i.getStringExtra("query")?.let { Browser.open(it, inNewTab = true) }
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { txt ->
                 val url = Regex("https?://\\S+").find(txt)?.value
@@ -779,8 +793,10 @@ class MainActivity : ComponentActivity(), Host {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         leftViaUserHint = true
-        if (Browser.fullscreen && Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+        val videoPip = dev.vis.ark.player.ArkMediaViewer.isVideoOpenAndPlaying()
+        if ((Browser.fullscreen || videoPip) && Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            val ratio = if (videoPip) dev.vis.ark.player.ArkMediaViewer.activeVideoAspect else Rational(16, 9)
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
         }
     }
 

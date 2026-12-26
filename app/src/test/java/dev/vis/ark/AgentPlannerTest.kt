@@ -167,4 +167,34 @@ class AgentPlannerTest {
         assertTrue(text.contains("later step"))
         assertEquals(1, Regex("</evidence>").findAll(text).count())
     }
+
+    @Test fun downloaderLocalMediaAndPlayerShortcutsWorkCleanly() {
+        val page = DomSnapshot("https://example.org/watch", "Video Page")
+        assertEquals("downloader", AgentPlanner.shortcut("open ark downloader", page, 0)?.screen)
+        assertEquals("downloader", AgentPlanner.shortcut("open media grabber", page, 0)?.screen)
+        assertEquals("local_media", AgentPlanner.shortcut("open local media", null, 0)?.screen)
+        assertEquals("local_media", AgentPlanner.shortcut("open video player", null, 0)?.screen)
+        assertEquals("local_media", AgentPlanner.shortcut("open audio player", null, 0)?.screen)
+        assertEquals("local_media", AgentPlanner.shortcut("open image viewer", null, 0)?.screen)
+
+        assertEquals("downloader", AgentPlanner.shortcut("download media on this page", page, 0)?.screen)
+        assertNull(AgentPlanner.shortcut("download media on this page", null, 0))
+
+        val playVideo = AgentPlanner.shortcut("play downloaded video trailer", null, 0)
+        assertEquals("OPEN_MEDIA", playVideo?.action?.name)
+        assertEquals("video", playVideo?.tool)
+        assertEquals("trailer", playVideo?.query)
+        val playAudio = AgentPlanner.shortcut("listen to my downloaded song", null, 0)
+        assertEquals("OPEN_MEDIA", playAudio?.action?.name)
+        assertEquals("audio", playAudio?.tool)
+        assertNull(playAudio?.query)
+        assertNull(AgentPlanner.shortcut("play downloaded video trailer and send it", null, 0))
+
+        assertEquals("pause", AgentPlanner.shortcut("pause audio", null, 0)?.tool)
+        assertEquals("play", AgentPlanner.shortcut("resume music", null, 0)?.tool)
+        assertEquals("next", AgentPlanner.shortcut("next track", null, 0)?.tool)
+        assertEquals("previous", AgentPlanner.shortcut("previous song", null, 0)?.tool)
+        assertEquals("stop", AgentPlanner.shortcut("stop audio", null, 0)?.tool)
+        assertEquals("close", AgentPlanner.shortcut("close video player", null, 0)?.tool)
+    }
 }

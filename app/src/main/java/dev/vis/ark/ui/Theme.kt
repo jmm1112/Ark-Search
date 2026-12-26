@@ -467,6 +467,7 @@ fun rd(v: Dp): Dp = v * Prefs.roundness
 val ACCENTS = listOf(
     0xFF3F6FD8.toInt(), 0xFF00897B.toInt(), 0xFF43A047.toInt(),
     0xFFF9A825.toInt(), ARK_DEFAULT_RED, 0xFF8E24AA.toInt(), 0xFF8E3F63.toInt(),
+    ARK_MONOCHROME_BLACK,
 )
 
 /**

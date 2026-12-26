@@ -250,6 +250,7 @@ internal object LocalSyncSnapshot {
                 }
             }
             root.put("siteLooks", looksArr)
+            root.put("playerPrefs", dev.vis.ark.player.PlayerPrefs.exportSyncJson(ctx))
         }
 
         // 6. Profiles (+ optional history & profile tabs) & Spaces
@@ -728,6 +729,14 @@ internal object LocalSyncSnapshot {
                     Prefs.replaceSiteLooksFromSync(mergedMap, mergedMeta)
                 }
                 didSettings = true
+            }
+            if (envelope.has("playerPrefs")) {
+                envelope.optJSONObject("playerPrefs")?.let { remotePlayerPrefs ->
+                    onMain {
+                        dev.vis.ark.player.PlayerPrefs.importSyncJson(ctx, remotePlayerPrefs)
+                    }
+                    didSettings = true
+                }
             }
             if (didSettings) applied += "settings"
         }

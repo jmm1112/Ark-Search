@@ -33,6 +33,7 @@ object AppIcons {
         PURPLE("Purple", 286f),
         ROSE("Rose", 332f),
         RED("Red", 2f),
+        MONO("Mono", -1f),
     }
 
     enum class IconStyle(val id: Int, val labelKey: String, val aliasName: String?) {
@@ -53,7 +54,7 @@ object AppIcons {
 
     private val modeSuffixes = listOf("System", "Light", "Dark")
 
-    /** The 24 theme-following aliases (8 colour families × System / Light / Dark). */
+    /** The 27 theme-following aliases (9 colour families × System / Light / Dark). */
     val allAliases: List<String> = IconColor.entries.flatMap { color ->
         modeSuffixes.map { mode -> "dev.vis.ark.Launcher${color.key}$mode" }
     }
@@ -61,7 +62,7 @@ object AppIcons {
     /** The 8 static styled launcher aliases (Original, Light, Dark, Pride, Blossom, Sunset, Aurora, Gold). */
     val staticStyleAliases: List<String> = IconStyle.entries.mapNotNull { it.aliasName }
 
-    /** All 32 launcher aliases managed in AndroidManifest.xml (24 theme + 8 static styles). */
+    /** All 35 launcher aliases managed in AndroidManifest.xml (27 theme + 8 static styles). */
     val allLauncherAliases: List<String> = allAliases + staticStyleAliases
 
     private var lastSyncedNightMode: Int = Int.MIN_VALUE
@@ -132,11 +133,12 @@ object AppIcons {
                 0xFFE53935.toInt() -> IconColor.RED
                 0xFF8E24AA.toInt() -> IconColor.PURPLE
                 0xFF8E3F63.toInt() -> IconColor.ROSE
-                else -> nearestColorByHue(accent)
+                ARK_MONOCHROME_BLACK -> IconColor.MONO
+                else -> if (SchemeGen.isMonochromeSeed(accent)) IconColor.MONO else nearestColorByHue(accent)
             }
         }
         if (dynamicColor && primaryArgb != 0) {
-            return nearestColorByHue(primaryArgb)
+            return if (SchemeGen.isMonochromeSeed(primaryArgb)) IconColor.MONO else nearestColorByHue(primaryArgb)
         }
         return IconColor.ORANGE
     }
@@ -229,6 +231,11 @@ object AppIcons {
             2 -> R.mipmap.ic_launcher_purple_dark
             else -> R.mipmap.ic_launcher_purple
         }
+        IconColor.MONO -> when (themeMode) {
+            1 -> R.mipmap.ic_launcher_mono_light
+            2 -> R.mipmap.ic_launcher_mono_dark
+            else -> R.mipmap.ic_launcher_mono
+        }
     }
 
     /** Returns the native animated splash style matching [color] and [themeMode]. */
@@ -272,6 +279,11 @@ object AppIcons {
             1 -> R.style.Theme_Ark_Splash_Rose_Light
             2 -> R.style.Theme_Ark_Splash_Rose_Dark
             else -> R.style.Theme_Ark_Splash_Rose
+        }
+        IconColor.MONO -> when (themeMode) {
+            1 -> R.style.Theme_Ark_Splash_Mono_Light
+            2 -> R.style.Theme_Ark_Splash_Mono_Dark
+            else -> R.style.Theme_Ark_Splash_Mono
         }
     }
 
@@ -430,7 +442,7 @@ object AppIcons {
             else -> 60f * (((r - g) / delta) + 4f)
         }
         if (hue < 0f) hue += 360f
-        return IconColor.entries.minBy { circularDistance(hue, it.hueCenter) }
+        return IconColor.entries.filter { it != IconColor.MONO }.minBy { circularDistance(hue, it.hueCenter) }
     }
 
     private fun circularDistance(a: Float, b: Float): Float {

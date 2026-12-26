@@ -21,6 +21,9 @@ object DownloadEngine {
     const val MIN_SPLIT_BYTES = 2L * 1024 * 1024          // 2 MB minimum per chunk
     const val MIN_WORK_STEAL_REMAINING = 4L * 1024 * 1024 // split only if remaining >= 4 MB
     const val DEFAULT_MAX_CONNECTIONS = 8
+    const val MAX_CHUNK_RETRIES = 8
+    const val MAX_AUTO_RESUMES = 4
+    const val PROGRESS_RESET_BYTES = 512L * 1024L
 
     /** Dedicated daemon executor so socket/stream teardown runs immediately without blocking the UI thread. */
     private val abortExecutor = Executors.newCachedThreadPool { r ->
@@ -462,6 +465,32 @@ object DownloadEngine {
         val exp = attempt.coerceIn(0, 6)
         return (baseMs * (1L shl exp)).coerceAtMost(maxMs)
     }
+
+    /** Returns true when a dropped resumable download should automatically reconnect and continue. */
+    fun shouldAutoResumeAfterDrop(
+        resumable: Boolean,
+        isPrivate: Boolean,
+        cancelled: Boolean,
+        hasUri: Boolean,
+        autoResumesUsed: Int,
+        maxAutoResumes: Int = MAX_AUTO_RESUMES,
+    ): Boolean = resumable && !isPrivate && !cancelled && hasUri && autoResumesUsed < maxAutoResumes
+
+    /** Steps down parallel sockets (e.g. 8 -> 4 -> 2 -> 1) when servers throttle or drop multi-stream transfers. */
+    fun backoffConnectionsOnRetry(baseConnections: Int, autoResumesUsed: Int): Int {
+        val safeBase = baseConnections.coerceAtLeast(1)
+        val shift = autoResumesUsed.coerceIn(0, 3)
+        return (safeBase / (1 shl shift)).coerceAtLeast(1)
+    }
+
+    /** Returns true when an attempt transferred enough bytes to reset the consecutive drop counter. */
+    fun shouldResetRetryBudget(
+        bytesWrittenThisAttempt: Long,
+        minProgressBytes: Long = PROGRESS_RESET_BYTES,
+    ): Boolean = bytesWrittenThisAttempt >= minProgressBytes
+
+    /** Permanent HTTP responses where automatic reconnect loops should stop immediately. */
+    fun isPermanentHttpError(statusCode: Int?): Boolean = statusCode == 404 || statusCode == 410
 
     /**
      * Global token-bucket bandwidth throttler (Ghost-Downloader-3 style).

@@ -277,7 +277,7 @@ class HomeLogoAndSplashTest {
     @Test
     fun darkArkEmblemPalettesStayBrightAcrossAllPresetsAndCustomStyles() {
         val hsv = FloatArray(3)
-        for (color in AppIcons.IconColor.entries) {
+        for (color in AppIcons.IconColor.entries.filter { it != AppIcons.IconColor.MONO }) {
             val emblem = dev.vis.ark.ui.presetArkEmblemPalette(color, dark = true)
             dev.vis.ark.ui.rgbToHsv(emblem.heroA, hsv)
             assertTrue(
@@ -328,5 +328,27 @@ class HomeLogoAndSplashTest {
         assertTrue(darkEmblem.curveU != 0xFFFFFFFF.toInt())
         assertTrue(lightEmblem.heroA != lightEmblem.curveU)
         assertTrue(lightEmblem.curveU != 0xFFFFFFFF.toInt())
+
+        // Preset MONO emblem and launcher/splash mappings stay consistent and sync across devices.
+        val monoPresetDark = dev.vis.ark.ui.presetArkEmblemPalette(AppIcons.IconColor.MONO, dark = true)
+        val monoPresetLight = dev.vis.ark.ui.presetArkEmblemPalette(AppIcons.IconColor.MONO, dark = false)
+        assertEquals(darkEmblem.heroA, monoPresetDark.heroA)
+        assertEquals(darkEmblem.curveU, monoPresetDark.curveU)
+        assertEquals(lightEmblem.heroA, monoPresetLight.heroA)
+        assertEquals(lightEmblem.curveU, monoPresetLight.curveU)
+        assertEquals(
+            monoPresetDark,
+            dev.vis.ark.ui.resolveArkEmblemPalette(
+                primaryArgb = darkScheme.primary.toArgb(),
+                dark = true,
+                source = 2,
+                accentPref = dev.vis.ark.ui.ARK_MONOCHROME_BLACK,
+                dynamicPref = false,
+                stylePref = 0,
+            ),
+        )
+        for (key in listOf("colorSource", "customSeed", "paletteStyle", "themeMode", "oled", "appIcon")) {
+            assertFalse("$key should sync via Local Sync", dev.vis.ark.data.Prefs.isNonPortableKey(key))
+        }
     }
 }

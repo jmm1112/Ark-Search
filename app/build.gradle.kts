@@ -40,8 +40,8 @@ android {
         applicationId = "jm.ark.search"
         minSdk = 26
         targetSdk = 36
-        versionCode = 52
-        versionName = "1.2.5"
+        versionCode = 53
+        versionName = "1.2.6"
         buildConfigField("String", "UPDATE_REPO", "\"jmm1112/Ark-Search\"")
         // Optional release signing certificate SHA-256 pin; Updater always verifies updates match
         // the currently installed app's signing certificate so self-signed / fork releases work safely.
@@ -196,6 +196,12 @@ dependencies {
     val media3 = "1.6.1"
     implementation("androidx.media3:media3-transformer:$media3")
     implementation("androidx.media3:media3-common:$media3")
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
 
     // NewPipeExtractor (YouTube JS deciphering, SoundCloud, Bandcamp, PeerTube, MediaCCC)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")

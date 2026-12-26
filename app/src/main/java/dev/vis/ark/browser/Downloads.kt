@@ -142,6 +142,7 @@ object Downloads {
         var segmentsDone by mutableIntStateOf(0)
         var segmentsTotal by mutableIntStateOf(0)
         @Volatile var autoRefetchUsed: Boolean = false
+        @Volatile var autoResumeCount: Int = 0
         @Volatile var savePartialRecording: Boolean = false
 
         /** Bytes a second, smoothed over the last few seconds; 0 until there's enough to measure, and while not running. */
@@ -1405,7 +1406,17 @@ object Downloads {
         val d = active[id] ?: return
         Notifier.dismissFinished(ctx, notificationId(id))
         d.waitingForWifi = false
+        d.autoResumeCount = 0
         resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
+    }
+
+    private fun sleepInterruptible(ms: Long, stopped: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + ms.coerceAtLeast(0L)
+        while (!stopped()) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) return
+            runCatching { Thread.sleep(minOf(remaining, 150L)) }
+        }
     }
 
     fun pauseById(id: Long) {
@@ -1472,6 +1483,7 @@ object Downloads {
             resume(ctx, d, forceSingleStream = true)
             return
         }
+        val effectiveConnections = DownloadEngine.backoffConnectionsOnRetry(maxConnections, d.autoResumeCount)
 
         Notifier.dismissFinished(ctx, notificationId(d.id))
         Notifier.ensureChannels(ctx)
@@ -1479,14 +1491,14 @@ object Downloads {
         d.state = State.Running
         d.cancel = false
         d.rate = 0L
-        d.segments = existingManifest?.chunks?.count { !it.isComplete }?.coerceIn(1, maxConnections) ?: maxConnections
+        d.segments = existingManifest?.chunks?.count { !it.isComplete }?.coerceIn(1, effectiveConnections) ?: effectiveConnections
         if (existingManifest != null) {
             d.written = existingManifest.totalWritten
-            d.statusDetail = "Resuming…"
+            d.statusDetail = if (d.autoResumeCount > 0) "Reconnecting…" else "Resuming…"
         }
         if (active[d.id] == null) {
             active[d.id] = d
-            Browser.host?.snack("Downloading %s (%sx)".t(d.name, maxConnections))
+            Browser.host?.snack("Downloading %s (%sx)".t(d.name, effectiveConnections))
         }
         persistActive()
         DownloadService.sync(ctx)
@@ -1543,8 +1555,9 @@ object Downloads {
 
             val failed = AtomicBoolean(false)
             val fallbackToSingle = AtomicBoolean(false)
+            val permanentError = AtomicBoolean(false)
             val firstError = AtomicReference<String?>(null)
-            val workerCount = maxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+            val workerCount = effectiveConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
             val latch = CountDownLatch(workerCount)
             val activeWorkers = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -1618,25 +1631,35 @@ object Downloads {
                         expectedTotal = d.total,
                     )
                     if (!validRange) {
+                        val status = resp?.statusCode
                         runCatching { resp?.body?.close() }
+                        if (DownloadEngine.isPermanentHttpError(status)) {
+                            permanentError.set(true)
+                            firstError.compareAndSet(null, fetchErr?.message?.takeIf { it.isNotBlank() } ?: "File unavailable ($status)")
+                            failed.set(true)
+                            return
+                        }
                         if (chunkWritten == 0L && totalWritten.get() == 0L) {
                             firstError.compareAndSet(null, fetchErr?.message?.takeIf { it.isNotBlank() } ?: "Invalid server byte range")
                             fallbackToSingle.set(true)
                             failed.set(true)
                             return
                         }
-                        if (++attempts >= 4) {
+                        if (++attempts >= DownloadEngine.MAX_CHUNK_RETRIES) {
                             firstError.compareAndSet(null, fetchErr?.message?.takeIf { it.isNotBlank() } ?: "Segment range rejected")
                             failed.set(true)
                             return
                         }
-                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
+                        sleepInterruptible(DownloadEngine.retryBackoffMs(attempts - 1, baseMs = 500L, maxMs = 12_000L)) {
+                            isStopped() || failed.get()
+                        }
                         continue
                     }
 
                     val bodyStream = resp.body!!
                     DownloadEngine.registry.registerCloseable(d.id, bodyStream)
                     var lastSaveAt = System.currentTimeMillis()
+                    var bytesThisTry = 0L
                     try {
                         FileOutputStream(partFile, chunkWritten > 0L).use { out ->
                             bodyStream.use { input ->
@@ -1652,6 +1675,7 @@ object Downloads {
                                     if (isStopped() || failed.get()) break
                                     out.write(buf, 0, n)
                                     chunkWritten += n.toLong()
+                                    bytesThisTry += n.toLong()
                                     totalWritten.addAndGet(n.toLong())
                                     updateChunkWritten(chunk.index, chunkWritten)
                                     val now = System.currentTimeMillis()
@@ -1679,22 +1703,32 @@ object Downloads {
                         updateChunkWritten(chunk.index, chunkWritten)
                         saveManifest()
                         if (isStopped() || failed.get() || chunkWritten >= maxLen) return
-                        if (++attempts >= 4) {
+                        if (bytesThisTry > 0L) {
+                            attempts = 0
+                        } else if (++attempts >= DownloadEngine.MAX_CHUNK_RETRIES) {
                             firstError.compareAndSet(null, "Segment ended early")
                             failed.set(true)
                             return
                         }
-                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
+                        val delayAttempt = (attempts - 1).coerceAtLeast(0)
+                        sleepInterruptible(DownloadEngine.retryBackoffMs(delayAttempt, baseMs = 500L, maxMs = 12_000L)) {
+                            isStopped() || failed.get()
+                        }
                     } catch (e: Exception) {
                         updateChunkWritten(chunk.index, chunkWritten)
                         saveManifest()
                         if (isStopped() || failed.get()) return
-                        if (++attempts >= 4) {
+                        if (bytesThisTry > 0L) {
+                            attempts = 0
+                        } else if (++attempts >= DownloadEngine.MAX_CHUNK_RETRIES) {
                             firstError.compareAndSet(null, e.message ?: "Connection interrupted")
                             failed.set(true)
                             return
                         }
-                        runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
+                        val delayAttempt = (attempts - 1).coerceAtLeast(0)
+                        sleepInterruptible(DownloadEngine.retryBackoffMs(delayAttempt, baseMs = 500L, maxMs = 12_000L)) {
+                            isStopped() || failed.get()
+                        }
                     } finally {
                         DownloadEngine.registry.unregisterCloseable(d.id, bodyStream)
                     }
@@ -1744,7 +1778,9 @@ object Downloads {
                     lastNotify = nowMs
                     main.post {
                         if (active[d.id] === d && d.state == State.Running && !isStopped()) {
-                            if (d.statusDetail == "Resuming…" && d.rate > 0L) d.statusDetail = ""
+                            if ((d.statusDetail == "Resuming…" || d.statusDetail == "Reconnecting…") && d.rate > 0L) {
+                                d.statusDetail = ""
+                            }
                             Notifier.progress(ctx, d.id, d.name, d.progress, speedText(ctx, d))
                             DownloadService.sync(ctx)
                         }
@@ -1792,11 +1828,59 @@ object Downloads {
             }
 
             if (failed.get()) {
-                // Preserve tempDir & chunks.json so Retry resumes where each chunk stopped!
+                // Preserve tempDir & chunks.json so auto-resume or Retry continues where each chunk stopped!
+                val autoAttempt = d.autoResumeCount
+                if (!permanentError.get() && DownloadEngine.shouldAutoResumeAfterDrop(
+                        resumable = d.resumable,
+                        isPrivate = d.private,
+                        cancelled = d.cancel,
+                        hasUri = true,
+                        autoResumesUsed = autoAttempt,
+                    )
+                ) {
+                    d.autoResumeCount = autoAttempt + 1
+                    main.post {
+                        if (active[d.id] === d && d.runGen == myGen && !d.cancel) {
+                            d.written = savedTotal
+                            d.rate = 0L
+                            d.statusDetail = "Reconnecting…"
+                            persistActive()
+                            DownloadService.sync(ctx)
+                        }
+                    }
+                    sleepInterruptible(DownloadEngine.retryBackoffMs(autoAttempt, baseMs = 1_500L, maxMs = 12_000L)) {
+                        isStopped()
+                    }
+                    if (d.runGen != myGen) return@thread
+                    if (d.cancel) {
+                        main.post {
+                            if (active[d.id] === d) {
+                                d.written = savedTotal
+                                d.statusDetail = ""
+                                if (d.state != State.WaitingWifi) d.state = State.Paused
+                                persistActive()
+                            }
+                            Notifier.cancel(ctx, d.id)
+                            DownloadService.sync(ctx)
+                            pumpQueue(ctx)
+                        }
+                        return@thread
+                    }
+                    main.post {
+                        if (active[d.id] === d && d.runGen == myGen && !d.cancel) {
+                            d.written = savedTotal
+                            d.state = State.Paused
+                            persistActive()
+                            resume(ctx, d, forceSingleStream = false, fromUser = false)
+                        }
+                    }
+                    return@thread
+                }
                 val reason = firstError.get()
                 main.post {
                     if (active[d.id] === d) {
                         d.written = savedTotal
+                        d.statusDetail = ""
                         d.state = State.Failed
                         persistActive()
                         Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) { retry(ctx, d.id) }
@@ -1886,6 +1970,7 @@ object Downloads {
         }
         thread(name = "download-${d.id}") {
             var retryingExpiredStream = false
+            val startBytes = d.written
             DownloadEngine.registry.registerCloseable(d.id, body)
             try {
                 val out = target(ctx, d)
@@ -1921,6 +2006,9 @@ object Downloads {
                                 last = now
                                 main.post {
                                     if (active[d.id] === d && d.state == State.Running && !d.cancel) {
+                                        if ((d.statusDetail == "Resuming…" || d.statusDetail == "Reconnecting…") && d.rate > 0L) {
+                                            d.statusDetail = ""
+                                        }
                                         Notifier.progress(ctx, d.id, d.name, d.progress, speedText(ctx, d))
                                         DownloadService.sync(ctx)
                                     }
@@ -1947,16 +2035,51 @@ object Downloads {
                 when (val check = validateStreamCompletion(d.written, expectedDecodedTotal, d.resumable, d.private)) {
                     StreamCompletionCheck.Complete -> main.post { finish(ctx, d, notify = true) }
                     is StreamCompletionCheck.Incomplete -> {
+                        val nextAttempt = if (DownloadEngine.shouldResetRetryBudget(d.written - startBytes)) 0 else d.autoResumeCount
+                        if (check.keepPartial && DownloadEngine.shouldAutoResumeAfterDrop(
+                                resumable = d.resumable,
+                                isPrivate = d.private,
+                                cancelled = d.cancel,
+                                hasUri = d.uri != null,
+                                autoResumesUsed = nextAttempt,
+                            )
+                        ) {
+                            d.autoResumeCount = nextAttempt + 1
+                            main.post {
+                                if (active[d.id] === d && !d.cancel) {
+                                    d.rate = 0L
+                                    d.statusDetail = "Reconnecting…"
+                                    persistActive()
+                                    DownloadService.sync(ctx)
+                                }
+                            }
+                            sleepInterruptible(DownloadEngine.retryBackoffMs(nextAttempt, baseMs = 1_000L, maxMs = 10_000L)) { d.cancel }
+                            main.post {
+                                if (active[d.id] !== d) return@post
+                                if (d.cancel) {
+                                    d.statusDetail = ""
+                                    if (d.state != State.WaitingWifi) d.state = State.Paused
+                                    persistActive()
+                                    Notifier.cancel(ctx, d.id)
+                                    DownloadService.sync(ctx)
+                                    pumpQueue(ctx)
+                                } else {
+                                    d.state = State.Paused
+                                    persistActive()
+                                    resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = false)
+                                }
+                            }
+                            return@thread
+                        }
                         main.post {
                             if (active[d.id] !== d) return@post
                             if (!check.keepPartial) d.written = 0L
+                            d.statusDetail = ""
                             val canRetry = d.resumable && !d.private && d.uri != null
                             if (canRetry) {
                                 d.state = State.Failed
                                 persistActive()
-                                Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) {
-                                    resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
-                                }
+                                Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) { retry(ctx, d.id) }
                             } else {
                                 discard(ctx, d)
                                 Browser.host?.snack("Download failed: %s".t(check.reason))
@@ -1974,6 +2097,7 @@ object Downloads {
                     main.post {
                         if (active[d.id] === d) {
                             d.rate = 0L
+                            d.statusDetail = ""
                             if (d.state != State.WaitingWifi) d.state = State.Paused
                             persistActive()
                         }
@@ -2001,16 +2125,51 @@ object Downloads {
                     }
                 }
                 if (!retryingExpiredStream) {
+                    val nextAttempt = if (DownloadEngine.shouldResetRetryBudget(d.written - startBytes)) 0 else d.autoResumeCount
+                    if (DownloadEngine.shouldAutoResumeAfterDrop(
+                            resumable = d.resumable,
+                            isPrivate = d.private,
+                            cancelled = d.cancel,
+                            hasUri = d.uri != null,
+                            autoResumesUsed = nextAttempt,
+                        )
+                    ) {
+                        d.autoResumeCount = nextAttempt + 1
+                        main.post {
+                            if (active[d.id] === d && !d.cancel) {
+                                d.rate = 0L
+                                d.statusDetail = "Reconnecting…"
+                                persistActive()
+                                DownloadService.sync(ctx)
+                            }
+                        }
+                        sleepInterruptible(DownloadEngine.retryBackoffMs(nextAttempt, baseMs = 1_000L, maxMs = 10_000L)) { d.cancel }
+                        main.post {
+                            if (active[d.id] !== d) return@post
+                            if (d.cancel) {
+                                d.statusDetail = ""
+                                if (d.state != State.WaitingWifi) d.state = State.Paused
+                                persistActive()
+                                Notifier.cancel(ctx, d.id)
+                                DownloadService.sync(ctx)
+                                pumpQueue(ctx)
+                            } else {
+                                d.state = State.Paused
+                                persistActive()
+                                resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = false)
+                            }
+                        }
+                        return@thread
+                    }
                     val reason = e.message?.takeIf { it.isNotBlank() }
                     main.post {
                         if (active[d.id] !== d) return@post
+                        d.statusDetail = ""
                         val canRetry = d.resumable && !d.private && d.uri != null
                         if (canRetry) {
                             d.state = State.Failed
                             persistActive()
-                            Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) {
-                                resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
-                            }
+                            Browser.host?.snack("Download stopped: %s".t(d.name), "Retry".t) { retry(ctx, d.id) }
                         } else {
                             discard(ctx, d)
                             Browser.host?.snack("Download failed: %s".t(reason ?: d.name))
@@ -2143,6 +2302,7 @@ object Downloads {
             }
         }
         syncActualFileName(ctx, d, uri)
+        d.autoResumeCount = 0
         d.statusDetail = ""
         val item = Item(d.id, d.name, uri.toString(), d.mime, d.written, System.currentTimeMillis(), d.url.take(500), d.collection)
         active.remove(d.id)
@@ -2161,6 +2321,7 @@ object Downloads {
 
     fun pause(d: Active) {
         d.cancel = true
+        d.autoResumeCount = 0
         onMain {
             d.rate = 0L
             d.statusDetail = ""
@@ -2293,7 +2454,11 @@ object Downloads {
             main.post { resume(ctx, d, forceSingleStream, fromUser) }
             return
         }
-        if (fromUser) d.autoRefetchUsed = false
+        if (fromUser) {
+            d.autoRefetchUsed = false
+            d.autoResumeCount = 0
+            d.statusDetail = ""
+        }
         if (forceSingleStream) d.forceSingleStream = true
         d.savePartialRecording = false
         if (dev.vis.ark.media.MediaDownloadRunner.canResume(ctx, d.id)) {
@@ -2327,6 +2492,7 @@ object Downloads {
             { r ->
                 val body = r?.body ?: run {
                     main.post {
+                        d.statusDetail = ""
                         d.state = State.Failed
                         persistActive()
                         Notifier.failed(ctx, d, "Empty response", d.resumable && !d.private)
@@ -2339,6 +2505,7 @@ object Downloads {
                     runCatching { body.close() }
                     main.post {
                         if (active[d.id] === d) {
+                            d.statusDetail = ""
                             if (d.state != State.WaitingWifi) d.state = State.Paused
                             persistActive()
                         }
@@ -2365,10 +2532,11 @@ object Downloads {
                     runCatching { body.close() }
                     main.post {
                         if (!validation.keepPartial) d.written = 0L
+                        d.statusDetail = ""
                         d.state = State.Failed
                         persistActive()
                         Browser.host?.snack("Couldn't resume %s (%s)".t(d.name, validation.reason), "Retry".t) {
-                            resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
+                            retry(ctx, d.id)
                         }
                         Notifier.failed(ctx, d, validation.reason, d.resumable && !d.private)
                         DownloadService.sync(ctx)
@@ -2417,6 +2585,7 @@ object Downloads {
             },
             { e ->
                 main.post {
+                    d.statusDetail = ""
                     d.state = State.Failed
                     persistActive()
                     Browser.host?.snack("Couldn't resume: %s".t(e?.message ?: d.name))
@@ -2427,6 +2596,7 @@ object Downloads {
             },
         )
         } catch (e: Throwable) {
+            d.statusDetail = ""
             d.state = State.Failed
             persistActive()
             Browser.host?.snack("Couldn't resume: %s".t(e.message ?: d.name))

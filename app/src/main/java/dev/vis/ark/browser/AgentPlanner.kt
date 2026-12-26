@@ -12,7 +12,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** All steps, including local ones, still pass through evaluateStep. */
 internal object AgentPlanner {
     private val openScreen = Regex(
-        """(?:please\s+)?(?:open|show|go to|view)\s+(?:(?:my|the|ark)\s+)?(downloads|settings|history|bookmarks|saved|tabs|reading list|extensions|passwords|profiles|sync|ai settings)[.!]?""",
+        """(?:please\s+)?(?:open|show|go to|view|launch)\s+(?:(?:my|the|ark)\s+)?(downloads|downloader|ark downloader|media grabber|local media|video player|audio player|music player|image viewer|photo viewer|settings|history|bookmarks|saved|tabs|reading list|extensions|passwords|profiles|sync|ai settings)[.!]?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val openDownloadedMedia = Regex(
+        """(?:please\s+)?(?:play|open|watch|listen to|view)\s+(?:(?:my|the|latest|last|recent)\s+)?downloaded\s+(video|audio|music|song|track|image|photo)(?:\s+(.{1,80}))?[.!]?""",
         RegexOption.IGNORE_CASE,
     )
     private val playMusic = Regex(
@@ -41,13 +45,24 @@ internal object AgentPlanner {
 
     fun shortcut(goal: String, snapshot: DomSnapshot?, step: Int): PlannedStep? {
         if (step == 0) {
+            val clean = goal.lowercase().trim().trimEnd('.', '!').removePrefix("please ")
+            when (clean) {
+                "pause audio", "pause music", "pause ark audio" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "pause")
+                "resume audio", "resume music", "play audio" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "play")
+                "next track", "next song", "skip track" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "next")
+                "previous track", "previous song", "prev track" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "previous")
+                "stop audio", "stop music" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "stop")
+                "close player", "close video player", "close audio player", "close image viewer" -> return PlannedStep("", ActionType.PLAYER_CONTROL, tool = "close")
+            }
             if (!compound.containsMatchIn(goal)) {
                 search.matchEntire(goal)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
                     return PlannedStep("", ActionType.WEB_SEARCH, query = it)
                 }
                 if (snapshot != null) {
-                    when (goal.lowercase().trimEnd('.', '!').removePrefix("please ")) {
+                    when (clean) {
                         "customize this site", "customize this page" -> return PlannedStep("", ActionType.OPEN_SCREEN, screen = "customize")
+                        "download media on this page", "grab media from this page", "download this video", "download this audio" ->
+                            return PlannedStep("", ActionType.OPEN_SCREEN, screen = "downloader")
                         "bookmark this page", "bookmark this tab" -> return PlannedStep("", ActionType.BOOKMARK_PAGE)
                         "add this page to my reading list", "save this page to my reading list" ->
                             return PlannedStep("", ActionType.BOOKMARK_PAGE, readingList = true)
@@ -55,6 +70,18 @@ internal object AgentPlanner {
                     find.matchEntire(goal)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
                         return PlannedStep("", ActionType.FIND_IN_PAGE, query = it)
                     }
+                }
+            }
+            if (!Regex("""\b(and|then|after|before|also|send)\b|[&\r\n;]""", RegexOption.IGNORE_CASE).containsMatchIn(goal)) {
+                openDownloadedMedia.matchEntire(goal)?.let { m ->
+                    val rawKind = m.groupValues[1].lowercase()
+                    val kind = when (rawKind) {
+                        "audio", "music", "song", "track" -> "audio"
+                        "image", "photo" -> "image"
+                        else -> "video"
+                    }
+                    val q = m.groupValues[2].trim().takeIf { it.isNotEmpty() }
+                    return PlannedStep("", ActionType.OPEN_MEDIA, tool = kind, query = q)
                 }
             }
             openScreen.matchEntire(goal)?.let {
