@@ -13,4 +13,6 @@
     <string name="widget_private">New private tab</string>
     <string name="search_in_ark">Search in Ark</string>
     <string name="web_app">Web app</string>
+    <string name="audio_notification_channel">Audio player</string>
+    <string name="video_notification_channel">Video player</string>
 </resources>

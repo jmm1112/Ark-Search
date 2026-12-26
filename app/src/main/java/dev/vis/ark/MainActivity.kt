@@ -59,6 +59,12 @@ class MainActivity : ComponentActivity(), Host {
         var pendingUpdate by mutableStateOf(false)
         /** Set when a download summary/failure notification is tapped: Root opens Downloads. */
         var pendingDownloads by mutableStateOf(false)
+        const val ACTION_OPEN_AUDIO_PLAYER = "jm.ark.search.OPEN_AUDIO_PLAYER"
+        /** Set when the audio playback notification is tapped: Root re-opens the Audio Player. */
+        var pendingAudioPlayer by mutableStateOf(false)
+        const val ACTION_OPEN_VIDEO_PLAYER = "jm.ark.search.OPEN_VIDEO_PLAYER"
+        /** Set when the video playback notification is tapped: Root brings the active Video Player back cleanly. */
+        var pendingVideoPlayer by mutableStateOf(false)
         /** App lock: true while Ark is covered and waiting for a fingerprint, face or screen-lock check. */
         val locked: Boolean get() = dev.vis.ark.security.AppLockController.locked
         /** Bumped each time another app hands Ark a link or text to open: Root clears any sheet covering the new tab. */
@@ -93,7 +99,7 @@ class MainActivity : ComponentActivity(), Host {
         ): Boolean = !isChangingConfigurations && !keepActive && !leftViaUserHint && screenInteractive && !hasOpenTabs
 
         private val LINK_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH, Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT)
-        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, dev.vis.ark.update.Updater.ACTION_SHOW)
+        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_AUDIO_PLAYER, ACTION_OPEN_VIDEO_PLAYER, dev.vis.ark.update.Updater.ACTION_SHOW)
     }
 
     /** Reference-counted system sheets opened by Ark (file picker, camera, voice, permissions, print, passkey) so returning from them does not trigger a background lock. */
@@ -737,6 +743,8 @@ class MainActivity : ComponentActivity(), Host {
                 }
             }
             dev.vis.ark.update.Updater.ACTION_SHOW -> pendingUpdate = true
+            ACTION_OPEN_AUDIO_PLAYER -> pendingAudioPlayer = true
+            ACTION_OPEN_VIDEO_PLAYER -> pendingVideoPlayer = true
             ACTION_NEW_TAB -> pendingSearch = ""
             ACTION_NEW_PRIVATE -> pendingSearch = "\u0000private"
         }
@@ -793,7 +801,8 @@ class MainActivity : ComponentActivity(), Host {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         leftViaUserHint = true
-        val videoPip = dev.vis.ark.player.ArkMediaViewer.isVideoOpenAndPlaying()
+        val videoPip = dev.vis.ark.player.ArkMediaViewer.isVideoOpenAndPlaying() &&
+            !dev.vis.ark.player.PlayerPrefs.getBackgroundVideoAudio(this)
         if ((Browser.fullscreen || videoPip) && Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             val ratio = if (videoPip) dev.vis.ark.player.ArkMediaViewer.activeVideoAspect else Rational(16, 9)
             runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }

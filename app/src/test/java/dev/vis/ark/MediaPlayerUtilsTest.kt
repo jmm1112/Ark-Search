@@ -92,4 +92,21 @@ class MediaPlayerUtilsTest {
         assertEquals(VideoScaleMode.FILL, PlayerUtils.nextScaleMode(VideoScaleMode.FIT))
         assertEquals(VideoScaleMode.FIT, PlayerUtils.nextScaleMode(VideoScaleMode.RATIO_4_3))
     }
+
+    @Test
+    fun videoNextAndPreviousResolutionHandleSingleMultiAndThresholdCases() {
+        // Single item queue restarts at 0ms (returns null index)
+        assertNull(PlayerUtils.resolveNextVideoIndex(0, queueSize = 1))
+        assertNull(PlayerUtils.resolvePreviousVideoIndex(0, positionMs = 1_000L, queueSize = 1))
+
+        // Multi-item Next advances and wraps cleanly
+        assertEquals(1, PlayerUtils.resolveNextVideoIndex(0, queueSize = 3))
+        assertEquals(2, PlayerUtils.resolveNextVideoIndex(1, queueSize = 3))
+        assertEquals(0, PlayerUtils.resolveNextVideoIndex(2, queueSize = 3))
+
+        // Multi-item Previous goes back near start (<=4s), or restarts current track past 4s
+        assertNull(PlayerUtils.resolvePreviousVideoIndex(0, positionMs = 1_000L, queueSize = 3))
+        assertNull(PlayerUtils.resolvePreviousVideoIndex(2, positionMs = 4_500L, queueSize = 3))
+        assertEquals(1, PlayerUtils.resolvePreviousVideoIndex(2, positionMs = 3_999L, queueSize = 3))
+    }
 }

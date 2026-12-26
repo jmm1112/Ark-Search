@@ -218,10 +218,12 @@ internal fun VideoOptionsDrawer(
     isLandscape: Boolean,
     subtitlesActive: Boolean,
     backgroundAudio: Boolean,
+    isFavorite: Boolean = false,
     visibleControls: Set<VideoPlayerControl>,
     skipAsPrevNext: Boolean,
     onScaleModeChange: (VideoScaleMode) -> Unit,
     onBackgroundAudioChange: (Boolean) -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onToggleControlVisible: (VideoPlayerControl, Boolean) -> Unit,
     onSkipAsPrevNextChange: (Boolean) -> Unit,
     onResetLayout: () -> Unit,
@@ -337,6 +339,17 @@ internal fun VideoOptionsDrawer(
                                     color = Color.White.copy(alpha = 0.65f),
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = onToggleFavorite,
+                            modifier = Modifier.testTag("video_favorite_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) PlayerIcons.Favorite else PlayerIcons.FavoriteBorder,
+                                contentDescription = if (isFavorite) "Unlike".t else "Like".t,
+                                tint = if (isFavorite) cs.primary else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                         IconButton(
                             onClick = onDismiss,

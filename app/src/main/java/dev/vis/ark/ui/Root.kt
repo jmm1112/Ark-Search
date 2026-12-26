@@ -453,6 +453,46 @@ fun ArkRoot(activity: MainActivity) {
     LaunchedEffect(MainActivity.pendingDownloads) {
         if (MainActivity.pendingDownloads) { sheet = null; switcher = false; pushScreen(Screen.Downloads); MainActivity.pendingDownloads = false }
     }
+    // Audio playback notification → re-open full Audio Player if active.
+    LaunchedEffect(MainActivity.pendingAudioPlayer) {
+        if (MainActivity.pendingAudioPlayer) {
+            MainActivity.pendingAudioPlayer = false
+            val st = dev.vis.ark.player.ArkAudioHub.state.value
+            if (st.isActive && st.queue.isNotEmpty()) {
+                sheet = null
+                switcher = false
+                dev.vis.ark.player.ArkMediaViewer.open(
+                    dev.vis.ark.player.MediaViewerRequest(
+                        kind = dev.vis.ark.player.MediaViewerKind.AUDIO,
+                        items = st.queue,
+                        startIndex = st.currentIndex,
+                        autoPlay = false,
+                    ),
+                )
+            }
+        }
+    }
+    // Video background playback notification → bring active Video Player to front.
+    LaunchedEffect(MainActivity.pendingVideoPlayer) {
+        if (MainActivity.pendingVideoPlayer) {
+            MainActivity.pendingVideoPlayer = false
+            val st = dev.vis.ark.player.ArkVideoHub.state.value
+            if (st.isActive && st.queue.isNotEmpty()) {
+                sheet = null
+                switcher = false
+                if (dev.vis.ark.player.ArkMediaViewer.current?.kind != dev.vis.ark.player.MediaViewerKind.VIDEO) {
+                    dev.vis.ark.player.ArkMediaViewer.open(
+                        dev.vis.ark.player.MediaViewerRequest(
+                            kind = dev.vis.ark.player.MediaViewerKind.VIDEO,
+                            items = st.queue,
+                            startIndex = st.currentIndex,
+                            autoPlay = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
     // Fix a mistyped address: the search sheet with the failed address in it, loading in the same tab.
     fun editFailed(t: dev.vis.ark.browser.Tab) {
         t.editOffered = true

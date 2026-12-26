@@ -1,3 +1,5 @@
+@file:OptIn(UnstableApi::class)
+
 package dev.vis.ark.player
 
 import android.app.PendingIntent
@@ -11,12 +13,15 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -24,6 +29,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.vis.ark.MainActivity
+import dev.vis.ark.R
 import dev.vis.ark.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +76,7 @@ data class ArkAudioState(
     val extractedAlbum: String = "",
     val bitrateBps: Long = 0L,
     val errorMessage: String? = null,
+    val isFavorite: Boolean = false,
     val isActive: Boolean = false,
 )
 
@@ -78,6 +85,9 @@ data class ArkAudioState(
  * smoothly when minimized, locked, or controlled via headset/Bluetooth/notification buttons.
  */
 object ArkAudioHub {
+    internal const val ACTION_TOGGLE_LIKE = "dev.vis.ark.player.ACTION_TOGGLE_LIKE"
+    internal val CMD_TOGGLE_LIKE = SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _state = MutableStateFlow(ArkAudioState())
@@ -85,12 +95,56 @@ object ArkAudioHub {
 
     @Volatile
     private var playerRef: ExoPlayer? = null
+    @Volatile
+    private var serviceRef: ArkAudioService? = null
+    @Volatile
+    private var mediaSessionRef: MediaSession? = null
     private var appCtx: Context? = null
     private var progressJob: Job? = null
     private var sleepJob: Job? = null
     private var metaJob: Job? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+
+    internal fun attachMediaSession(service: ArkAudioService, session: MediaSession) {
+        serviceRef = service
+        mediaSessionRef = session
+        syncMediaButtonPreferences()
+    }
+
+    internal fun detachMediaSession(service: ArkAudioService, session: MediaSession?) {
+        if (mediaSessionRef === session) mediaSessionRef = null
+        if (serviceRef === service) serviceRef = null
+    }
+
+    internal fun buildLikeButtons(isFavorite: Boolean): List<CommandButton> = listOf(
+        CommandButton.Builder(
+            if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
+        )
+            .setDisplayName(if (isFavorite) "Unlike".t else "Like".t)
+            .setSessionCommand(CMD_TOGGLE_LIKE)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build(),
+    )
+
+    internal fun syncMediaButtonPreferences() {
+        val session = mediaSessionRef ?: return
+        session.setMediaButtonPreferences(buildLikeButtons(_state.value.isFavorite))
+    }
+
+    fun toggleCurrentFavorite(ctx: Context): Boolean {
+        val item = _state.value.currentItem ?: return false
+        val added = PlayerPrefs.toggleFavorite(ctx, item.uri)
+        _state.value = _state.value.copy(isFavorite = added)
+        syncMediaButtonPreferences()
+        return added
+    }
+
+    private fun isItemFavorite(ctx: Context?, uri: String?): Boolean {
+        val c = ctx ?: return false
+        val u = uri ?: return false
+        return u in PlayerPrefs.getFavorites(c)
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -136,8 +190,10 @@ object ArkAudioHub {
                 extractedArtist = "",
                 extractedAlbum = "",
                 bitrateBps = 0L,
+                isFavorite = isItemFavorite(appCtx, nextItem?.uri),
                 errorMessage = null,
             )
+            syncMediaButtonPreferences()
             if (nextItem != null) {
                 loadMetadataFor(nextItem)
             }
@@ -211,6 +267,9 @@ object ArkAudioHub {
             it.release()
         }
         playerRef = null
+        mediaSessionRef = null
+        serviceRef = null
+        _state.value = _state.value.copy(isPlaying = false, isActive = false)
     }
 
     private fun startService(ctx: Context) {
@@ -222,14 +281,22 @@ object ArkAudioHub {
 
     fun playQueue(ctx: Context, items: List<PlayerItem>, startIndex: Int = 0, autoPlay: Boolean = true) {
         if (items.isEmpty()) return
+        if (ArkVideoHub.state.value.isActive) {
+            ArkVideoHub.stopAndClear()
+        }
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         val p = ensurePlayer(ctx)
         startService(ctx)
 
         val current = _state.value
         val targetItem = items[safeIdx]
+        val fav = isItemFavorite(ctx, targetItem.uri)
         // If user re-tapped the exact same loaded track, keep its position & honor autoPlay.
         if (current.isActive && current.currentItem?.uri == targetItem.uri && current.queue.size == items.size) {
+            if (current.isFavorite != fav) {
+                _state.value = current.copy(isFavorite = fav)
+                syncMediaButtonPreferences()
+            }
             if (autoPlay && !p.isPlaying) p.play()
             return
         }
@@ -250,9 +317,11 @@ object ArkAudioHub {
             extractedArtist = "",
             extractedAlbum = "",
             bitrateBps = 0L,
+            isFavorite = fav,
             errorMessage = null,
             isActive = true,
         )
+        syncMediaButtonPreferences()
         loadMetadataFor(targetItem)
     }
 
@@ -312,6 +381,7 @@ object ArkAudioHub {
         if (p.isPlaying) {
             p.pause()
         } else {
+            appCtx?.let { if (serviceRef == null) startService(it) }
             if (p.playbackState == Player.STATE_ENDED) {
                 p.seekTo(0L)
             }
@@ -428,9 +498,13 @@ object ArkAudioHub {
             bitrateBps = 0L,
             sleepTimerRemainingSec = 0,
             sleepAtEndOfTrack = false,
+            isFavorite = false,
             isActive = false,
             errorMessage = null,
         )
+        appCtx?.let { ctx ->
+            runCatching { ctx.stopService(Intent(ctx, ArkAudioService::class.java)) }
+        }
     }
 
     fun setEqEnabled(ctx: Context, enabled: Boolean) {
@@ -611,13 +685,65 @@ object ArkAudioHub {
     }
 }
 
+private class ArkSessionPlayer(player: ExoPlayer) : ForwardingPlayer(player) {
+    override fun getAvailableCommands(): Player.Commands {
+        val base = super.getAvailableCommands()
+        if (mediaItemCount <= 0) return base
+        return base.buildUpon()
+            .addAll(
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            )
+            .build()
+    }
+
+    override fun isCommandAvailable(command: Int): Boolean {
+        if (mediaItemCount > 0 && command in ALWAYS_SKIP_COMMANDS) return true
+        return super.isCommandAvailable(command)
+    }
+
+    override fun seekToPrevious() = ArkAudioHub.previous()
+
+    override fun seekToPreviousMediaItem() = ArkAudioHub.previous()
+
+    override fun seekToNext() = ArkAudioHub.next()
+
+    override fun seekToNextMediaItem() = ArkAudioHub.next()
+
+    companion object {
+        private val ALWAYS_SKIP_COMMANDS = setOf(
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        )
+    }
+}
+
 class ArkAudioService : MediaSessionService() {
+    companion object {
+        private const val AUDIO_NOTIFICATION_ID = 7_009
+        private const val AUDIO_CHANNEL_ID = "ark_audio"
+    }
+
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
+        val provider = DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(AUDIO_NOTIFICATION_ID)
+            .setChannelId(AUDIO_CHANNEL_ID)
+            .setChannelName(R.string.audio_notification_channel)
+            .build()
+        provider.setSmallIcon(R.drawable.ic_stat_ark)
+        setMediaNotificationProvider(provider)
+
         val player = ArkAudioHub.ensurePlayer(this)
+        val sessionPlayer = ArkSessionPlayer(player)
         val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_AUDIO_PLAYER
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
@@ -626,32 +752,62 @@ class ArkAudioService : MediaSessionService() {
             launchIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        mediaSession = MediaSession.Builder(this, player)
+        val initialButtons = ArkAudioHub.buildLikeButtons(ArkAudioHub.state.value.isFavorite)
+        val session = MediaSession.Builder(this, sessionPlayer)
+            .setId("ark_audio")
             .setSessionActivity(pi)
+            .setMediaButtonPreferences(initialButtons)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                        .buildUpon()
+                        .add(ArkAudioHub.CMD_TOGGLE_LIKE)
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(sessionCommands)
+                        .setMediaButtonPreferences(ArkAudioHub.buildLikeButtons(ArkAudioHub.state.value.isFavorite))
+                        .build()
+                }
+
                 override fun onCustomCommand(
                     session: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     customCommand: SessionCommand,
                     args: Bundle,
-                ): ListenableFuture<SessionResult> =
-                    Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == ArkAudioHub.ACTION_TOGGLE_LIKE) {
+                        ArkAudioHub.toggleCurrentFavorite(this@ArkAudioService)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    return super.onCustomCommand(session, controller, customCommand, args)
+                }
             })
             .build()
+        mediaSession = session
+        addSession(session)
+        ArkAudioHub.attachMediaSession(this, session)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0 || !isPlaybackOngoing) {
+            pauseAllPlayersAndStopSelf()
         }
     }
 
     override fun onDestroy() {
-        mediaSession?.release()
+        val s = mediaSession
         mediaSession = null
+        ArkAudioHub.detachMediaSession(this, s)
+        s?.let {
+            if (isSessionAdded(it)) removeSession(it)
+            it.release()
+        }
         ArkAudioHub.releasePlayer()
         super.onDestroy()
     }

@@ -245,6 +245,21 @@ object PlayerUtils {
         val entries = VideoScaleMode.entries
         return entries[(current.ordinal + 1) % entries.size]
     }
+
+    /** Returns the target index for explicit Next, or null when current item should simply restart at 0ms. */
+    fun resolveNextVideoIndex(currentIndex: Int, queueSize: Int): Int? {
+        if (queueSize <= 1) return null
+        return if (currentIndex + 1 < queueSize) currentIndex + 1 else 0
+    }
+
+    /**
+     * Returns the previous playlist index when at the beginning of a track (>4s restarts current track instead),
+     * or null when the current track should seek back to 0ms.
+     */
+    fun resolvePreviousVideoIndex(currentIndex: Int, positionMs: Long, queueSize: Int): Int? {
+        if (queueSize <= 1 || positionMs > 4_000L || currentIndex <= 0) return null
+        return currentIndex - 1
+    }
 }
 
 /** Lightweight persistence for playback speed, resume positions, favorites, and equalizer state. */

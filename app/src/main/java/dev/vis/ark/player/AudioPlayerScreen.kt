@@ -97,14 +97,15 @@ fun AudioPlayerScreen(
     val cs = MaterialTheme.colorScheme
     val state by ArkAudioHub.state.collectAsStateWithLifecycle()
 
+    LaunchedEffect(Unit) {
+        (ctx as? dev.vis.ark.MainActivity)?.askNotificationsOnce()
+    }
     LaunchedEffect(request) {
         ArkAudioHub.playQueue(ctx, request.items, request.safeStartIndex, autoPlay = request.autoPlay)
     }
 
     val currentItem = state.currentItem ?: request.items.getOrNull(request.safeStartIndex)
-    var isFavorite by remember(currentItem?.uri) {
-        mutableStateOf(currentItem?.uri?.let { it in PlayerPrefs.getFavorites(ctx) } ?: false)
-    }
+    val isFavorite = state.isFavorite
 
     var showMoreMenu by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
@@ -327,8 +328,8 @@ fun AudioPlayerScreen(
                 }
                 IconButton(
                     onClick = {
-                        currentItem?.let {
-                            isFavorite = PlayerPrefs.toggleFavorite(ctx, it.uri)
+                        if (currentItem != null) {
+                            ArkAudioHub.toggleCurrentFavorite(ctx)
                         }
                     },
                     modifier = Modifier.testTag("audio_favorite_button"),

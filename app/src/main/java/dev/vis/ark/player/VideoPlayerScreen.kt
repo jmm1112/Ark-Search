@@ -87,17 +87,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.vis.ark.MainActivity
@@ -123,25 +116,28 @@ fun VideoPlayerScreen(
     val cs = MaterialTheme.colorScheme
     val audioManager = remember(ctx) { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
-    var playlist by remember(request) { mutableStateOf(request.items) }
-    var currentIndex by remember(request) { mutableIntStateOf(request.safeStartIndex) }
-    val currentItem = playlist.getOrNull(currentIndex) ?: playlist.first()
+    val state by ArkVideoHub.state.collectAsStateWithLifecycle()
+    val exoPlayer = remember(ctx) { ArkVideoHub.ensurePlayer(ctx) }
+    val playlist = state.queue.ifEmpty { request.items }
+    val currentIndex = if (state.queue.isNotEmpty()) state.currentIndex else request.safeStartIndex
+    val currentItem = state.currentItem ?: playlist.getOrNull(currentIndex) ?: playlist.first()
 
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var positionMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(0L) }
-    var bufferedMs by remember { mutableLongStateOf(0L) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var videoWidth by remember { mutableIntStateOf(0) }
-    var videoHeight by remember { mutableIntStateOf(0) }
+    val isPlaying = state.isPlaying
+    val isBuffering = state.isBuffering
+    val positionMs = state.positionMs
+    val durationMs = state.durationMs
+    val bufferedMs = state.bufferedMs
+    val errorMsg = state.errorMessage
+    val videoWidth = state.videoWidth
+    val videoHeight = state.videoHeight
 
-    var speed by remember { mutableFloatStateOf(PlayerPrefs.getVideoSpeed(ctx)) }
+    val speed = state.speed
     var tempSpeedBoost by remember { mutableStateOf(false) }
-    var loopEnabled by remember { mutableStateOf(false) }
-    var isMuted by remember { mutableStateOf(false) }
+    val loopEnabled = state.loopEnabled
+    val isMuted = state.isMuted
     var scaleMode by remember { mutableStateOf(PlayerPrefs.getScaleMode(ctx)) }
-    var bgAudioEnabled by remember { mutableStateOf(PlayerPrefs.getBackgroundVideoAudio(ctx)) }
+    val bgAudioEnabled = state.backgroundAudio
+    val isFavorite = state.isFavorite
     var visibleControls by remember { mutableStateOf(PlayerPrefs.getVisibleVideoControls(ctx)) }
     var skipAsPrevNext by remember { mutableStateOf(PlayerPrefs.getVideoSkipAsPrevNext(ctx)) }
     var isLandscape by remember { mutableStateOf(false) }
@@ -166,10 +162,9 @@ fun VideoPlayerScreen(
     var showAudioTracksSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
-    var resumeAppliedForUri by remember { mutableStateOf("") }
 
-    var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    val audioTracks = state.audioTracks
+    val subtitleTracks = state.subtitleTracks
 
     var doubleTapAccumMs by remember { mutableLongStateOf(0L) }
     var lastDoubleTapForward by remember { mutableStateOf<Boolean?>(null) }
@@ -183,40 +178,44 @@ fun VideoPlayerScreen(
         hudNonce++
     }
 
-    val exoPlayer = remember(ctx) {
-        val attrs = AudioAttributes.Builder()
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .setUsage(C.USAGE_MEDIA)
-            .build()
-        ExoPlayer.Builder(ctx)
-            .setAudioAttributes(attrs, true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+    val handleClose: () -> Unit = {
+        ArkVideoHub.stopAndClear()
+        onClose()
+    }
+
+    // Open or sync shared video playback session + ask notification permission if background playback is enabled
+    LaunchedEffect(request) {
+        videoZoom = 1f
+        ArkVideoHub.openSession(ctx, request)
+        if (PlayerPrefs.getBackgroundVideoAudio(ctx)) {
+            (ctx as? MainActivity)?.askNotificationsOnce()
+        }
+    }
+
+    LaunchedEffect(state.resumeNonce) {
+        val resumed = state.resumedAtMs
+        if (state.resumeNonce > 0 && resumed != null) {
+            showHud(null, "Resumed %s".t(PlayerUtils.formatTimeMs(resumed)))
+        }
+    }
+    LaunchedEffect(state.endedWithoutNextNonce) {
+        if (state.endedWithoutNextNonce > 0) {
+            controlsVisible = true
+        }
+    }
+    LaunchedEffect(state.errorMessage) {
+        if (state.errorMessage != null) {
+            controlsVisible = true
+        }
+    }
+    LaunchedEffect(currentItem.uri) {
+        videoZoom = 1f
     }
 
     // Load subtitle file via SAF
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            ArkMediaViewer.persistReadPermission(ctx, uri)
-            val mimeGuess = when (uri.toString().substringAfterLast('.', "").lowercase()) {
-                "vtt" -> MimeTypes.TEXT_VTT
-                "ass", "ssa" -> MimeTypes.TEXT_SSA
-                "ttml" -> MimeTypes.APPLICATION_TTML
-                else -> MimeTypes.APPLICATION_SUBRIP
-            }
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(uri)
-                .setMimeType(mimeGuess)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            val updated = MediaItem.Builder()
-                .setUri(Uri.parse(currentItem.uri))
-                .setSubtitleConfigurations(listOf(subConfig))
-                .build()
-            exoPlayer.setMediaItem(updated, pos)
-            exoPlayer.prepare()
-            exoPlayer.play()
+            ArkVideoHub.loadExternalSubtitle(ctx, uri)
             showHud(PlayerIcons.Subtitles, "Subtitle loaded".t)
         }
     }
@@ -227,88 +226,13 @@ fun VideoPlayerScreen(
         }
     }
 
-    fun refreshTracks() {
-        val groups = exoPlayer.currentTracks.groups
-        val aList = mutableListOf<TrackOption>()
-        val sList = mutableListOf<TrackOption>()
-        groups.forEachIndexed { gIdx, group ->
-            for (tIdx in 0 until group.length) {
-                if (!group.isTrackSupported(tIdx)) continue
-                val fmt = group.getTrackFormat(tIdx)
-                val label = fmt.label?.takeIf { it.isNotBlank() }
-                    ?: fmt.language?.takeIf { it.isNotBlank() }?.uppercase()
-                    ?: "Track %d".t(tIdx + 1)
-                val option = TrackOption(
-                    groupIndex = gIdx,
-                    trackIndex = tIdx,
-                    label = label,
-                    language = fmt.language.orEmpty(),
-                    selected = group.isTrackSelected(tIdx),
-                )
-                when (group.type) {
-                    C.TRACK_TYPE_AUDIO -> aList.add(option)
-                    C.TRACK_TYPE_TEXT -> sList.add(option)
-                }
-            }
-        }
-        audioTracks = aList
-        subtitleTracks = sList
-    }
-
-    // Attach listener & prepare player
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-                ArkMediaViewer.activeVideoPlaying = playing
-            }
-
-            override fun onPlaybackStateChanged(state: Int) {
-                isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
-                    durationMs = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-                    refreshTracks()
-                    if (resumeAppliedForUri != currentItem.uri) {
-                        resumeAppliedForUri = currentItem.uri
-                        val saved = PlayerPrefs.getResumePosition(ctx, currentItem.uri)
-                        if (PlayerUtils.shouldResumeSavedPosition(saved, durationMs)) {
-                            exoPlayer.seekTo(saved)
-                            showHud(null, "Resumed %s".t(PlayerUtils.formatTimeMs(saved)))
-                        }
-                    }
-                } else if (state == Player.STATE_ENDED && !loopEnabled) {
-                    PlayerPrefs.saveResumePosition(ctx, currentItem.uri, 0L, durationMs)
-                    if (currentIndex < playlist.lastIndex) {
-                        currentIndex++
-                    } else {
-                        controlsVisible = true
-                    }
-                }
-            }
-
-            override fun onVideoSizeChanged(size: VideoSize) {
-                if (size.width > 0 && size.height > 0) {
-                    videoWidth = size.width
-                    videoHeight = size.height
-                    ArkMediaViewer.activeVideoAspect = Rational(size.width, size.height)
-                }
-            }
-
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                refreshTracks()
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                errorMsg = error.localizedMessage ?: "Couldn't play this video".t
-                controlsVisible = true
-            }
-        }
-        exoPlayer.addListener(listener)
+    DisposableEffect(ctx) {
         onDispose {
-            PlayerPrefs.saveResumePosition(ctx, currentItem.uri, exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-            ArkMediaViewer.activeVideoPlaying = false
+            if (ArkMediaViewer.current?.kind != MediaViewerKind.VIDEO) {
+                ArkVideoHub.stopAndClear()
+            } else {
+                ArkVideoHub.saveResumeNow(ctx)
+            }
             // Restore window orientation & brightness
             activity?.let { act ->
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -321,47 +245,19 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Load current video item
-    LaunchedEffect(currentItem.uri) {
-        errorMsg = null
-        videoZoom = 1f
-        positionMs = 0L
-        durationMs = 0L
-        exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(currentItem.uri)))
-        exoPlayer.playbackParameters = PlaybackParameters(speed, 1f)
-        exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-    }
-
     // Lifecycle pause/resume handling (respects PiP and background-audio toggle)
     DisposableEffect(lifecycleOwner, bgAudioEnabled, inPip) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                PlayerPrefs.saveResumePosition(ctx, currentItem.uri, exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                ArkVideoHub.saveResumeNow(ctx)
                 val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
                 if (!bgAudioEnabled && !inPipNow && activity?.isInPictureInPictureMode != true) {
-                    exoPlayer.pause()
+                    ArkVideoHub.pause()
                 }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Progress polling & periodic resume-position persistence
-    LaunchedEffect(exoPlayer, isPlaying) {
-        var tick = 0
-        while (true) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val d = exoPlayer.duration
-            if (d > 0L && d != C.TIME_UNSET) durationMs = d
-            bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-            if (isPlaying && ++tick % 20 == 0) {
-                PlayerPrefs.saveResumePosition(ctx, currentItem.uri, positionMs, durationMs)
-            }
-            delay(250L)
-        }
     }
 
     // Auto-hide controls & system bars for immersive cinema feel
@@ -408,8 +304,7 @@ fun VideoPlayerScreen(
     }
 
     fun applyMute(muted: Boolean) {
-        isMuted = muted
-        exoPlayer.volume = if (muted) 0f else 1f
+        ArkVideoHub.setMuted(muted)
         showHud(if (muted) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp, if (muted) "Muted".t else "Sound on".t)
         hideNonce++
     }
@@ -423,9 +318,8 @@ fun VideoPlayerScreen(
     }
 
     fun toggleLoop() {
-        loopEnabled = !loopEnabled
-        exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        showHud(PlayerIcons.Repeat, if (loopEnabled) "Loop on".t else "Loop off".t)
+        val next = ArkVideoHub.toggleLoop()
+        showHud(PlayerIcons.Repeat, if (next) "Loop on".t else "Loop off".t)
         hideNonce++
     }
 
@@ -446,7 +340,7 @@ fun VideoPlayerScreen(
             isLandscape = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
-            onClose()
+            handleClose()
         }
     }
 
@@ -533,8 +427,7 @@ fun VideoPlayerScreen(
                                         lastDoubleTapForward = false
                                         lastDoubleTapTime = now
                                         val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
-                                        exoPlayer.seekTo(target)
-                                        positionMs = target
+                                        ArkVideoHub.seekTo(target)
                                         showHud(PlayerIcons.Replay10, "−${doubleTapAccumMs / 1000}s")
                                     }
                                     pos.x > w * 0.66f -> {
@@ -545,12 +438,11 @@ fun VideoPlayerScreen(
                                         lastDoubleTapForward = true
                                         lastDoubleTapTime = now
                                         val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
-                                        exoPlayer.seekTo(target)
-                                        positionMs = target
+                                        ArkVideoHub.seekTo(target)
                                         showHud(PlayerIcons.Forward10, "+${doubleTapAccumMs / 1000}s")
                                     }
                                     else -> {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        ArkVideoHub.togglePlayPause()
                                         controlsVisible = true
                                         hideNonce++
                                     }
@@ -559,14 +451,14 @@ fun VideoPlayerScreen(
                             onLongPress = {
                                 if (controlsLocked) return@detectTapGestures
                                 tempSpeedBoost = true
-                                exoPlayer.playbackParameters = PlaybackParameters(2.0f, 1f)
+                                ArkVideoHub.setTempSpeedBoost(true)
                                 showHud(PlayerIcons.Forward10, "2.0× Speed".t)
                             },
                             onPress = {
                                 tryAwaitRelease()
                                 if (tempSpeedBoost) {
                                     tempSpeedBoost = false
-                                    exoPlayer.playbackParameters = PlaybackParameters(speed, 1f)
+                                    ArkVideoHub.setTempSpeedBoost(false)
                                     hudVisible = false
                                 }
                             },
@@ -659,8 +551,7 @@ fun VideoPlayerScreen(
                                             dragDeltaPx = accumX,
                                             screenWidthPx = boxSize.width.toFloat().coerceAtLeast(1f),
                                         )
-                                        exoPlayer.seekTo(target)
-                                        positionMs = target
+                                        ArkVideoHub.seekTo(target)
                                         val delta = target - startPosMs
                                         showHud(
                                             if (delta >= 0) PlayerIcons.Forward10 else PlayerIcons.Replay10,
@@ -772,7 +663,7 @@ fun VideoPlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         IconButton(
-                            onClick = onClose,
+                            onClick = handleClose,
                             modifier = Modifier.testTag("video_back_button"),
                         ) {
                             MIcon(Sym.ArrowBack, "Back".t, tint = Color.White)
@@ -837,7 +728,7 @@ fun VideoPlayerScreen(
                 ) {
                     if (!skipAsPrevNext && playlist.size > 1 && currentIndex > 0) {
                         Surface(
-                            onClick = { currentIndex-- },
+                            onClick = { ArkVideoHub.jumpToIndex(currentIndex - 1) },
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.48f),
                             modifier = Modifier.size(48.dp),
@@ -852,7 +743,7 @@ fun VideoPlayerScreen(
                         Surface(
                             onClick = {
                                 if (hasPrev) {
-                                    currentIndex--
+                                    ArkVideoHub.jumpToIndex(currentIndex - 1)
                                     hideNonce++
                                 }
                             },
@@ -874,8 +765,7 @@ fun VideoPlayerScreen(
                         Surface(
                             onClick = {
                                 val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
-                                exoPlayer.seekTo(target)
-                                positionMs = target
+                                ArkVideoHub.seekTo(target)
                                 hideNonce++
                             },
                             shape = CircleShape,
@@ -890,7 +780,7 @@ fun VideoPlayerScreen(
                     SquirclePlayButton(
                         isPlaying = isPlaying,
                         onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            ArkVideoHub.togglePlayPause()
                             hideNonce++
                         },
                         size = 82.dp,
@@ -904,7 +794,7 @@ fun VideoPlayerScreen(
                         Surface(
                             onClick = {
                                 if (hasNext) {
-                                    currentIndex++
+                                    ArkVideoHub.jumpToIndex(currentIndex + 1)
                                     hideNonce++
                                 }
                             },
@@ -926,8 +816,7 @@ fun VideoPlayerScreen(
                         Surface(
                             onClick = {
                                 val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
-                                exoPlayer.seekTo(target)
-                                positionMs = target
+                                ArkVideoHub.seekTo(target)
                                 hideNonce++
                             },
                             shape = CircleShape,
@@ -941,7 +830,7 @@ fun VideoPlayerScreen(
                     }
                     if (!skipAsPrevNext && playlist.size > 1 && currentIndex < playlist.lastIndex) {
                         Surface(
-                            onClick = { currentIndex++ },
+                            onClick = { ArkVideoHub.jumpToIndex(currentIndex + 1) },
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.48f),
                             modifier = Modifier.size(48.dp),
@@ -1083,8 +972,7 @@ fun VideoPlayerScreen(
                         accentColor = cs.primary,
                         showFilledWave = !isLandscape,
                         onSeek = { target ->
-                            exoPlayer.seekTo(target)
-                            positionMs = target
+                            ArkVideoHub.seekTo(target)
                             hideNonce++
                         },
                     )
@@ -1121,6 +1009,7 @@ fun VideoPlayerScreen(
                 isLandscape = isLandscape,
                 subtitlesActive = subtitleTracks.any { it.selected },
                 backgroundAudio = bgAudioEnabled,
+                isFavorite = isFavorite,
                 visibleControls = visibleControls,
                 skipAsPrevNext = skipAsPrevNext,
                 onScaleModeChange = {
@@ -1128,9 +1017,18 @@ fun VideoPlayerScreen(
                     PlayerPrefs.setScaleMode(ctx, it)
                     showHud(PlayerIcons.forScaleMode(it), it.label.t)
                 },
-                onBackgroundAudioChange = {
-                    bgAudioEnabled = it
-                    PlayerPrefs.setBackgroundVideoAudio(ctx, it)
+                onBackgroundAudioChange = { enabled ->
+                    ArkVideoHub.setBackgroundAudio(ctx, enabled)
+                    if (enabled) {
+                        (ctx as? MainActivity)?.askNotificationsOnce()
+                    }
+                },
+                onToggleFavorite = {
+                    val added = ArkVideoHub.toggleCurrentFavorite(ctx)
+                    showHud(
+                        if (added) PlayerIcons.Favorite else PlayerIcons.FavoriteBorder,
+                        if (added) "Liked".t else "Removed from likes".t,
+                    )
                 },
                 onToggleControlVisible = { ctrl, shown ->
                     val next = if (shown) visibleControls + ctrl else visibleControls - ctrl
@@ -1167,9 +1065,7 @@ fun VideoPlayerScreen(
         VideoSpeedSheet(
             speed = speed,
             onSpeedChange = { newSpeed ->
-                speed = newSpeed
-                PlayerPrefs.setVideoSpeed(ctx, newSpeed)
-                exoPlayer.playbackParameters = PlaybackParameters(newSpeed, 1f)
+                ArkVideoHub.setSpeed(ctx, newSpeed)
             },
             onDismiss = { showSpeedSheet = false },
         )

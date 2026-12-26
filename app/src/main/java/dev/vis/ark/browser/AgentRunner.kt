@@ -1774,7 +1774,13 @@ object AgentRunner {
             "video_scale_mode" -> parseScaleMode(v)?.let { PlayerPrefs.setScaleMode(Browser.app, it); true } ?: false
             "audio_repeat_mode" -> parseRepeatMode(v)?.let { PlayerPrefs.setRepeatMode(Browser.app, it); true } ?: false
             "audio_shuffle" -> b?.let { PlayerPrefs.setShuffle(Browser.app, it); true } ?: false
-            "video_bg_audio" -> b?.let { PlayerPrefs.setBackgroundVideoAudio(Browser.app, it); true } ?: false
+            "video_bg_audio" -> b?.let {
+                PlayerPrefs.setBackgroundVideoAudio(Browser.app, it)
+                if (dev.vis.ark.player.ArkVideoHub.state.value.isActive) {
+                    dev.vis.ark.player.ArkVideoHub.setBackgroundAudio(Browser.app, it)
+                }
+                true
+            } ?: false
             "eq_enabled" -> b?.let {
                 PlayerPrefs.setEqEnabled(Browser.app, it)
                 if (ArkAudioHub.state.value.isActive) ArkAudioHub.setEqEnabled(Browser.app, it)
