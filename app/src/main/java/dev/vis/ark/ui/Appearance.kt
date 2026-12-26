@@ -841,10 +841,13 @@ internal fun PresetRow(picked: Int?, index: Int, count: Int, onPick: (Int) -> Un
                         val selected = picked != null && near(picked, argb)
                         val s by animateFloatAsState(if (selected) 1.12f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "preset")
                         val name = "Colour".t + " #%06X".format(argb and 0xFFFFFF)
+                        val shape = PresetShapes[row * 6 + i].toShape()
+                        val needsBorder = c.luminance() < 0.08f || c.luminance() > 0.85f
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier.sizeIn(maxWidth = 52.dp, maxHeight = 52.dp).fillMaxWidth().aspectRatio(1f)
-                                    .scale(s).clip(PresetShapes[row * 6 + i].toShape()).background(c)
+                                    .scale(s).clip(shape).background(c)
+                                    .then(if (needsBorder) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), shape) else Modifier)
                                     .selectable(selected, role = Role.RadioButton) { onPick(argb) }
                                     .semantics { contentDescription = name },
                                 contentAlignment = Alignment.Center,
@@ -900,13 +903,13 @@ private fun FontSample(index: Int, count: Int) {
 @Composable
 internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boolean = true, onPick: (Int) -> Unit) {
     val dark = isAppDark()
-    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) } }
+    val hsv = remember { FloatArray(3).also { rgbToHsv(initial, it) } }
     var hue by remember { mutableFloatStateOf(hsv[0]) }
     var sat by remember { mutableFloatStateOf(hsv[1]) }
     var value by remember { mutableFloatStateOf(hsv[2]) }
-    val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
+    val argb = hsvToArgb(hue, sat, value)
     var hex by remember { mutableStateOf("%06X".format(initial and 0xFFFFFF)) }
-    fun syncHex() { hex = "%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF) }
+    fun syncHex() { hex = "%06X".format(hsvToArgb(hue, sat, value) and 0xFFFFFF) }
     val style = Prefs.paletteStyle
     val oled = Prefs.oled
     val preview = remember(argb, style, dark, oled) {
@@ -916,7 +919,10 @@ internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boole
         s
     }
     val c = Color(argb)
-    val sliderColors = SliderDefaults.colors(thumbColor = c, activeTrackColor = c)
+    val dialogCs = MaterialTheme.colorScheme
+    val lowContrastControl = if (dark) c.luminance() < 0.08f else c.luminance() > 0.85f
+    val controlTint = if (lowContrastControl) dialogCs.onSurface else c
+    val sliderColors = SliderDefaults.colors(thumbColor = controlTint, activeTrackColor = controlTint)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onPick(argb) }) { Text("Apply".t) } },
@@ -930,7 +936,11 @@ internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boole
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(36.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(c))
+                            val cookieShape = MaterialShapes.Cookie9Sided.toShape()
+                            Box(
+                                Modifier.size(36.dp).clip(cookieShape).background(c)
+                                    .border(1.dp, preview.outlineVariant, cookieShape),
+                            )
                             Spacer(Modifier.width(10.dp))
                             Text("Ark", style = MaterialTheme.typography.headlineLarge, color = preview.primary)
                             Spacer(Modifier.weight(1f))
@@ -984,7 +994,7 @@ internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boole
                         hex = clean
                         if (clean.length == 6 && clean.all { it in '0'..'9' || it in 'A'..'F' }) {
                             val out = FloatArray(3)
-                            android.graphics.Color.colorToHSV((0xFF000000L or clean.toLong(16)).toInt(), out)
+                            rgbToHsv((0xFF000000L or clean.toLong(16)).toInt(), out)
                             hue = out[0]; sat = out[1]; value = out[2]
                         }
                     },

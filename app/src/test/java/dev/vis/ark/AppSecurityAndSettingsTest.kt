@@ -1450,12 +1450,13 @@ class AppSecurityAndSettingsTest {
         ).forEach { color ->
             assertTrue("Missing original preset #${Integer.toHexString(color)}", color in dev.vis.ark.ui.APPEARANCE_PRESETS)
         }
-        // Verify 4 new upstream presets were added
+        // Verify 4 complementary presets (with monochrome black/charcoal replacing the duplicate red-orange #FF3300)
         listOf(
-            0xFFFF3300.toInt(), 0xFF7CB342.toInt(), 0xFF00ACC1.toInt(), 0xFF5F6B78.toInt(),
+            dev.vis.ark.ui.ARK_MONOCHROME_BLACK, 0xFF7CB342.toInt(), 0xFF00ACC1.toInt(), 0xFF5F6B78.toInt(),
         ).forEach { color ->
-            assertTrue("Missing new preset #${Integer.toHexString(color)}", color in dev.vis.ark.ui.APPEARANCE_PRESETS)
+            assertTrue("Missing complementary preset #${Integer.toHexString(color)}", color in dev.vis.ark.ui.APPEARANCE_PRESETS)
         }
+        assertFalse("Duplicate red-orange #FF3300 should be removed", 0xFFFF3300.toInt() in dev.vis.ark.ui.APPEARANCE_PRESETS)
         // Verify no duplicate presets
         assertEquals(dev.vis.ark.ui.APPEARANCE_PRESETS.size, dev.vis.ark.ui.APPEARANCE_PRESETS.distinct().size)
     }

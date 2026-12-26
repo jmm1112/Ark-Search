@@ -30,9 +30,8 @@ import dev.vis.ark.ui.ArkEmblemPalette
 import dev.vis.ark.ui.colorSource
 import dev.vis.ark.ui.currentAccentForIcons
 import dev.vis.ark.ui.currentDynamicForIcons
-import dev.vis.ark.ui.deriveArkEmblemPalette
 import dev.vis.ark.ui.isAppDark
-import dev.vis.ark.ui.presetArkEmblemPalette
+import dev.vis.ark.ui.resolveArkEmblemPalette
 import dev.vis.ark.ui.resolveArkColorScheme
 
 internal data class WidgetPalette(
@@ -207,24 +206,15 @@ internal object WidgetTheme {
     }
 
     /** Resolves the exact 2-tone Arc-style emblem palette matching the app's active theme & mode. */
-    fun resolveEmblemPalette(palette: WidgetPalette, dark: Boolean): ArkEmblemPalette {
-        val source = colorSource()
-        val accentPref = currentAccentForIcons()
-        val dynamicPref = currentDynamicForIcons()
-        val stylePref = Prefs.paletteStyle
-        val usePreset = stylePref == 0 && (
-            source == 0 ||
-                (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
-            )
-        return if (usePreset) {
-            presetArkEmblemPalette(
-                AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref),
-                dark,
-            )
-        } else {
-            deriveArkEmblemPalette(palette.accent, dark)
-        }
-    }
+    fun resolveEmblemPalette(palette: WidgetPalette, dark: Boolean): ArkEmblemPalette =
+        resolveArkEmblemPalette(
+            primaryArgb = palette.accent,
+            dark = dark,
+            source = colorSource(),
+            accentPref = currentAccentForIcons(),
+            dynamicPref = currentDynamicForIcons(),
+            stylePref = Prefs.paletteStyle,
+        )
 
     fun applyBackgroundTint(views: RemoteViews, viewId: Int, color: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

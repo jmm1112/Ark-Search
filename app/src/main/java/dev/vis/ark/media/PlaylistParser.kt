@@ -71,6 +71,8 @@ object PlaylistParser {
         val initUrl: String = "",
         val segmentUrls: List<String> = emptyList(),
         val durationSec: Int = 0,
+        val isDrm: Boolean = false,
+        val drmDetail: String = "",
     )
 
     data class DashParseResult(
@@ -415,23 +417,41 @@ object PlaylistParser {
                 }
             }
 
-            val protections = doc.getElementsByTagName("ContentProtection")
-            for (i in 0 until protections.length) {
-                val el = protections.item(i)
-                val attrs = el.attributes ?: continue
-                val scheme = attrs.getNamedItem("schemeIdUri")?.nodeValue?.lowercase().orEmpty()
-                val valAttr = attrs.getNamedItem("value")?.nodeValue?.lowercase().orEmpty()
-                if (scheme.contains("edef8ba9") || scheme.contains("9a04f079") ||
-                    scheme.contains("94ce86fb") || valAttr.contains("cenc") ||
-                    valAttr.contains("cbcs") || valAttr.contains("widevine") || valAttr.contains("playready")
-                ) {
-                    drmStatus = DrmStatus.MANIFEST_ENCRYPTED
-                    drmDetail = when {
-                        scheme.contains("edef8ba9") || valAttr.contains("widevine") -> "Widevine DRM"
-                        scheme.contains("9a04f079") || valAttr.contains("playready") -> "PlayReady DRM"
-                        else -> "DRM Encrypted DASH"
-                    }
+            fun classifyContentProtection(schemeRaw: String, valRaw: String): String? {
+                val scheme = schemeRaw.lowercase()
+                val valAttr = valRaw.lowercase()
+                return when {
+                    scheme.contains("edef8ba9") || valAttr.contains("widevine") -> "Widevine DRM"
+                    scheme.contains("9a04f079") || valAttr.contains("playready") -> "PlayReady DRM"
+                    scheme.contains("94ce86fb") || valAttr.contains("fairplay") -> "FairPlay DRM"
+                    scheme.contains("e2719d58") || valAttr.contains("clearkey") -> "ClearKey DRM"
+                    (scheme.contains("mp4protection") || scheme.contains("drm")) &&
+                        (valAttr == "cenc" || valAttr == "cbcs" || valAttr == "cens" || valAttr == "cbc1") ->
+                        "DRM (${valAttr.uppercase()})"
+                    else -> null
                 }
+            }
+
+            fun findDirectProtectionDetail(node: org.w3c.dom.Node?): String? {
+                val kids = node?.childNodes ?: return null
+                var fallbackDetail: String? = null
+                for (ci in 0 until kids.length) {
+                    val ch = kids.item(ci)
+                    if (!ch.nodeName.endsWith("ContentProtection")) continue
+                    val attrs = ch.attributes ?: continue
+                    val scheme = attrs.getNamedItem("schemeIdUri")?.nodeValue.orEmpty()
+                    val valAttr = attrs.getNamedItem("value")?.nodeValue.orEmpty()
+                    val detected = classifyContentProtection(scheme, valAttr) ?: continue
+                    if (!detected.startsWith("DRM (")) return detected
+                    if (fallbackDetail == null) fallbackDetail = detected
+                }
+                return fallbackDetail
+            }
+
+            val mpdDrmDetail = findDirectProtectionDetail(mpdEl)
+            if (mpdDrmDetail != null) {
+                drmStatus = DrmStatus.MANIFEST_ENCRYPTED
+                drmDetail = mpdDrmDetail
             }
 
             val sets = doc.getElementsByTagName("AdaptationSet")
@@ -441,6 +461,7 @@ object PlaylistParser {
                 val contentType = setAttrs?.getNamedItem("contentType")?.nodeValue?.lowercase().orEmpty()
                 val setMime = setAttrs?.getNamedItem("mimeType")?.nodeValue?.lowercase().orEmpty()
                 val lang = setAttrs?.getNamedItem("lang")?.nodeValue.orEmpty()
+                val setDrmDetail = findDirectProtectionDetail(setNode) ?: mpdDrmDetail
                 val children = setNode.childNodes
                 var setBase = mpdBase
                 var setTemplate: DashSegTemplate? = null
@@ -554,6 +575,13 @@ object PlaylistParser {
                         contentType == "text" || mime.contains("vtt") || mime.contains("ttml") -> MediaKind.SUBTITLE
                         else -> MediaKind.VIDEO
                     }
+                    val repDrmDetail = findDirectProtectionDetail(rep) ?: setDrmDetail
+                    val repIsDrm = !repDrmDetail.isNullOrBlank()
+                    if (repIsDrm) {
+                        drmStatus = DrmStatus.MANIFEST_ENCRYPTED
+                        if (drmDetail.isBlank()) drmDetail = repDrmDetail
+                    }
+
                     tracks += DashRepresentation(
                         id = id,
                         mime = mime,
@@ -567,6 +595,8 @@ object PlaylistParser {
                         initUrl = initUrl,
                         segmentUrls = segmentUrls,
                         durationSec = repDurSec,
+                        isDrm = repIsDrm,
+                        drmDetail = repDrmDetail.orEmpty(),
                     )
                 }
             }

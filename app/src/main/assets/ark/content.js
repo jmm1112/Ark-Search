@@ -1235,7 +1235,8 @@
       const q = snapshotQuery();
       const avEls = q("video, audio", 48);
       for (const el of avEls) {
-        if (el.mediaKeys) hasDrmElement = true;
+        const elHasDrm = Boolean(el.mediaKeys);
+        if (elHasDrm) hasDrmElement = true;
         const kind = el.tagName === "AUDIO" ? "audio" : "video";
         const dur = (typeof el.duration === "number" && isFinite(el.duration) && el.duration > 0) ? Math.round(el.duration) : 0;
         if (dur > maxVideoDurationSec) maxVideoDurationSec = dur;
@@ -1266,6 +1267,7 @@
             label: extraLabel || elLabel,
             poster,
             sizeBytes: extraSize || -1,
+            hasDrm: elHasDrm,
           });
         };
         if (el.currentSrc) addUrl(el.currentSrc, "", elLabel, 0, -1);

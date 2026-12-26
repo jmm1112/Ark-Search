@@ -190,7 +190,23 @@ data class MediaOption(
     val trimStartSec: Int = 0,
     val trimEndSec: Int = 0,
     val embedMetadata: Boolean = false,
-)
+    val eligibilityNote: String = "",
+) {
+    val isDownloadEligible: Boolean get() = !isDrm
+
+    fun eligibilityReason(): String = when {
+        isDrm -> {
+            val detail = eligibilityNote.trim()
+            if (detail.isNotBlank()) {
+                "$detail — authorized offline playback requires a provider-issued persistent license."
+            } else {
+                "DRM-protected stream — authorized offline playback requires a provider-issued persistent license."
+            }
+        }
+        isPartialBuffer -> "Partial in-memory buffer only. Select an Extractor, HLS, or DASH stream for the full video."
+        else -> ""
+    }
+}
 
 data class NetworkSniffEvent(
     val tabUrl: String,

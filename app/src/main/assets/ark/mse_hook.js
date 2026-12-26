@@ -70,14 +70,46 @@
     } catch (_) {}
   };
 
-  // EME DRM observation
+  // EME DRM observation: only record DRM when keys are actually attached to a media element,
+  // avoiding false positives from players probing requestMediaKeySystemAccess() on clear streams.
   try {
+    const keySystemByAccess = new WeakMap();
+    const keySystemByKeys = new WeakMap();
     const nav = navigator;
     if (nav && typeof nav.requestMediaKeySystemAccess === "function") {
       const origReq = nav.requestMediaKeySystemAccess.bind(nav);
       nav.requestMediaKeySystemAccess = function (keySystem, supportedConfigs) {
-        notifyDrm(keySystem);
-        return origReq(keySystem, supportedConfigs);
+        return origReq(keySystem, supportedConfigs).then((access) => {
+          try {
+            if (access) {
+              keySystemByAccess.set(access, String(keySystem || ""));
+              if (typeof access.createMediaKeys === "function" && !access.__arkWrappedCreateKeys) {
+                const origCreate = access.createMediaKeys.bind(access);
+                access.__arkWrappedCreateKeys = true;
+                access.createMediaKeys = function () {
+                  return origCreate().then((mk) => {
+                    try {
+                      if (mk) keySystemByKeys.set(mk, keySystemByAccess.get(access) || String(keySystem || ""));
+                    } catch (_) {}
+                    return mk;
+                  });
+                };
+              }
+            }
+          } catch (_) {}
+          return access;
+        });
+      };
+    }
+    const proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    if (proto && typeof proto.setMediaKeys === "function") {
+      const origSet = proto.setMediaKeys;
+      proto.setMediaKeys = function (mediaKeys) {
+        if (mediaKeys) {
+          const ks = keySystemByKeys.get(mediaKeys) || "eme";
+          notifyDrm(ks);
+        }
+        return origSet.apply(this, arguments);
       };
     }
   } catch (_) {}

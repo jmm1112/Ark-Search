@@ -20,9 +20,9 @@
     <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
     <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="15.80" />
     <!-- Flat solid left leg in deeper back-card color -->
-    <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#E0971B" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <path android:pathData="M52.56,36.91 L37.39,71.09" android:strokeColor="#F2A724" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
     <!-- Flat longer sweeping U-curve in light top-card color -->
-    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#FFD87A" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <path android:pathData="M32.78,51.89 C40.46,72.43 65.90,73.01 75.22,44.78" android:strokeColor="#FFDC85" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
     <!-- Flat solid opaque front right leg matching left leg -->
-    <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#E0971B" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
+    <path android:pathData="M52.56,36.91 L67.34,71.09" android:strokeColor="#F2A724" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="11.40" />
 </vector>

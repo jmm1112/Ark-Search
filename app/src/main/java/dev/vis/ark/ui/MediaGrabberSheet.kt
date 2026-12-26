@@ -215,7 +215,10 @@ fun MediaGrabberSheet(
             MediaTab.IMAGES -> emptyList()
             MediaTab.SUBTITLES -> snapshot.subtitles
         }
-        val preferred = activeList.firstOrNull { !it.isPartialBuffer } ?: activeList.firstOrNull()
+        val preferred = activeList.firstOrNull { it.isDownloadEligible && !it.isPartialBuffer }
+            ?: activeList.firstOrNull { it.isDownloadEligible }
+            ?: activeList.firstOrNull { !it.isPartialBuffer }
+            ?: activeList.firstOrNull()
         val current = selectedOption
         val currentMissing = current != null && activeList.isNotEmpty() && activeList.none { it.id == current.id }
         val upgradePartialToFull = !userPickedOption &&
@@ -326,26 +329,43 @@ fun MediaGrabberSheet(
             )
         }
 
-        // ---- DRM Notice Banner (never bypassed)
+        // ---- Per-stream DRM Notice Banner (never bypassed; clear streams remain downloadable)
+        val hasEligibleStreams = snapshot.videos.any { it.isDownloadEligible } ||
+            snapshot.audios.any { it.isDownloadEligible } ||
+            snapshot.images.isNotEmpty() ||
+            snapshot.subtitles.isNotEmpty()
         if (snapshot.hasDrm) {
             Spacer(Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = cs.errorContainer,
-                contentColor = cs.onErrorContainer,
+                color = if (hasEligibleStreams) cs.tertiaryContainer else cs.errorContainer,
+                contentColor = if (hasEligibleStreams) cs.onTertiaryContainer else cs.onErrorContainer,
                 modifier = Modifier.fillMaxWidth().testTag("media_grabber_drm_banner"),
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                    MIcon(Sym.Shield, null, Modifier.size(20.dp), tint = cs.onErrorContainer)
+                    MIcon(
+                        Sym.Shield,
+                        null,
+                        Modifier.size(20.dp),
+                        tint = if (hasEligibleStreams) cs.onTertiaryContainer else cs.onErrorContainer,
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            "DRM-protected stream detected".t,
+                            if (hasEligibleStreams) {
+                                "Some streams on this page are DRM-protected".t
+                            } else {
+                                "DRM-protected stream detected".t
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "Protected streams cannot be downloaded. Subtitles or images on this page are still shown if available.".t,
+                            if (hasEligibleStreams) {
+                                "Eligibility is checked per stream. Unprotected videos, audio, subtitles, and images remain downloadable below.".t
+                            } else {
+                                "Protected streams require an authorized provider license for offline playback and cannot be downloaded here.".t
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -378,7 +398,10 @@ fun MediaGrabberSheet(
                             MediaTab.IMAGES -> emptyList()
                             MediaTab.SUBTITLES -> snapshot.subtitles
                         }
-                        val firstOpt = list.firstOrNull { !it.isPartialBuffer } ?: list.firstOrNull()
+                        val firstOpt = list.firstOrNull { it.isDownloadEligible && !it.isPartialBuffer }
+                            ?: list.firstOrNull { it.isDownloadEligible }
+                            ?: list.firstOrNull { !it.isPartialBuffer }
+                            ?: list.firstOrNull()
                         filenameEdited = false
                         syncSelectedOption(firstOpt)
                     },
@@ -536,11 +559,38 @@ fun MediaGrabberSheet(
             }
         }
 
-        // ---- Filename + Wi-Fi + Action bar
+        // ---- Filename + Wi-Fi + Action bar (Download button always visible with per-stream eligibility)
         val readyImageBatch = activeTab == MediaTab.IMAGES && selectedImages.isNotEmpty()
-        val activeChoice = selectedOption?.takeIf { activeTab != MediaTab.IMAGES && !it.isDrm }
-        if (activeChoice != null || readyImageBatch) {
-            if (activeChoice?.isPartialBuffer == true) {
+        val selectedStream = selectedOption?.takeIf { activeTab != MediaTab.IMAGES }
+        val activeChoice = selectedStream?.takeIf { it.isDownloadEligible }
+        val selectedIsDrm = selectedStream?.isDrm == true
+        if (selectedStream != null || readyImageBatch) {
+            if (selectedIsDrm) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.errorContainer,
+                    contentColor = cs.onErrorContainer,
+                    modifier = Modifier.fillMaxWidth().testTag("media_grabber_stream_ineligible_notice"),
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                        MIcon(Sym.Shield, null, Modifier.size(18.dp), tint = cs.onErrorContainer)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                "Selected stream cannot be downloaded".t,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                selectedStream.eligibilityReason(),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            } else if (activeChoice?.isPartialBuffer == true) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -740,25 +790,27 @@ fun MediaGrabberSheet(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .toggleable(value = waitForWifi, role = Role.Switch) { waitForWifi = it }
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("media_grabber_wifi_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (activeChoice != null || readyImageBatch) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    MIcon(Sym.Schedule, null, Modifier.size(20.dp), tint = cs.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Wait for Wi‑Fi".t, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Switch(checked = waitForWifi, onCheckedChange = null)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .toggleable(value = waitForWifi, role = Role.Switch) { waitForWifi = it }
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("media_grabber_wifi_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MIcon(Sym.Schedule, null, Modifier.size(20.dp), tint = cs.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Wait for Wi‑Fi".t, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Switch(checked = waitForWifi, onCheckedChange = null)
+                    }
                 }
             }
 
@@ -821,14 +873,15 @@ fun MediaGrabberSheet(
                             onDismiss()
                         }
                     },
-                    enabled = readyImageBatch || filename.isNotBlank(),
+                    enabled = readyImageBatch || (activeChoice != null && filename.isNotBlank()),
                     modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("media_grabber_download_button"),
                 ) {
-                    MIcon(Sym.Download, null, Modifier.size(18.dp))
+                    MIcon(if (selectedIsDrm) Sym.Shield else Sym.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
                             readyImageBatch -> "Download %s images".t(selectedImages.size)
+                            selectedIsDrm -> "DRM protected".t
                             activeChoice?.isLive == true -> "Record live".t
                             else -> "Download".t
                         },
@@ -926,8 +979,7 @@ private fun OptionListSection(
                 if (opt.isDrm) add("DRM")
             }
             Surface(
-                onClick = { if (!opt.isDrm) onSelect(opt) },
-                enabled = !opt.isDrm,
+                onClick = { onSelect(opt) },
                 shape = segmentShape(idx, options.size),
                 color = if (selected) cs.secondaryContainer else cs.surfaceContainerHighest,
                 contentColor = if (selected) cs.onSecondaryContainer else cs.onSurface,
@@ -943,9 +995,8 @@ private fun OptionListSection(
                     RadioButton(
                         selected = selected,
                         onClick = null,
-                        enabled = !opt.isDrm,
                         colors = RadioButtonDefaults.colors(
-                            selectedColor = cs.primary,
+                            selectedColor = if (opt.isDrm) cs.error else cs.primary,
                             unselectedColor = cs.onSurfaceVariant,
                         ),
                     )

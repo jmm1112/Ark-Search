@@ -614,16 +614,18 @@ internal fun blankHomeLogoPalette(cs: ColorScheme, dark: Boolean): BlankHomeLogo
         markEnd = lerp(cs.primary, cs.onPrimaryContainer, 0.55f).copy(alpha = 1f),
     )
 } else {
+    val liftedBack = if (cs.primaryFixedDim != Color.Unspecified && cs.primaryFixedDim.alpha > 0f) cs.primaryFixedDim else cs.primary
+    val lightFront = if (cs.onPrimaryContainer != Color.Unspecified && cs.onPrimaryContainer.alpha > 0f) cs.onPrimaryContainer else cs.primary
     BlankHomeLogoPalette(
-        glow = cs.primary.copy(alpha = 0.30f),
-        backCardStart = lerp(cs.primary, cs.primaryContainer, 0.32f).copy(alpha = 1f),
-        backCardEnd = lerp(cs.primary, cs.primaryContainer, 0.64f).copy(alpha = 1f),
+        glow = cs.primary.copy(alpha = 0.32f),
+        backCardStart = cs.primary.copy(alpha = 1f),
+        backCardEnd = lerp(cs.primary, liftedBack, 0.45f).copy(alpha = 1f),
         backCardBorder = Color.Transparent,
         cardShadow = Color(0x52000000),
-        frontCardStart = cs.onPrimaryContainer.copy(alpha = 1f),
+        frontCardStart = lightFront.copy(alpha = 1f),
         frontCardEnd = cs.primary.copy(alpha = 1f),
         frontCardBorder = Color.Transparent,
-        markStart = lerp(cs.primaryContainer, cs.onPrimary, 0.45f).copy(alpha = 1f),
+        markStart = lerp(cs.primary, cs.onPrimary, 0.55f).copy(alpha = 1f),
         markEnd = cs.onPrimary.copy(alpha = 1f),
     )
 }
@@ -645,29 +647,16 @@ internal fun ThemedArkLogo(
     val accentPref = currentAccentForIcons()
     val dynamicPref = currentDynamicForIcons()
     val stylePref = dev.vis.ark.data.Prefs.paletteStyle
-    val useSplashPreset = stylePref == 0 && (
-        source == 0 ||
-            (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
+    val primaryArgb = cs.primary.toArgb()
+    val emblem = remember(primaryArgb, dark, source, accentPref, dynamicPref, stylePref) {
+        resolveArkEmblemPalette(
+            primaryArgb = primaryArgb,
+            dark = dark,
+            source = source,
+            accentPref = accentPref,
+            dynamicPref = dynamicPref,
+            stylePref = stylePref,
         )
-    val presetColor = remember(accentPref, dynamicPref) {
-        AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref)
-    }
-    val emblem = remember(cs, dark, presetColor, useSplashPreset) {
-        if (useSplashPreset) {
-            presetArkEmblemPalette(presetColor, dark)
-        } else {
-            val cards = blankHomeLogoPalette(cs, dark)
-            val white = 0xFFFFFFFF.toInt()
-            val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
-            val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
-            ArkEmblemPalette(
-                heroA = lerp(cards.backCardStart, cards.backCardEnd, 0.72f).toArgb(),
-                curveU = lerp(cards.frontCardStart, cards.frontCardEnd, 0.92f).toArgb(),
-                whiteStroke = white,
-                shadowNear = shadowNear,
-                shadowFar = shadowFar,
-            )
-        }
     }
     val heroColor = Color(emblem.heroA)
     val curveUColor = Color(emblem.curveU)
@@ -793,32 +782,58 @@ internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): A
     } else {
         when (color) {
             AppIcons.IconColor.ORANGE -> ArkEmblemPalette(0xFFE26A10.toInt(), 0xFFFFBC8A.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFDC3E3A.toInt(), 0xFFFFAFA9.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF4A74DE.toInt(), 0xFFB5CCFF.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF179E90.toInt(), 0xFF99EAE0.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF48A84E.toInt(), 0xFFADEBB1.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFE0971B.toInt(), 0xFFFFD87A.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFF9B3AB4.toInt(), 0xFFDDA8F0.toInt(), white, shadowNear, shadowFar)
-            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFB8527F.toInt(), 0xFFFFB8D4.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.RED -> ArkEmblemPalette(0xFFEF4D48.toInt(), 0xFFFFB5B0.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.BLUE -> ArkEmblemPalette(0xFF5684F2.toInt(), 0xFFBCD2FF.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.TEAL -> ArkEmblemPalette(0xFF1FC2B1.toInt(), 0xFFA2EFE6.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.GREEN -> ArkEmblemPalette(0xFF4FC757.toInt(), 0xFFB6F0BA.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.AMBER -> ArkEmblemPalette(0xFFF2A724.toInt(), 0xFFFFDC85.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.PURPLE -> ArkEmblemPalette(0xFFB850D4.toInt(), 0xFFE3B2F4.toInt(), white, shadowNear, shadowFar)
+            AppIcons.IconColor.ROSE -> ArkEmblemPalette(0xFFDB6096.toInt(), 0xFFFFC0DA.toInt(), white, shadowNear, shadowFar)
         }
     }
 }
 
-/** Derives a monochromatic two-card emblem pair (deeper back-card A + light top-card U) from any custom or dynamic color. */
+/** Single shared Ark emblem palette resolver used by in-app logos, Blank Home toys, and widgets. */
+internal fun resolveArkEmblemPalette(
+    primaryArgb: Int,
+    dark: Boolean,
+    source: Int,
+    accentPref: Int,
+    dynamicPref: Boolean,
+    stylePref: Int,
+): ArkEmblemPalette {
+    val usePreset = stylePref == 0 && (
+        source == 0 ||
+            (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))
+        )
+    return if (usePreset) {
+        presetArkEmblemPalette(
+            AppIcons.resolveIconColor(accent = accentPref, dynamicColor = dynamicPref),
+            dark,
+        )
+    } else {
+        deriveArkEmblemPalette(primaryArgb, dark)
+    }
+}
+
+/** Derives a crisp monochromatic two-card emblem pair (hero A + light curve U) from any custom or dynamic color. */
 internal fun deriveArkEmblemPalette(primaryArgb: Int, dark: Boolean): ArkEmblemPalette {
     val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(primaryArgb, hsv)
+    rgbToHsv(primaryArgb, hsv)
     val h = hsv[0]
-    val s = hsv[1].coerceIn(0.45f, 0.90f)
-    val heroA = android.graphics.Color.HSVToColor(
-        floatArrayOf(h, s.coerceAtLeast(if (dark) 0.52f else 0.62f), if (dark) 0.80f else 0.72f),
-    )
-    val curveU = android.graphics.Color.HSVToColor(
-        floatArrayOf(h, (s * 0.42f).coerceIn(0.22f, 0.44f), if (dark) 0.98f else 0.95f),
-    )
+    val rawS = hsv[1]
     val white = 0xFFFFFFFF.toInt()
     val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
     val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
+    if (rawS < 0.14f) {
+        // High-contrast monochrome obsidian + cool silver so the U-curve stays distinct from the white border.
+        val heroA = if (dark) 0xFF2B2B30.toInt() else 0xFF1C1C1E.toInt()
+        val curveU = if (dark) 0xFF9E9EA8.toInt() else 0xFFA1A1AA.toInt()
+        return ArkEmblemPalette(heroA, curveU, white, shadowNear, shadowFar)
+    }
+    val s = rawS.coerceIn(0.60f, 0.92f)
+    val heroA = hsvToArgb(h, s, if (dark) 0.88f else 0.76f)
+    val curveU = hsvToArgb(h, (s * 0.40f).coerceIn(0.08f, 0.42f), if (dark) 0.98f else 0.96f)
     return ArkEmblemPalette(heroA, curveU, white, shadowNear, shadowFar)
 }
 

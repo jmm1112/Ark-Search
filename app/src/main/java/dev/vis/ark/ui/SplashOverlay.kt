@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicBoolean
@@ -146,6 +147,7 @@ fun ThemedAppIconBadge(
             accent = currentAccentForIcons(),
             dynamicColor = currentDynamicForIcons(),
             themeMode = dev.vis.ark.data.Prefs.themeMode,
+            primaryArgb = MaterialTheme.colorScheme.primary.toArgb(),
         )
         IconArt(res = res, size = size, modifier = modifier)
         return

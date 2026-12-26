@@ -1,9 +1,11 @@
 package dev.vis.ark
 
+import androidx.compose.ui.graphics.toArgb
 import dev.vis.ark.ui.AppIcons
 import dev.vis.ark.ui.BLANK_LOGO_SCALE_MAX
 import dev.vis.ark.ui.BLANK_LOGO_SCALE_MIN
 import dev.vis.ark.ui.blankHomeLogoSizeDp
+import dev.vis.ark.ui.unbrown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -227,5 +229,104 @@ class HomeLogoAndSplashTest {
             }
         }
         assertTrue("Missing logo effect translations: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun darkModeContainersAndGradientsStayVibrantForNonOrangeHues() {
+        val hsv = FloatArray(3)
+        val arkDarkLifted = dev.vis.ark.ui.ArkDark.unbrown()
+        assertEquals(dev.vis.ark.ui.ArkDark.primaryFixedDim, arkDarkLifted.primaryContainer)
+        assertEquals(dev.vis.ark.ui.ArkDark.onPrimaryFixed, arkDarkLifted.onPrimaryContainer)
+        assertEquals(dev.vis.ark.ui.ArkDark.secondaryFixedDim, arkDarkLifted.secondaryContainer)
+        assertEquals(dev.vis.ark.ui.ArkDark.tertiaryFixedDim, arkDarkLifted.tertiaryContainer)
+
+        val seeds = listOf(
+            dev.vis.ark.ui.ARK_DEFAULT_ORANGE,
+            0xFF3F6FD8.toInt(), // blue
+            0xFF00897B.toInt(), // teal
+            0xFF43A047.toInt(), // green
+            0xFFE53935.toInt(), // red
+            0xFF8E24AA.toInt(), // purple
+            0xFF8E3F63.toInt(), // rose
+        )
+        for (seed in seeds) {
+            val raw = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = 0)
+            val lifted = raw.unbrown()
+            for ((role, color) in listOf(
+                "primaryContainer" to lifted.primaryContainer,
+                "secondaryContainer" to lifted.secondaryContainer,
+                "tertiaryContainer" to lifted.tertiaryContainer,
+            )) {
+                dev.vis.ark.ui.rgbToHsv(color.toArgb(), hsv)
+                assertTrue(
+                    "Expected lifted dark $role brightness >= 0.55 for seed #${Integer.toHexString(seed)}, got ${hsv[2]}",
+                    hsv[2] >= 0.55f,
+                )
+            }
+
+            val stops = dev.vis.ark.ui.resolveArkGradientStops(
+                privateMode = false,
+                darkNeutralPrivate = false,
+                cs = raw,
+            )
+            assertEquals(raw.primaryFixedDim.copy(alpha = 0.46f), stops.top)
+            assertEquals(raw.secondaryFixedDim.copy(alpha = 0.38f), stops.bottom)
+        }
+    }
+
+    @Test
+    fun darkArkEmblemPalettesStayBrightAcrossAllPresetsAndCustomStyles() {
+        val hsv = FloatArray(3)
+        for (color in AppIcons.IconColor.entries) {
+            val emblem = dev.vis.ark.ui.presetArkEmblemPalette(color, dark = true)
+            dev.vis.ark.ui.rgbToHsv(emblem.heroA, hsv)
+            assertTrue(
+                "Expected vibrant dark heroA brightness >= 0.74 for $color, got ${hsv[2]}",
+                hsv[2] >= 0.74f,
+            )
+        }
+
+        // Dynamic / Vibrant / custom-hue logos use crisp HSV derivation instead of muddy primaryContainer blends.
+        val blueDark = dev.vis.ark.ui.SchemeGen.scheme(0xFF3F6FD8.toInt(), dark = true, style = 1)
+        val vibrantBlueEmblem = dev.vis.ark.ui.resolveArkEmblemPalette(
+            primaryArgb = blueDark.primary.toArgb(),
+            dark = true,
+            source = 2,
+            accentPref = 0xFF3F6FD8.toInt(),
+            dynamicPref = false,
+            stylePref = 1,
+        )
+        dev.vis.ark.ui.rgbToHsv(vibrantBlueEmblem.heroA, hsv)
+        assertTrue("Expected bright custom/vibrant heroA >= 0.85, got ${hsv[2]}", hsv[2] >= 0.85f)
+    }
+
+    @Test
+    fun monochromeBlackSeedProducesTrueNeutralPaletteAndCrispEmblem() {
+        assertTrue(dev.vis.ark.ui.SchemeGen.isMonochromeSeed(0xFF000000.toInt()))
+        assertTrue(dev.vis.ark.ui.SchemeGen.isMonochromeSeed(dev.vis.ark.ui.ARK_MONOCHROME_BLACK))
+        assertFalse(dev.vis.ark.ui.SchemeGen.isMonochromeSeed(dev.vis.ark.ui.ARK_DEFAULT_ORANGE))
+
+        val darkScheme = dev.vis.ark.ui.SchemeGen.scheme(0xFF000000.toInt(), dark = true, style = 0).unbrown()
+        val lightScheme = dev.vis.ark.ui.SchemeGen.scheme(0xFF000000.toInt(), dark = false, style = 0)
+        assertEquals(dev.vis.ark.ui.ArkMonochromeDark.primary, darkScheme.primary)
+        assertEquals(dev.vis.ark.ui.ArkMonochromeDark.primaryContainer, darkScheme.primaryContainer)
+        assertEquals(dev.vis.ark.ui.ArkMonochromeLight.primary, lightScheme.primary)
+
+        // Sleek smoked monochrome gradient in dark mode (softer than chromatic accents).
+        val stops = dev.vis.ark.ui.resolveArkGradientStops(
+            privateMode = false,
+            darkNeutralPrivate = false,
+            cs = darkScheme,
+        )
+        assertEquals(darkScheme.primaryFixedDim.copy(alpha = 0.22f), stops.top)
+        assertEquals(darkScheme.secondaryFixedDim.copy(alpha = 0.16f), stops.bottom)
+
+        // Monochrome Ark logo keeps distinct obsidian A and cool silver U against the white sticker border.
+        val darkEmblem = dev.vis.ark.ui.deriveArkEmblemPalette(darkScheme.primary.toArgb(), dark = true)
+        val lightEmblem = dev.vis.ark.ui.deriveArkEmblemPalette(lightScheme.primary.toArgb(), dark = false)
+        assertTrue(darkEmblem.heroA != darkEmblem.curveU)
+        assertTrue(darkEmblem.curveU != 0xFFFFFFFF.toInt())
+        assertTrue(lightEmblem.heroA != lightEmblem.curveU)
+        assertTrue(lightEmblem.curveU != 0xFFFFFFFF.toInt())
     }
 }

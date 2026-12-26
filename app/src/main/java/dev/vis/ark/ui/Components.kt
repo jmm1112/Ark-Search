@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -527,6 +528,19 @@ internal fun resolveArkGradientStops(
         bottom = cs.tertiaryContainer.copy(alpha = 0.6f),
         base = cs.surface,
     )
+    cs.surface.luminance() < 0.25f -> {
+        val topAccent = if (cs.primaryFixedDim != Color.Unspecified && cs.primaryFixedDim.alpha > 0f) cs.primaryFixedDim else cs.primary
+        val bottomAccent = if (cs.secondaryFixedDim != Color.Unspecified && cs.secondaryFixedDim.alpha > 0f) cs.secondaryFixedDim else cs.secondary
+        val hsv = FloatArray(3)
+        rgbToHsv(topAccent.toArgb(), hsv)
+        val isMonochrome = hsv[1] < 0.08f
+        ArkGradientStops(
+            top = topAccent.copy(alpha = if (isMonochrome) 0.22f else 0.46f),
+            middle = cs.surface,
+            bottom = bottomAccent.copy(alpha = if (isMonochrome) 0.16f else 0.38f),
+            base = cs.surface,
+        )
+    }
     else -> ArkGradientStops(
         top = cs.primaryContainer.copy(alpha = 0.55f),
         middle = cs.surface,

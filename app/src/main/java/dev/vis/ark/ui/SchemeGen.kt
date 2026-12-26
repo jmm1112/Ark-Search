@@ -2,6 +2,7 @@ package dev.vis.ark.ui
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
@@ -37,7 +38,16 @@ object SchemeGen {
 
     private fun isPurple(hue: Double) = hue >= 272.0 && hue < 335.0
 
+    internal fun isMonochromeSeed(seed: Int): Boolean {
+        val hsv = FloatArray(3)
+        rgbToHsv(seed, hsv)
+        return hsv[2] <= 0.14f || (hsv[1] <= 0.08f && hsv[2] <= 0.30f)
+    }
+
     private fun build(seed: Int, style: Int, dark: Boolean): ColorScheme {
+        if (isMonochromeSeed(seed)) {
+            return if (dark) ArkMonochromeDark else ArkMonochromeLight
+        }
         val hct = Hct.fromInt(seed)
         val v = ColorSpec.SpecVersion.SPEC_2025
         val base: DynamicScheme = when (style) {
@@ -50,7 +60,7 @@ object SchemeGen {
             c < 12 -> c + 6 // near-greys stay grey
             style == 1 -> max(74.0, min(c, 96.0))
             style == 2 -> max(48.0, min(c, 64.0))
-            else -> max(32.0, min(c, 56.0))
+            else -> max(48.0, min(c, 68.0))
         }
         var secondary = base.secondaryPalette
         var tertiary = base.tertiaryPalette
@@ -109,19 +119,68 @@ object SchemeGen {
     )
 }
 
+internal fun rgbToHsv(argb: Int, out: FloatArray) {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val h = when {
+        delta == 0f -> 0f
+        max == r -> (((g - b) / delta) % 6f) * 60f
+        max == g -> (((b - r) / delta) + 2f) * 60f
+        else -> (((r - g) / delta) + 4f) * 60f
+    }.let { if (it < 0f) it + 360f else it }
+    val s = if (max == 0f) 0f else delta / max
+    out[0] = h
+    out[1] = s
+    out[2] = max
+}
+
+internal fun hsvToArgb(h: Float, s: Float, v: Float, alpha: Int = 0xFF): Int {
+    val hue = ((h % 360f) + 360f) % 360f
+    val sat = s.coerceIn(0f, 1f)
+    val valF = v.coerceIn(0f, 1f)
+    val c = valF * sat
+    val x = c * (1f - kotlin.math.abs(((hue / 60f) % 2f) - 1f))
+    val m = valF - c
+    val (r1, g1, b1) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return ((alpha and 0xFF) shl 24) or (r shl 16) or (g shl 8) or b
+}
+
 /**
- * Dark orange and amber containers read as brown. In a dark theme, warm containers take their bright
- * "fixed dim" tone instead (golden with dark text), so a sunny colour stays sunny.
+ * In dark themes, Material 3's tone-30 containers look brown for warm hues and faded/muted for cool
+ * hues compared to Ark's lifted orange containers. Lift every dim, non-neutral container to its
+ * bright "fixed dim" tone paired with high-contrast dark `on*Fixed` text so every accent shines
+ * equally in dark mode.
  */
 fun ColorScheme.unbrown(): ColorScheme {
     val hsv = FloatArray(3)
-    fun brownish(c: Color): Boolean {
-        android.graphics.Color.colorToHSV(c.toArgb(), hsv)
-        return hsv[0] in 20f..66f && hsv[1] > 0.18f && hsv[2] < 0.55f
+    fun shouldLift(container: Color, fixedDim: Color, onFixed: Color): Boolean {
+        if (!container.isSpecified || !fixedDim.isSpecified || !onFixed.isSpecified) return false
+        rgbToHsv(container.toArgb(), hsv)
+        return hsv[1] > 0.10f && hsv[2] < 0.55f
     }
     var s = this
-    if (brownish(primaryContainer)) s = s.copy(primaryContainer = primaryFixedDim, onPrimaryContainer = onPrimaryFixed)
-    if (brownish(secondaryContainer)) s = s.copy(secondaryContainer = secondaryFixedDim, onSecondaryContainer = onSecondaryFixed)
-    if (brownish(tertiaryContainer)) s = s.copy(tertiaryContainer = tertiaryFixedDim, onTertiaryContainer = onTertiaryFixed)
+    if (shouldLift(primaryContainer, primaryFixedDim, onPrimaryFixed)) {
+        s = s.copy(primaryContainer = primaryFixedDim, onPrimaryContainer = onPrimaryFixed)
+    }
+    if (shouldLift(secondaryContainer, secondaryFixedDim, onSecondaryFixed)) {
+        s = s.copy(secondaryContainer = secondaryFixedDim, onSecondaryContainer = onSecondaryFixed)
+    }
+    if (shouldLift(tertiaryContainer, tertiaryFixedDim, onTertiaryFixed)) {
+        s = s.copy(tertiaryContainer = tertiaryFixedDim, onTertiaryContainer = onTertiaryFixed)
+    }
     return s
 }

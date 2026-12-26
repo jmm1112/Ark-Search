@@ -182,19 +182,43 @@ object MediaAnalyzer {
      * Detects chunked adaptive video/audio requests (YouTube googlevideo.com/videoplayback, byte-range
      * segments, DASH/SABR chunks) that cannot be downloaded as standalone MP4 files via plain HTTP.
      */
+    private val FRAGMENTED_PATH_REGEX = Regex(
+        """(?:^|[/_\-.])(?:seg|segment|chunk|frag|fragment|part|init)(?:[/_\-.]?\d+|\.(?:mp4|m4v|m4a|m4s|webm|cmfv|cmfa)$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FRAGMENTED_QUERY_REGEX = Regex(
+        """(?:^|&)(?:bytestart|byteend|range|segment|seg|chunk|frag)=""",
+        RegexOption.IGNORE_CASE,
+    )
+
     internal fun isAdaptiveChunkUrl(url: String): Boolean {
         val low = url.lowercase(Locale.ROOT)
         if ("googlevideo.com/videoplayback" in low || "/videoplayback?" in low) return true
         val path = low.substringBefore('?').substringBefore('#')
         if (path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".cmfv") || path.endsWith(".cmfa")) return true
+        if (path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".m4a") || path.endsWith(".webm")) {
+            val filePart = path.substringAfterLast('/')
+            if (filePart == "init.mp4" || filePart == "init.m4v" || filePart == "init.m4a" || filePart == "init.webm") {
+                return true
+            }
+            if (FRAGMENTED_PATH_REGEX.containsMatchIn(filePart)) return true
+        }
         val query = low.substringAfter('?', "")
         if (query.isBlank()) return false
-        if ("bytestart=" in query || "byteend=" in query || Regex("(?:^|&)range=\\d+-\\d*").containsMatchIn(query)) {
-            return true
-        }
+        if (FRAGMENTED_QUERY_REGEX.containsMatchIn(query)) return true
         if ("rn=" in query && "rbuf=" in query) return true
         if ("mime=video" in query && "clen=" in query && "itag=" in query) return true
         return false
+    }
+
+    internal fun isLikelyFragmentUnderParent(opt: MediaOption, hasAdaptiveParent: Boolean): Boolean {
+        if (!hasAdaptiveParent || opt.sourceKind != SourceKind.DIRECT) return false
+        if (isAdaptiveChunkUrl(opt.url)) return true
+        // When a parent DASH/HLS stream is already listed, tiny direct MP4/WebM files on long videos are segments.
+        val isTinyFragment = opt.sizeBytes in 1L..524_288L && opt.durationSec >= 30
+        val isImpossiblySmallForDuration = opt.sizeBytes > 0L && opt.durationSec >= 120 &&
+            (opt.sizeBytes / opt.durationSec.toLong()) < 2_500L // < ~20 kbps cannot be a full video file
+        return isTinyFragment || isImpossiblySmallForDuration
     }
 
     internal fun deduplicateVideoOptions(
@@ -205,6 +229,8 @@ object MediaAnalyzer {
         val coveredCanon = coveredHlsUrls.mapTo(HashSet()) { canonicalStreamUrl(it) }
         val hasLabeledHls = videos.any { it.sourceKind == SourceKind.HLS && it.qualityHeight > 0 }
         val hasExtractorFull = videos.any { it.sourceKind == SourceKind.YTDLP && !it.isPartialBuffer }
+        val hasAdaptiveParent = videos.any { it.sourceKind == SourceKind.DASH || it.sourceKind == SourceKind.HLS }
+        var groupedFragmentCount = 0
 
         val filtered = videos.filter { opt ->
             if (hasExtractorFull && opt.sourceKind != SourceKind.YTDLP) {
@@ -213,6 +239,11 @@ object MediaAnalyzer {
                 if (opt.sourceKind == SourceKind.HLS && opt.qualityHeight == 0) return@filter false
             }
             if (opt.sourceKind == SourceKind.DIRECT && isAdaptiveChunkUrl(opt.url)) {
+                groupedFragmentCount++
+                return@filter false
+            }
+            if (isLikelyFragmentUnderParent(opt, hasAdaptiveParent)) {
+                groupedFragmentCount++
                 return@filter false
             }
             if (opt.sourceKind == SourceKind.HLS && opt.qualityHeight == 0) {
@@ -246,7 +277,14 @@ object MediaAnalyzer {
                 val key = "${opt.sourceKind}:${opt.qualityHeight}:${canonicalStreamUrl(opt.url)}"
                 if (!seenOther.add(key)) continue
             }
-            out += opt
+            val enriched = if (groupedFragmentCount > 0 && opt.segmentCount == 0 &&
+                (opt.sourceKind == SourceKind.DASH || opt.sourceKind == SourceKind.HLS)
+            ) {
+                opt.copy(segmentCount = groupedFragmentCount)
+            } else {
+                opt
+            }
+            out += enriched
         }
         return out
     }
@@ -617,6 +655,8 @@ object MediaAnalyzer {
                             initByteRange = mediaPlaylist?.initMapByteRange.orEmpty(),
                             isDrm = (parsed?.drmStatus == DrmStatus.MANIFEST_ENCRYPTED) ||
                                 (mediaPlaylist?.drmStatus == DrmStatus.MANIFEST_ENCRYPTED),
+                            eligibilityNote = parsed?.drmDetail?.ifBlank { mediaPlaylist?.drmDetail.orEmpty() }
+                                ?: mediaPlaylist?.drmDetail.orEmpty(),
                             isLive = masterIsLive,
                         )
                     }
@@ -668,7 +708,8 @@ object MediaAnalyzer {
                                 ytdlpFormatSpec = if (!hasSegList && !hasSeparateBase) "bv*[height<=${tr.height.coerceAtLeast(360)}]+ba/b" else "",
                                 referer = effReferer,
                                 origin = effOrigin,
-                                isDrm = parsed.drmStatus != DrmStatus.NONE,
+                                isDrm = tr.isDrm,
+                                eligibilityNote = tr.drmDetail,
                             )
                             MediaKind.AUDIO -> audios += MediaOption(
                                 id = "dash_a_${tr.id}",
@@ -692,7 +733,8 @@ object MediaAnalyzer {
                                 ytdlpFormatSpec = if (!hasSegList && !hasSeparateBase) "ba/b" else "",
                                 referer = effReferer,
                                 origin = effOrigin,
-                                isDrm = parsed.drmStatus != DrmStatus.NONE,
+                                isDrm = tr.isDrm,
+                                eligibilityNote = tr.drmDetail,
                             )
                             MediaKind.SUBTITLE -> if (tr.baseUrl.startsWith("http")) {
                                 subtitles += MediaOption(
@@ -864,7 +906,8 @@ object MediaAnalyzer {
                 hasAudio = true,
                 referer = pageUrl,
                 posterUrl = domPoster,
-                isDrm = drmStatus != DrmStatus.NONE,
+                isDrm = item.optBoolean("hasDrm", false),
+                eligibilityNote = if (item.optBoolean("hasDrm", false)) "EME DRM" else "",
             )
             if (isAudio) audios += opt else videos += opt
         }
@@ -1064,10 +1107,19 @@ object MediaAnalyzer {
             }
         }
 
-        // Deduplicate HLS audio renditions that share identical label & canonical URL
-        val dedupedAudios = sizedAudios.distinctBy { opt ->
-            if (opt.sourceKind == SourceKind.HLS) "hls_a:${opt.qualityLabel}:${canonicalStreamUrl(opt.url)}"
-            else opt.id
+        // Deduplicate HLS audio renditions and filter direct audio fragments when parent DASH/HLS audio exists
+        val hasAdaptiveAudioParent = sizedAudios.any { it.sourceKind == SourceKind.DASH || it.sourceKind == SourceKind.HLS }
+        val dedupedAudios = sizedAudios
+            .filter { !isLikelyFragmentUnderParent(it, hasAdaptiveAudioParent) }
+            .distinctBy { opt ->
+                if (opt.sourceKind == SourceKind.HLS) "hls_a:${opt.qualityLabel}:${canonicalStreamUrl(opt.url)}"
+                else opt.id
+            }
+        val finalVideos = deduplicateVideoOptions(sizedVideos.distinctBy { it.id }, coveredHlsUrls)
+        val effectiveDrmStatus = when {
+            finalVideos.any { it.isDrm } || dedupedAudios.any { it.isDrm } -> drmStatus.takeIf { it != DrmStatus.NONE } ?: DrmStatus.MANIFEST_ENCRYPTED
+            finalVideos.isEmpty() && dedupedAudios.isEmpty() -> drmStatus
+            else -> DrmStatus.NONE
         }
 
         TabMediaSnapshot(
@@ -1075,11 +1127,11 @@ object MediaAnalyzer {
             pageUrl = pageUrl,
             pageTitle = pageTitle,
             isPrivate = isPrivate,
-            drmStatus = drmStatus,
-            drmDetail = drmDetail,
+            drmStatus = effectiveDrmStatus,
+            drmDetail = if (effectiveDrmStatus != DrmStatus.NONE) drmDetail else "",
             analyzing = false,
             probingExtractor = false,
-            videos = deduplicateVideoOptions(sizedVideos.distinctBy { it.id }, coveredHlsUrls),
+            videos = finalVideos,
             audios = sortAudioOptions(dedupedAudios),
             images = images.distinctBy { it.url },
             subtitles = subtitles.distinctBy { it.url },
