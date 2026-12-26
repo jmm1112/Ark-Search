@@ -251,6 +251,34 @@ object MediaAnalyzer {
         return out
     }
 
+    /**
+     * 3-tier media extraction cascade:
+     *  1. YouTube: Native Kotlin InnerTubeExtractor (Flow-style, zero Python overhead)
+     *  2. Supported sites (YouTube, SoundCloud, Bandcamp, MediaCCC): NewPipeExtractor (Rhino JS deciphering)
+     *  3. Universal fallback: hardened yt-dlp with default & mobile/VR client fallbacks
+     */
+    internal suspend fun probeWithCascade(
+        ctx: Context,
+        url: String,
+        referer: String,
+        userAgent: String,
+        cookieNetscape: String,
+    ): YtdlpEngine.ProbeOutput {
+        if (YtdlpEngine.isYouTubeUrl(url)) {
+            val itProbe = runCatching { InnerTubeExtractor.probe(url) }.getOrNull()
+            if (itProbe != null && (itProbe.drmDetected || itProbe.videos.isNotEmpty())) {
+                return itProbe
+            }
+        }
+        if (NewPipeEngine.isSupportedUrl(url)) {
+            val npProbe = runCatching { NewPipeEngine.probe(url) }.getOrNull()
+            if (npProbe != null && (npProbe.drmDetected || npProbe.videos.isNotEmpty() || npProbe.audios.isNotEmpty())) {
+                return npProbe
+            }
+        }
+        return YtdlpEngine.probe(ctx, url, referer, userAgent, cookieNetscape)
+    }
+
     fun analyzeTab(
         ctx: Context,
         tab: Tab,
@@ -279,7 +307,7 @@ object MediaAnalyzer {
             }
             val ytdlpDeferred = async {
                 if (Prefs.mediaYtdlpEnabled && pageUrl.startsWith("http")) {
-                    YtdlpEngine.probe(ctx, pageUrl, pageUrl, ua, cookieNetscape)
+                    probeWithCascade(ctx, pageUrl, pageUrl, ua, cookieNetscape)
                 } else null
             }
 
@@ -309,7 +337,7 @@ object MediaAnalyzer {
                         .distinct()
                         .take(2)
                     for (embedUrl in embedUrls) {
-                        val embedProbe = YtdlpEngine.probe(ctx, embedUrl, pageUrl, ua, cookieNetscape)
+                        val embedProbe = probeWithCascade(ctx, embedUrl, pageUrl, ua, cookieNetscape)
                         if (embedProbe.videos.isNotEmpty() || embedProbe.audios.isNotEmpty() || embedProbe.drmDetected) {
                             probe = embedProbe
                             break

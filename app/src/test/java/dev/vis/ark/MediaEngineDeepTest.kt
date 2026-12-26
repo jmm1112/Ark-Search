@@ -12,6 +12,8 @@ import dev.vis.ark.media.NetworkSniffEvent
 import dev.vis.ark.media.PlaylistParser
 import dev.vis.ark.media.SourceKind
 import dev.vis.ark.media.YtdlpEngine
+import dev.vis.ark.media.InnerTubeExtractor
+import dev.vis.ark.media.NewPipeEngine
 import dev.vis.ark.media.formatMediaTimestamp
 import dev.vis.ark.media.parseMediaTimestamp
 import kotlinx.coroutines.runBlocking
@@ -726,6 +728,153 @@ class MediaEngineDeepTest {
             pool.shutdownNow()
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun innerTubeExtractsVideoIdAndParsesFormatsWithDrmFiltering() {
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s"))
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://m.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://music.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://youtu.be/dQw4w9WgXcQ?si=xyz"))
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", InnerTubeExtractor.extractVideoId("https://www.youtube.com/embed/dQw4w9WgXcQ"))
+        assertEquals(null, InnerTubeExtractor.extractVideoId("https://example.com/watch?v=dQw4w9WgXcQ"))
+
+        val sampleJson = """
+            {
+              "playabilityStatus": {"status": "OK"},
+              "videoDetails": {
+                "title": "Sample Song - YouTube",
+                "lengthSeconds": "200",
+                "thumbnail": {"thumbnails": [
+                  {"url": "https://i.ytimg.com/small.jpg", "width": 320, "height": 180},
+                  {"url": "https://i.ytimg.com/max.jpg", "width": 1280, "height": 720}
+                ]}
+              },
+              "streamingData": {
+                "formats": [
+                  {
+                    "itag": 18,
+                    "url": "https://cdn.yt.test/360.mp4",
+                    "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+                    "width": 640,
+                    "height": 360,
+                    "bitrate": 500000,
+                    "contentLength": "12500000",
+                    "audioQuality": "AUDIO_QUALITY_LOW"
+                  }
+                ],
+                "adaptiveFormats": [
+                  {
+                    "itag": 137,
+                    "url": "https://cdn.yt.test/1080.mp4",
+                    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+                    "width": 1920,
+                    "height": 1080,
+                    "fps": 30,
+                    "bitrate": 2400000,
+                    "contentLength": "60000000"
+                  },
+                  {
+                    "itag": 999,
+                    "url": "https://cdn.yt.test/drm.mp4",
+                    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+                    "width": 1920,
+                    "height": 1080,
+                    "drmFamilies": ["WIDEVINE"]
+                  },
+                  {
+                    "itag": 140,
+                    "url": "https://cdn.yt.test/audio.m4a",
+                    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                    "averageBitrate": 128000,
+                    "contentLength": "3200000"
+                  }
+                ]
+              },
+              "captions": {
+                "playerCaptionsTracklistRenderer": {
+                  "captionTracks": [
+                    {"baseUrl": "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ", "languageCode": "en"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = InnerTubeExtractor.parsePlayerResponse(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            JSONObject(sampleJson),
+            "TestUA/1.0",
+            "IOS",
+        )
+        assertFalse(parsed.drmDetected)
+        assertEquals("Sample Song", parsed.title)
+        assertEquals("https://i.ytimg.com/max.jpg", parsed.posterUrl)
+        assertEquals(200, parsed.durationSec)
+        assertEquals(2, parsed.videos.size)
+        assertEquals(1080, parsed.videos[0].qualityHeight)
+        assertEquals(63_200_000L, parsed.videos[0].sizeBytes)
+        assertFalse(parsed.videos[0].sizeIsEstimate)
+        assertEquals("https://cdn.yt.test/1080.mp4", parsed.videos[0].directVideoUrl)
+        assertEquals("https://cdn.yt.test/audio.m4a", parsed.videos[0].directAudioUrl)
+        assertEquals("TestUA/1.0", parsed.videos[0].httpHeaders["User-Agent"])
+        assertEquals(1, parsed.subtitles.size)
+        assertEquals("en", parsed.subtitles[0].subtitleLang)
+
+        val drmOnlyJson = """
+            {
+              "playabilityStatus": {"status": "OK"},
+              "videoDetails": {"title": "Protected", "lengthSeconds": "100"},
+              "streamingData": {
+                "adaptiveFormats": [
+                  {
+                    "itag": 137,
+                    "url": "https://cdn.yt.test/drm.mp4",
+                    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+                    "width": 1920,
+                    "height": 1080,
+                    "drmFamilies": ["WIDEVINE"]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val drmParsed = InnerTubeExtractor.parsePlayerResponse(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            JSONObject(drmOnlyJson),
+            "TestUA/1.0",
+            "IOS",
+        )
+        assertTrue(drmParsed.drmDetected)
+        assertTrue(drmParsed.videos.isEmpty())
+    }
+
+    @Test
+    fun ytdlpFallbackLadderIncludesDefaultClientAndUltraSafeSelector() {
+        assertTrue(YtdlpEngine.isFormatUnavailableError("ERROR: [youtube] xyz: Requested format is not available. Use --list-formats for a list of available formats"))
+        assertTrue(YtdlpEngine.isFormatUnavailableError("No video formats found!"))
+        assertFalse(YtdlpEngine.isFormatUnavailableError("HTTP Error 429: Too Many Requests"))
+
+        val videoOpt = MediaOption(
+            id = "v1",
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            kind = MediaKind.VIDEO,
+            sourceKind = SourceKind.YTDLP,
+            title = "Song",
+            qualityHeight = 1080,
+        )
+        val fallback = YtdlpEngine.buildFallbackFormatSpec(videoOpt)
+        assertTrue("Expected /bv*+ba/b fallback in $fallback", fallback.endsWith("/bv*+ba/b"))
+
+        val attempts = YtdlpEngine.buildYouTubeDownloadAttempts(hasCookies = true, fallbackSpec = fallback)
+        assertTrue("Expected null default client attempt", attempts.any { it.first == null })
+        assertTrue("Expected android_vr client attempt", attempts.any { it.first?.contains("android_vr") == true })
+        assertTrue("Expected ultra-safe final format", attempts.last().third?.startsWith("b[ext=mp4]/b/") == true)
+
+        assertTrue(NewPipeEngine.isSupportedUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertTrue(NewPipeEngine.isSupportedUrl("https://soundcloud.com/artist/track"))
+        assertTrue(NewPipeEngine.isSupportedUrl("https://artist.bandcamp.com/track/song"))
+        assertFalse(NewPipeEngine.isSupportedUrl("https://example.com/video.mp4"))
     }
 }
 

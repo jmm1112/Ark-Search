@@ -664,29 +664,30 @@ object MediaDownloadRunner {
         val opt = spec.option
         val effOrigin = MediaAnalyzer.deriveOrigin(opt.referer, opt.origin)
 
-        // Fast-path native HTTP / HLS download when probe already resolved clean direct/manifest URLs
-        if (opt.audioConvertFormat.isBlank()) {
-            val protoLow = opt.streamProtocol.lowercase(Locale.ROOT)
-            val directUrl = opt.directVideoUrl
-            val manifestUrl = opt.manifestUrl
+        suspend fun tryDirectFastPath(candidate: MediaOption): File? {
+            if (candidate.audioConvertFormat.isNotBlank()) return null
+            val protoLow = candidate.streamProtocol.lowercase(Locale.ROOT)
+            val directUrl = candidate.directVideoUrl
+            val manifestUrl = candidate.manifestUrl
+            val candOrigin = MediaAnalyzer.deriveOrigin(candidate.referer, candidate.origin)
             if (directUrl.startsWith("http", ignoreCase = true) &&
                 "m3u8" !in protoLow &&
                 !directUrl.contains(".m3u8", ignoreCase = true) &&
                 !directUrl.contains(".mpd", ignoreCase = true)
             ) {
-                try {
-                    val splitAudio = opt.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != directUrl }.orEmpty()
+                return try {
+                    val splitAudio = candidate.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != directUrl }.orEmpty()
                     val fastSpec = spec.copy(
-                        option = opt.copy(
+                        option = candidate.copy(
                             url = directUrl,
                             sourceKind = SourceKind.DIRECT,
                             splitAudioUrl = splitAudio,
                             needsMux = splitAudio.isNotBlank(),
-                            origin = effOrigin,
+                            origin = candOrigin,
                         ),
                     )
                     val targetCookies = MediaRegistry.exportCookies(directUrl, d.private).second.ifBlank { cookieHeader }
-                    return runDirectHttpJob(ctx, d, fastSpec, tempDir, targetCookies)
+                    runDirectHttpJob(ctx, d, fastSpec, tempDir, targetCookies)
                 } catch (t: CancellationException) {
                     throw t
                 } catch (t: Throwable) {
@@ -698,23 +699,24 @@ object MediaDownloadRunner {
                         d.rate = 0L
                         d.statusDetail = "Preparing media…"
                     }
+                    null
                 }
             } else if (manifestUrl.startsWith("http", ignoreCase = true) &&
                 ("m3u8" in protoLow || manifestUrl.contains(".m3u8", ignoreCase = true))
             ) {
-                try {
-                    val splitAudio = opt.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != manifestUrl }.orEmpty()
+                return try {
+                    val splitAudio = candidate.directAudioUrl.takeIf { it.startsWith("http", ignoreCase = true) && it != manifestUrl }.orEmpty()
                     val fastSpec = spec.copy(
-                        option = opt.copy(
+                        option = candidate.copy(
                             url = manifestUrl,
                             sourceKind = SourceKind.HLS,
                             splitAudioUrl = splitAudio,
                             needsMux = splitAudio.isNotBlank(),
-                            origin = effOrigin,
+                            origin = candOrigin,
                         ),
                     )
                     val targetCookies = MediaRegistry.exportCookies(manifestUrl, d.private).second.ifBlank { cookieHeader }
-                    return runHlsJob(ctx, d, fastSpec, tempDir, targetCookies)
+                    runHlsJob(ctx, d, fastSpec, tempDir, targetCookies)
                 } catch (t: CancellationException) {
                     throw t
                 } catch (t: Throwable) {
@@ -729,44 +731,80 @@ object MediaDownloadRunner {
                         d.rate = 0L
                         d.statusDetail = "Preparing media…"
                     }
+                    null
                 }
+            }
+            return null
+        }
+
+        // Fast-path native HTTP / HLS download when probe already resolved clean direct/manifest URLs
+        tryDirectFastPath(opt)?.let { return it }
+
+        // If the cached direct URL expired (or wasn't present), refresh via Flow-style InnerTube before spawning Python
+        if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !d.cancel) {
+            main.post { d.statusDetail = "Fetching video info…" }
+            val freshIt = runCatching { InnerTubeExtractor.resolveMatchingOption(opt) }.getOrNull()
+            if (freshIt != null && freshIt.directVideoUrl != opt.directVideoUrl) {
+                tryDirectFastPath(freshIt)?.let { return it }
             }
         }
 
         val baseOut = File(tempDir, "out")
         val useAria2c = !d.private && (!Prefs.isReady || Prefs.downloadTurbo)
         var lastNotify = 0L
-        return YtdlpEngine.download(
-            ctx = ctx,
-            jobId = "dl_${d.id}",
-            option = spec.option,
-            targetBaseNoExt = baseOut,
-            userAgent = spec.userAgent,
-            cookieNetscape = cookieNetscape,
-            useAria2c = useAria2c,
-            isCancelled = { d.cancel },
-        ) { pct, etaSec, detail ->
-            if (d.cancel) return@download
-            val now = System.currentTimeMillis()
-            val nextDetail = when {
-                detail.isNotBlank() -> detail
-                etaSec > 0L -> "%s s left".t(etaSec)
-                else -> ""
-            }
-            if (now - lastNotify > 250L || (detail.isNotBlank() && detail != d.statusDetail)) {
-                lastNotify = now
-                main.post {
-                    if (Downloads.active[d.id] === d && d.state == Downloads.State.Running) {
-                        if (pct >= 0f) {
-                            if (d.total <= 0L) d.total = 100L
-                            d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+        try {
+            return YtdlpEngine.download(
+                ctx = ctx,
+                jobId = "dl_${d.id}",
+                option = spec.option,
+                targetBaseNoExt = baseOut,
+                userAgent = spec.userAgent,
+                cookieNetscape = cookieNetscape,
+                useAria2c = useAria2c,
+                isCancelled = { d.cancel },
+            ) { pct, etaSec, detail ->
+                if (d.cancel) return@download
+                val now = System.currentTimeMillis()
+                val nextDetail = when {
+                    detail.isNotBlank() -> detail
+                    etaSec > 0L -> "%s s left".t(etaSec)
+                    else -> ""
+                }
+                if (now - lastNotify > 250L || (detail.isNotBlank() && detail != d.statusDetail)) {
+                    lastNotify = now
+                    main.post {
+                        if (Downloads.active[d.id] === d && d.state == Downloads.State.Running) {
+                            if (pct >= 0f) {
+                                if (d.total <= 0L) d.total = 100L
+                                d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+                            }
+                            if (nextDetail.isNotBlank()) d.statusDetail = nextDetail
+                            Notifier.progress(ctx, d.id, d.name, d.progress, d.statusDetail.ifBlank { Downloads.speedText(ctx, d) })
+                            DownloadService.sync(ctx)
                         }
-                        if (nextDetail.isNotBlank()) d.statusDetail = nextDetail
-                        Notifier.progress(ctx, d.id, d.name, d.progress, d.statusDetail.ifBlank { Downloads.speedText(ctx, d) })
-                        DownloadService.sync(ctx)
                     }
                 }
             }
+        } catch (t: CancellationException) {
+            throw t
+        } catch (t: Throwable) {
+            if (d.cancel || YtdlpEngine.isDrmErrorText(t.message.orEmpty())) throw t
+            // Final native rescue via NewPipeExtractor (Rhino JS deciphering) or fresh InnerTube stream
+            if (NewPipeEngine.isSupportedUrl(opt.url) && opt.audioConvertFormat.isBlank()) {
+                main.post { d.statusDetail = "Trying fallback stream…" }
+                cleanTempArtifactsPreservingSpec(tempDir)
+                val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
+                if (npFresh != null) {
+                    tryDirectFastPath(npFresh)?.let { return it }
+                }
+                if (YtdlpEngine.isYouTubeUrl(opt.url)) {
+                    val itFresh = runCatching { InnerTubeExtractor.resolveMatchingOption(opt) }.getOrNull()
+                    if (itFresh != null) {
+                        tryDirectFastPath(itFresh)?.let { return it }
+                    }
+                }
+            }
+            throw t
         }
     }
 

@@ -7,6 +7,11 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://maven.mozilla.org/maven2/")
+        maven("https://jitpack.io") {
+            content {
+                includeGroupByRegex("com\\.github\\.TeamNewPipe.*")
+            }
+        }
     }
 }
 rootProject.name = "Ark Search"

@@ -147,6 +147,14 @@ object YtdlpEngine {
             "this video is encrypted" in low
     }
 
+    internal fun isFormatUnavailableError(text: String): Boolean {
+        val low = text.lowercase(Locale.ROOT)
+        return "requested format is not available" in low ||
+            "no video formats found" in low ||
+            "format not available" in low ||
+            "only images are available" in low
+    }
+
     internal fun isYouTubeUrl(url: String): Boolean {
         val low = url.lowercase(Locale.ROOT)
         return "youtube.com/" in low || "youtu.be/" in low || "youtube-nocookie.com/" in low
@@ -243,27 +251,22 @@ object YtdlpEngine {
 
         try {
             if (isYouTube) {
-                // Seal / YTDLnis pattern: avoid UA mismatch with InnerTube clients; android client skips cookies,
-                // so try cookie-aware clients first only when cookies exist, then fall back cleanly.
                 val hasCookies = cookieFile != null
-                val first = if (hasCookies) {
-                    runProbeAttempt(clientArgs = "youtube:player_client=tv,mweb,web", useCookies = true, sendBrowserUa = false)
-                } else {
-                    runProbeAttempt(clientArgs = "youtube:player_client=android,ios,mweb", useCookies = false, sendBrowserUa = false)
+                val ladder = buildList {
+                    if (hasCookies) {
+                        add(Pair("youtube:player_client=tv,web_embedded,mweb", true))
+                    }
+                    add(Pair("youtube:player_client=android_vr,ios,android", false))
+                    add(Pair(null, false))
+                    add(Pair("youtube:player_client=tv_embedded,mweb,web_safari", false))
                 }
-                if (first.videos.isNotEmpty() || first.drmDetected) return@withContext first
-
-                val second = runProbeAttempt(
-                    clientArgs = if (hasCookies) "youtube:player_client=android,ios,mweb" else "youtube:player_client=tv,web,default",
-                    useCookies = false,
-                    sendBrowserUa = false,
-                )
-                if (second.videos.isNotEmpty() || second.drmDetected) return@withContext second
-
-                val third = runProbeAttempt(clientArgs = null, useCookies = false, sendBrowserUa = false)
-                if (third.videos.isNotEmpty() || third.drmDetected) return@withContext third
-
-                return@withContext ProbeOutput(error = third.error ?: second.error ?: first.error)
+                var lastErr: String? = null
+                for ((clients, useCk) in ladder) {
+                    val res = runProbeAttempt(clientArgs = clients, useCookies = useCk, sendBrowserUa = false)
+                    if (res.videos.isNotEmpty() || res.drmDetected) return@withContext res
+                    if (!res.error.isNullOrBlank()) lastErr = res.error
+                }
+                return@withContext ProbeOutput(error = lastErr)
             }
             val first = runProbeAttempt(clientArgs = null, useCookies = cookieFile != null, sendBrowserUa = true)
             if (first.videos.isNotEmpty() || first.audios.isNotEmpty() || first.drmDetected) {
@@ -593,7 +596,7 @@ object YtdlpEngine {
             val fmtId = f.optString("format_id")
             val rawAcodec = f.optString("acodec", "").trim()
             val hasA = !rawAcodec.equals("none", true)
-            val spec = if (hasA) "$fmtId/bv*[height<=$h]+ba/b[height<=$h]" else "$fmtId+ba/bv*[height<=$h]+ba/b[height<=$h]"
+            val spec = if (hasA) "$fmtId/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b" else "$fmtId+ba/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b"
             val tbr = effectiveFormatBitrateKbps(f)
             val (sizeBytes, isEst) = computeCombinedVideoSize(f, hasA, tbr)
             val tr = streamFieldsFor(f, hasA)
@@ -773,6 +776,20 @@ object YtdlpEngine {
         }
     }
 
+    internal fun buildYouTubeDownloadAttempts(
+        hasCookies: Boolean,
+        fallbackSpec: String,
+    ): List<Triple<String?, Boolean, String?>> = buildList {
+        if (hasCookies) {
+            add(Triple("youtube:player_client=tv,web_embedded,mweb", true, null))
+        }
+        // Let yt-dlp use its own default negotiated clients first (avoids hardcoded stale clients)
+        add(Triple(null, false, fallbackSpec))
+        add(Triple("youtube:player_client=android_vr,ios,android", false, fallbackSpec))
+        add(Triple("youtube:player_client=tv_embedded,mweb,web_safari", false, "b[ext=mp4]/b/bv*+ba/best"))
+        add(Triple(null, false, "b[ext=mp4]/b/bv*+ba/best"))
+    }
+
     internal fun extractErrorSummary(t: Throwable, lastErrorLine: String? = null): String {
         val raw = listOfNotNull(
             lastErrorLine?.takeIf { it.isNotBlank() },
@@ -846,13 +863,8 @@ object YtdlpEngine {
                 addOption("--retry-sleep", "fragment:exp=1:8")
                 addOption("--concurrent-fragments", if (isYouTube) "4" else "6")
                 addOption("--socket-timeout", socketTimeoutSec.toString())
-                if (isYouTube) {
-                    val effectiveClient = clientArgs ?: if (useCookies && cookieFile != null) {
-                        "youtube:player_client=tv,mweb,web"
-                    } else {
-                        "youtube:player_client=android,ios,mweb"
-                    }
-                    addOption("--extractor-args", effectiveClient)
+                if (isYouTube && !clientArgs.isNullOrBlank()) {
+                    addOption("--extractor-args", clientArgs)
                 }
                 addOption("-o", template)
                 if (!isYouTube && sendHeaders && userAgent.isNotBlank()) addOption("--user-agent", userAgent)
@@ -940,13 +952,7 @@ object YtdlpEngine {
             if (isCancelled()) throw IllegalStateException("Cancelled")
             val fallbackSpec = buildFallbackFormatSpec(option)
             if (isYouTube) {
-                val attempts = buildList {
-                    if (cookieFile != null) {
-                        add(Triple("youtube:player_client=tv,mweb,web", true, null))
-                    }
-                    add(Triple("youtube:player_client=android,ios,mweb", false, fallbackSpec))
-                    add(Triple("youtube:player_client=web_safari,ios", false, "b[ext=mp4]/bv*+ba/b"))
-                }
+                val attempts = buildYouTubeDownloadAttempts(cookieFile != null, fallbackSpec)
                 var lastFailure: Throwable? = null
                 for ((idx, attempt) in attempts.withIndex()) {
                     if (isCancelled()) throw IllegalStateException("Cancelled")
@@ -1349,7 +1355,7 @@ object YtdlpEngine {
         if (hasCover) {
             val coverArgs = buildList {
                 add("-i"); add(inputFile.absolutePath)
-                add("-i"); add(coverImageFile!!.absolutePath)
+                add("-i"); add(coverImageFile.absolutePath)
                 add("-map"); add("0")
                 add("-map"); add("1")
                 add("-c"); add("copy")
