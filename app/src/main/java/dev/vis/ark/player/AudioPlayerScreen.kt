@@ -108,7 +108,13 @@ fun AudioPlayerScreen(
         (ctx as? dev.vis.ark.MainActivity)?.askNotificationsOnce()
     }
     LaunchedEffect(request) {
-        ArkAudioHub.playQueue(ctx, request.items, request.safeStartIndex, autoPlay = request.autoPlay)
+        ArkAudioHub.playQueue(
+            ctx,
+            request.items,
+            request.safeStartIndex,
+            autoPlay = request.autoPlay,
+            origin = request.audioOrigin,
+        )
     }
 
     val currentItem = state.currentItem ?: request.items.getOrNull(request.safeStartIndex)
@@ -598,7 +604,7 @@ private fun AudioDockItem(
     }
 }
 
-/** Floating mini audio bar displayed inside Downloads when audio plays in the background. */
+/** Floating mini audio bar displayed when audio is minimized/playing in the background. */
 @Composable
 fun MiniAudioPlayerBar(
     onExpand: () -> Unit,

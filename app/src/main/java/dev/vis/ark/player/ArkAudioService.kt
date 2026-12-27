@@ -78,7 +78,14 @@ data class ArkAudioState(
     val errorMessage: String? = null,
     val isFavorite: Boolean = false,
     val isActive: Boolean = false,
+    val origin: AudioPlaybackOrigin = AudioPlaybackOrigin.LOCAL_MEDIA,
 )
+
+fun shouldShowMiniAudioInDownloads(state: ArkAudioState): Boolean =
+    state.isActive && state.currentItem != null && state.origin == AudioPlaybackOrigin.DOWNLOADS
+
+fun shouldShowMiniAudioInLocalMedia(state: ArkAudioState): Boolean =
+    state.isActive && state.currentItem != null
 
 /**
  * Shared background playback engine exposed via [MediaSessionService] so audio keeps playing
@@ -316,7 +323,11 @@ object ArkAudioHub {
         playerRef = null
         mediaSessionRef = null
         serviceRef = null
-        _state.value = _state.value.copy(isPlaying = false, isActive = false)
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isActive = false,
+            origin = AudioPlaybackOrigin.LOCAL_MEDIA,
+        )
     }
 
     private fun startService(ctx: Context) {
@@ -326,7 +337,13 @@ object ArkAudioHub {
         }
     }
 
-    fun playQueue(ctx: Context, items: List<PlayerItem>, startIndex: Int = 0, autoPlay: Boolean = true) {
+    fun playQueue(
+        ctx: Context,
+        items: List<PlayerItem>,
+        startIndex: Int = 0,
+        autoPlay: Boolean = true,
+        origin: AudioPlaybackOrigin = AudioPlaybackOrigin.LOCAL_MEDIA,
+    ) {
         if (items.isEmpty()) return
         if (ArkVideoHub.state.value.isActive) {
             ArkVideoHub.stopAndClear()
@@ -340,8 +357,15 @@ object ArkAudioHub {
         val fav = isItemFavorite(ctx, targetItem.uri)
         // If user re-tapped the exact same loaded track, keep its position & honor autoPlay.
         if (current.isActive && current.currentItem?.uri == targetItem.uri && current.queue.size == items.size) {
+            var updated = current
             if (current.isFavorite != fav) {
-                _state.value = current.copy(isFavorite = fav)
+                updated = updated.copy(isFavorite = fav)
+            }
+            if (current.origin != origin) {
+                updated = updated.copy(origin = origin)
+            }
+            if (updated !== current) {
+                _state.value = updated
                 syncMediaButtonPreferences()
             }
             if (autoPlay && !p.isPlaying) p.play()
@@ -367,6 +391,7 @@ object ArkAudioHub {
             isFavorite = fav,
             errorMessage = null,
             isActive = true,
+            origin = origin,
         )
         syncMediaButtonPreferences()
         loadMetadataFor(targetItem)
@@ -547,6 +572,7 @@ object ArkAudioHub {
             sleepAtEndOfTrack = false,
             isFavorite = false,
             isActive = false,
+            origin = AudioPlaybackOrigin.LOCAL_MEDIA,
             errorMessage = null,
         )
         appCtx?.let { ctx ->

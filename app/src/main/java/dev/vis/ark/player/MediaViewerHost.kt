@@ -114,92 +114,74 @@ fun OpenLocalMediaScreen(
         title = "Local media".t,
         onBack = onBack,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
-        ) {
-            Text(
-                "Play videos, audio, or photos directly from your device without extra permissions.".t,
-                style = MaterialTheme.typography.bodyMedium,
-                color = cs.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            LocalMediaChoiceRow(
-                title = "Open video".t,
-                subtitle = "MP4, MKV, WebM, MOV & more — gestures, subtitles, PiP".t,
-                icon = PlayerIcons.Movie,
-                iconShape = MaterialShapes.Cookie9Sided.toShape(),
-                badgeColor = cs.primaryContainer,
-                badgeTint = cs.onPrimaryContainer,
-                cardShape = segmentShape(0, 3),
-                testTag = "open_local_video_button",
-                onClick = { videoPicker.launch(arrayOf("video/*")) },
-            )
-            Spacer(Modifier.height(2.dp))
-            LocalMediaChoiceRow(
-                title = "Open audio / playlist".t,
-                subtitle = "MP3, M4A, FLAC, WAV, OPUS — EQ, sleep timer, queue".t,
-                icon = PlayerIcons.MusicNote,
-                iconShape = MaterialShapes.Clover4Leaf.toShape(),
-                badgeColor = cs.secondaryContainer,
-                badgeTint = cs.onSecondaryContainer,
-                cardShape = segmentShape(1, 3),
-                testTag = "open_local_audio_button",
-                onClick = { audioPicker.launch(arrayOf("audio/*")) },
-            )
-            Spacer(Modifier.height(2.dp))
-            LocalMediaChoiceRow(
-                title = "Open photos".t,
-                subtitle = "Zoom, pan, rotate, swipe gallery & EXIF inspector".t,
-                icon = null,
-                symIcon = Sym.Image,
-                iconShape = MaterialShapes.Sunny.toShape(),
-                badgeColor = cs.tertiaryContainer,
-                badgeTint = cs.onTertiaryContainer,
-                cardShape = segmentShape(2, 3),
-                testTag = "open_local_images_button",
-                onClick = {
-                    imagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-            )
-
-            val activeAudio = audioState.currentItem
-            if (audioState.isActive && activeAudio != null) {
-                Spacer(Modifier.height(20.dp))
+        val showMiniAudio = shouldShowMiniAudioInLocalMedia(audioState)
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp),
+            ) {
                 Text(
-                    "Now playing".t,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = cs.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                    "Play videos, audio, or photos directly from your device without extra permissions.".t,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(16.dp))
+
                 LocalMediaChoiceRow(
-                    title = audioState.extractedTitle.ifBlank { activeAudio.name },
-                    subtitle = if (audioState.isPlaying) "Tap to open player".t else "Paused — tap to resume".t,
-                    icon = PlayerIcons.MusicNote,
-                    iconShape = MaterialShapes.Cookie12Sided.toShape(),
+                    title = "Open video".t,
+                    subtitle = "MP4, MKV, WebM, MOV & more — gestures, subtitles, PiP".t,
+                    icon = PlayerIcons.Movie,
+                    iconShape = MaterialShapes.Cookie9Sided.toShape(),
                     badgeColor = cs.primaryContainer,
                     badgeTint = cs.onPrimaryContainer,
-                    cardShape = segmentShape(0, 1),
-                    testTag = "local_media_now_playing_card",
+                    cardShape = segmentShape(0, 3),
+                    testTag = "open_local_video_button",
+                    onClick = { videoPicker.launch(arrayOf("video/*")) },
+                )
+                Spacer(Modifier.height(2.dp))
+                LocalMediaChoiceRow(
+                    title = "Open audio / playlist".t,
+                    subtitle = "MP3, M4A, FLAC, WAV, OPUS — EQ, sleep timer, queue".t,
+                    icon = PlayerIcons.MusicNote,
+                    iconShape = MaterialShapes.Clover4Leaf.toShape(),
+                    badgeColor = cs.secondaryContainer,
+                    badgeTint = cs.onSecondaryContainer,
+                    cardShape = segmentShape(1, 3),
+                    testTag = "open_local_audio_button",
+                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                )
+                Spacer(Modifier.height(2.dp))
+                LocalMediaChoiceRow(
+                    title = "Open photos".t,
+                    subtitle = "Zoom, pan, rotate, swipe gallery & EXIF inspector".t,
+                    icon = null,
+                    symIcon = Sym.Image,
+                    iconShape = MaterialShapes.Sunny.toShape(),
+                    badgeColor = cs.tertiaryContainer,
+                    badgeTint = cs.onTertiaryContainer,
+                    cardShape = segmentShape(2, 3),
+                    testTag = "open_local_images_button",
                     onClick = {
-                        ArkMediaViewer.open(
-                            MediaViewerRequest(
-                                kind = MediaViewerKind.AUDIO,
-                                items = audioState.queue.ifEmpty { listOf(activeAudio) },
-                                startIndex = audioState.currentIndex,
-                                autoPlay = false,
-                            ),
+                        imagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     },
                 )
+                Spacer(Modifier.height(if (showMiniAudio) 104.dp else 24.dp))
             }
-            Spacer(Modifier.height(24.dp))
+
+            if (showMiniAudio) {
+                MiniAudioPlayerBar(
+                    onExpand = { ArkMediaViewer.reopenAudioPlayer() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                )
+            }
         }
     }
 }

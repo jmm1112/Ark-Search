@@ -42,6 +42,20 @@ object ArkMediaViewer {
     fun isVideoOpenAndPlaying(): Boolean =
         current?.kind == MediaViewerKind.VIDEO && activeVideoPlaying
 
+    fun reopenAudioPlayer(): Boolean {
+        val st = ArkAudioHub.state.value
+        val items = st.queue.ifEmpty { listOfNotNull(st.currentItem) }
+        if (!st.isActive || items.isEmpty()) return false
+        current = MediaViewerRequest(
+            kind = MediaViewerKind.AUDIO,
+            items = items,
+            startIndex = st.currentIndex,
+            autoPlay = false,
+            audioOrigin = st.origin,
+        )
+        return true
+    }
+
     /** Opens a completed download item in Ark's viewer when it's a supported video, audio, or image. */
     fun openDownloadItem(item: Downloads.Item, allItems: List<Downloads.Item> = Downloads.all()): Boolean {
         val kind = PlayerUtils.classifyViewerKind(item.name, item.mime) ?: return false
@@ -51,12 +65,12 @@ object ArkMediaViewer {
         val startIdx = siblingItems.indexOfFirst { it.downloadId == item.id || it.uri == item.uri }
         val playlist = if (startIdx >= 0) siblingItems else listOf(item.toPlayerItem())
         val finalIdx = if (startIdx >= 0) startIdx else 0
-        val req = MediaViewerRequest(kind = kind, items = playlist, startIndex = finalIdx)
-        if (kind == MediaViewerKind.AUDIO) {
-            current = req
-        } else {
-            current = req
-        }
+        current = MediaViewerRequest(
+            kind = kind,
+            items = playlist,
+            startIndex = finalIdx,
+            audioOrigin = if (kind == MediaViewerKind.AUDIO) AudioPlaybackOrigin.DOWNLOADS else AudioPlaybackOrigin.LOCAL_MEDIA,
+        )
         return true
     }
 
@@ -65,7 +79,12 @@ object ArkMediaViewer {
         persistReadPermission(ctx, uri)
         val item = buildPlayerItemFromUri(ctx, uri, hintMime, hintName, isLocalPicked = true)
         val kind = PlayerUtils.classifyViewerKind(item.name, item.mime) ?: return false
-        current = MediaViewerRequest(kind = kind, items = listOf(item), startIndex = 0)
+        current = MediaViewerRequest(
+            kind = kind,
+            items = listOf(item),
+            startIndex = 0,
+            audioOrigin = AudioPlaybackOrigin.LOCAL_MEDIA,
+        )
         return true
     }
 
@@ -76,7 +95,12 @@ object ArkMediaViewer {
             persistReadPermission(ctx, uri)
             buildPlayerItemFromUri(ctx, uri, isLocalPicked = true)
         }
-        current = MediaViewerRequest(kind = expectedKind, items = items, startIndex = 0)
+        current = MediaViewerRequest(
+            kind = expectedKind,
+            items = items,
+            startIndex = 0,
+            audioOrigin = AudioPlaybackOrigin.LOCAL_MEDIA,
+        )
         return true
     }
 

@@ -10,6 +10,8 @@ import kotlin.math.roundToInt
 
 enum class MediaViewerKind { VIDEO, AUDIO, IMAGE }
 
+enum class AudioPlaybackOrigin { LOCAL_MEDIA, DOWNLOADS }
+
 enum class VideoScaleMode(val label: String, val resizeMode: Int, val aspectOverride: Float? = null) {
     FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
     FILL("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
@@ -79,6 +81,7 @@ data class MediaViewerRequest(
     val startIndex: Int = 0,
     val isPrivate: Boolean = false,
     val autoPlay: Boolean = true,
+    val audioOrigin: AudioPlaybackOrigin = AudioPlaybackOrigin.LOCAL_MEDIA,
 ) {
     val safeStartIndex: Int
         get() = if (items.isEmpty()) 0 else startIndex.coerceIn(0, items.lastIndex)

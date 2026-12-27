@@ -457,18 +457,9 @@ fun ArkRoot(activity: MainActivity) {
     LaunchedEffect(MainActivity.pendingAudioPlayer) {
         if (MainActivity.pendingAudioPlayer) {
             MainActivity.pendingAudioPlayer = false
-            val st = dev.vis.ark.player.ArkAudioHub.state.value
-            if (st.isActive && st.queue.isNotEmpty()) {
+            if (dev.vis.ark.player.ArkMediaViewer.reopenAudioPlayer()) {
                 sheet = null
                 switcher = false
-                dev.vis.ark.player.ArkMediaViewer.open(
-                    dev.vis.ark.player.MediaViewerRequest(
-                        kind = dev.vis.ark.player.MediaViewerKind.AUDIO,
-                        items = st.queue,
-                        startIndex = st.currentIndex,
-                        autoPlay = false,
-                    ),
-                )
             }
         }
     }

@@ -1,9 +1,14 @@
 package dev.vis.ark
 
+import dev.vis.ark.player.ArkAudioState
+import dev.vis.ark.player.AudioPlaybackOrigin
 import dev.vis.ark.player.AudioRepeatMode
 import dev.vis.ark.player.MediaViewerKind
+import dev.vis.ark.player.PlayerItem
 import dev.vis.ark.player.PlayerUtils
 import dev.vis.ark.player.VideoScaleMode
+import dev.vis.ark.player.shouldShowMiniAudioInDownloads
+import dev.vis.ark.player.shouldShowMiniAudioInLocalMedia
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -108,5 +113,26 @@ class MediaPlayerUtilsTest {
         assertNull(PlayerUtils.resolvePreviousVideoIndex(0, positionMs = 1_000L, queueSize = 3))
         assertNull(PlayerUtils.resolvePreviousVideoIndex(2, positionMs = 4_500L, queueSize = 3))
         assertEquals(1, PlayerUtils.resolvePreviousVideoIndex(2, positionMs = 3_999L, queueSize = 3))
+    }
+
+    @Test
+    fun miniAudioPlayerVisibilityFollowsPlaybackOrigin() {
+        val sampleItem = PlayerItem(uri = "content://audio/1", name = "Track 1", mime = "audio/mpeg")
+
+        val inactive = ArkAudioState(isActive = false, currentItem = sampleItem, origin = AudioPlaybackOrigin.DOWNLOADS)
+        assertFalse(shouldShowMiniAudioInDownloads(inactive))
+        assertFalse(shouldShowMiniAudioInLocalMedia(inactive))
+
+        val missingItem = ArkAudioState(isActive = true, currentItem = null, origin = AudioPlaybackOrigin.DOWNLOADS)
+        assertFalse(shouldShowMiniAudioInDownloads(missingItem))
+        assertFalse(shouldShowMiniAudioInLocalMedia(missingItem))
+
+        val localOrigin = ArkAudioState(isActive = true, currentItem = sampleItem, origin = AudioPlaybackOrigin.LOCAL_MEDIA)
+        assertFalse(shouldShowMiniAudioInDownloads(localOrigin))
+        assertTrue(shouldShowMiniAudioInLocalMedia(localOrigin))
+
+        val downloadsOrigin = ArkAudioState(isActive = true, currentItem = sampleItem, origin = AudioPlaybackOrigin.DOWNLOADS)
+        assertTrue(shouldShowMiniAudioInDownloads(downloadsOrigin))
+        assertTrue(shouldShowMiniAudioInLocalMedia(downloadsOrigin))
     }
 }

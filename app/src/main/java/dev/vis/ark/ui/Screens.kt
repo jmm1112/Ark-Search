@@ -105,6 +105,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
@@ -2483,9 +2484,11 @@ fun DownloadsScreen(
             }
         },
     ) {
+        val audioState by dev.vis.ark.player.ArkAudioHub.state.collectAsStateWithLifecycle()
+        val showMiniAudio = dev.vis.ark.player.shouldShowMiniAudioInDownloads(audioState)
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (showMiniAudio) 104.dp else 24.dp),
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         ) {
             if (allItems.isNotEmpty()) {
@@ -2768,25 +2771,15 @@ fun DownloadsScreen(
                 }
             }
         }
-        dev.vis.ark.player.MiniAudioPlayerBar(
-            onExpand = {
-                val st = dev.vis.ark.player.ArkAudioHub.state.value
-                if (st.queue.isNotEmpty()) {
-                    dev.vis.ark.player.ArkMediaViewer.open(
-                        dev.vis.ark.player.MediaViewerRequest(
-                            kind = dev.vis.ark.player.MediaViewerKind.AUDIO,
-                            items = st.queue,
-                            startIndex = st.currentIndex,
-                            autoPlay = false,
-                        ),
-                    )
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-        )
+        if (showMiniAudio) {
+            dev.vis.ark.player.MiniAudioPlayerBar(
+                onExpand = { dev.vis.ark.player.ArkMediaViewer.reopenAudioPlayer() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        }
         }
     }
 
