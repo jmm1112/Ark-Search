@@ -166,6 +166,122 @@ class UpdatesAndUiImprovementsTest {
 
         assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateCachedRelease"))
         assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateNotifiedVersion"))
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateIncludePreRelease"))
+    }
+
+    @Test
+    fun updaterHandlesPreReleaseOrderingFilteringAndPersistence() {
+        assertTrue(Updater.isNewer("1.3.0-beta.1", "1.2.9"))
+        assertTrue(Updater.isNewer("1.3.0-beta.2", "1.3.0-beta.1"))
+        assertTrue(Updater.isNewer("1.3.0-beta.10", "1.3.0-beta.2"))
+        assertTrue(Updater.isNewer("1.3.0", "1.3.0-beta.1"))
+        assertFalse(Updater.isNewer("1.3.0-beta.1", "1.3.0"))
+        assertFalse(Updater.isNewer("1.2.9-rc.1", "1.2.9"))
+
+        val preRel = Release(
+            version = "1.3.0-beta.1",
+            notes = "Preview notes",
+            apkUrl = "https://github.com/jmm1112/Ark-Search/releases/download/v1.3.0-beta.1/Ark-arm64-v8a.apk",
+            apkSize = 90_000_000L,
+            page = "https://github.com/jmm1112/Ark-Search/releases/tag/v1.3.0-beta.1",
+            isPreRelease = true,
+        )
+        assertEquals(preRel, Updater.decodeReleaseJson(Updater.encodeReleaseJson(preRel)))
+        assertFalse(Updater.isEligibleRelease(preRel, installedVersion = "1.2.9", includePreReleases = false))
+        assertTrue(Updater.isEligibleRelease(preRel, installedVersion = "1.2.9", includePreReleases = true))
+        assertFalse(Updater.isEligibleRelease(preRel, installedVersion = "1.3.0", includePreReleases = true))
+
+        val rawReleases = """
+            [
+              {
+                "tag_name": "v2.0.0-alpha.1",
+                "draft": true,
+                "prerelease": true,
+                "body": "Draft build",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v2.0.0-alpha.1",
+                "assets": [{"name": "Ark-arm64-v8a.apk", "browser_download_url": "https://example.com/draft.apk", "size": 100}]
+              },
+              {
+                "tag_name": "v1.3.0-beta.1",
+                "draft": false,
+                "prerelease": true,
+                "body": "Beta build",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v1.3.0-beta.1",
+                "assets": [{"name": "Ark-arm64-v8a.apk", "browser_download_url": "https://example.com/beta.apk", "size": 200}]
+              },
+              {
+                "tag_name": "v1.2.9",
+                "draft": false,
+                "prerelease": false,
+                "body": "Stable build",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v1.2.9",
+                "assets": [{"name": "Ark-arm64-v8a.apk", "browser_download_url": "https://example.com/stable.apk", "size": 300}]
+              }
+            ]
+        """.trimIndent()
+        val abis = arrayOf("arm64-v8a")
+        val stableOnly = Updater.pickLatestReleaseFromJson(rawReleases, includePreReleases = false, abis = abis)
+        assertEquals("1.2.9", stableOnly?.version)
+        assertFalse(stableOnly?.isPreRelease ?: true)
+
+        val withPre = Updater.pickLatestReleaseFromJson(rawReleases, includePreReleases = true, abis = abis)
+        assertEquals("1.3.0-beta.1", withPre?.version)
+        assertTrue(withPre?.isPreRelease == true)
+    }
+
+    @Test
+    fun updaterParsesChangelogChronologicallyAndFormatsDates() {
+        val raw = """
+            [
+              {
+                "tag_name": "v1.2.8",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-12-20T10:00:00Z",
+                "body": "- Earlier release",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v1.2.8",
+                "assets": []
+              },
+              {
+                "tag_name": "v2.0.0-draft",
+                "draft": true,
+                "prerelease": true,
+                "published_at": "2026-12-27T12:00:00Z",
+                "body": "Hidden draft",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v2.0.0-draft",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.3.0-beta.1",
+                "draft": false,
+                "prerelease": true,
+                "published_at": "2026-12-27T08:00:00Z",
+                "body": "Beta notes",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v1.3.0-beta.1",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.2.9",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-12-26T09:00:00Z",
+                "body": "## Highlights\n- New About & Changelog",
+                "html_url": "https://github.com/jmm1112/Ark-Search/releases/tag/v1.2.9",
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val stable = Updater.parseChangelogFromJson(raw, includePreReleases = false)
+        assertEquals(listOf("1.2.9", "1.2.8"), stable.map { it.version })
+
+        val all = Updater.parseChangelogFromJson(raw, includePreReleases = true)
+        assertEquals(listOf("1.3.0-beta.1", "1.2.9", "1.2.8"), all.map { it.version })
+        assertTrue(all.first().isPreRelease)
+
+        assertEquals("", Updater.formatReleaseDate(""))
+        assertTrue(Updater.formatReleaseDate("2026-12-26T09:00:00Z").contains("2026"))
+        assertEquals("2026-12-26", Updater.formatReleaseDate("2026-12-26-invalid"))
     }
 
     // ------------------------------------------------------------------ Independent Interface Text Scaling

@@ -149,7 +149,7 @@ import java.util.Locale
 
 enum class Screen {
     None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, Extensions, Passwords, Ai, SearchEngine, SecureDns, Backup, Summary, Sync, SyncedTabs,
-    Saved, CustomiseMenu, Gestures, AddPin, Appearance, Sites, Language,
+    Saved, CustomiseMenu, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog,
 }
 
 @Composable
@@ -167,7 +167,13 @@ fun FullScreen(
             Spacer(Modifier.weight(1f))
             actions()
         }
-        Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
+        Text(
+            title,
+            style = MaterialTheme.typography.displaySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp).semantics { heading() },
+        )
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
@@ -399,7 +405,7 @@ fun SettingsScreen(
                     )
                     SettingsCategory.ADVANCED_ABOUT -> listOf(
                         "sec_adv", "adv_experimental", "adv_ua", "adv_debug", "adv_about_config",
-                        "sec_updates", "adv_updates", "sec_about", "adv_about",
+                        "sec_about", "adv_about",
                     )
                 }
             }
@@ -1064,29 +1070,12 @@ fun SettingsScreen(
                             item(key = "adv_debug") { ToggleRow("Remote debugging".t, Prefs.remoteDebugging, 2, 4, "Debug pages from desktop Firefox via USB".t, modifier = Modifier.settingsPulseHighlight("adv_debug")) { Prefs.remoteDebugging = it; apply() } }
                             item(key = "adv_about_config") { ClickRow("about:config", "Every Gecko preference, for experts".t, 3, 4, modifier = Modifier.settingsPulseHighlight("adv_about_config")) { Browser.newTab("about:config"); onCloseAll() } }
 
-                            item(key = "sec_updates") { SectionLabel("Updates".t) }
-                            item(key = "adv_updates") {
-                                UpdateSection(
-                                    onOpenPage = { Browser.open(it, inNewTab = true); onCloseAll() },
-                                    modifier = Modifier.settingsPulseHighlight("adv_updates"),
-                                )
-                            }
-
                             item(key = "sec_about") { SectionLabel("About".t) }
                             item(key = "adv_about") {
-                                SettingBlock("Ark %s".t(dev.vis.ark.BuildConfig.VERSION_NAME), 0, 1, modifier = Modifier.settingsPulseHighlight("adv_about")) {
-                                    Text(
-                                        "Maintained & customised by Jagamohan Mahapatra\n" +
-                                            "Repository: github.com/jmm1112/Ark-Search\n" +
-                                            "Contact: jagamohanmahapatra7@gmail.com\n" +
-                                            "Original creator: visiuun · github.com/visiuun/ark-browser\n" +
-                                            "Based on Ark Browser by visiuun (PolyForm Noncommercial 1.0.0 + Ark terms, credit required)\n\n" +
-                                            "Engine: Mozilla GeckoView %s (Firefox)\n".t(org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION) +
-                                            "UI: Material 3 Expressive\n".t +
-                                            "Data: Open-Meteo, OpenStreetMap Nominatim, Wikipedia, Hacker News, DuckDuckGo suggestions — all free, no accounts.".t,
-                                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                                    )
-                                }
+                                AboutSummaryCard(
+                                    onClick = { onOpen(Screen.About) },
+                                    modifier = Modifier.settingsPulseHighlight("adv_about"),
+                                )
                             }
                         }
                     }

@@ -92,7 +92,7 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Boolean = false) {
+internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Boolean = false) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value

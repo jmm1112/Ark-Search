@@ -284,6 +284,7 @@ object Prefs {
     var downloadShowLinkPlaylistIcon by Pref("downloadShowLinkPlaylistIcon", false) // show Link & playlist shortcut icon in Downloads top bar
     var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
     var mediaYtdlpEnabled by Pref("mediaYtdlpEnabled", true)             // bundled yt-dlp extractor for streaming & obfuscated sites
+    var mediaYtdlpNightly by Pref("mediaYtdlpNightly", true)             // true = nightly update channel, false = stable
     var mediaMseCaptureEnabled by Pref("mediaMseCaptureEnabled", true)   // buffered MediaSource segment fallback for blob: players
     var mediaForceH264 by Pref("mediaForceH264", false)                  // transcode VP9/AV1/HEVC downloads to H.264 MP4 for universal playback
     var mediaEmbedSubtitles by Pref("mediaEmbedSubtitles", false)        // mux selected subtitle track directly inside video container
@@ -309,6 +310,7 @@ object Prefs {
     var restoreTabs by Pref("restoreTabs", true)
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
+    var updateIncludePreRelease by Pref("updateIncludePreRelease", false)
     var updateLastCheck by Pref("updateLastCheck", "0")
     var updateLastFailure by Pref("updateLastFailure", "0")
     var updateCachedRelease by Pref("updateCachedRelease", "")
@@ -634,6 +636,10 @@ object Prefs {
         val oldFontRounded = fontRounded
         val oldReadingFont = readingFont
         val oldSiteFocus = siteFocus
+        val oldIncludePreRelease = updateIncludePreRelease
+        val oldAutoUpdate = autoUpdate
+        val oldDownloadSpeedLimit = downloadSpeedLimitKbps
+        val oldDownloadMaxConcurrent = downloadMaxConcurrent
 
         importingSettings = true
         try {
@@ -664,6 +670,10 @@ object Prefs {
                 fontRounded != oldFontRounded ||
                 readingFont != oldReadingFont,
             siteFocusChanged = siteFocus != oldSiteFocus,
+            preReleaseChanged = updateIncludePreRelease != oldIncludePreRelease,
+            autoUpdateEnabled = autoUpdate && !oldAutoUpdate,
+            downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
+            downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
         )
     }
 
@@ -693,6 +703,10 @@ object Prefs {
         appearanceIconChanged: Boolean,
         restyleChanged: Boolean,
         siteFocusChanged: Boolean,
+        preReleaseChanged: Boolean = false,
+        autoUpdateEnabled: Boolean = false,
+        downloadSpeedChanged: Boolean = false,
+        downloadConcurrentChanged: Boolean = false,
     ) {
         if (::appCtx.isInitialized) {
             if (language != oldLanguage) runCatching { dev.vis.ark.Lang.apply(appCtx) }
@@ -724,6 +738,17 @@ object Prefs {
                 if (restyleChanged) dev.vis.ark.browser.Restyler.changed()
                 dev.vis.ark.browser.Engine.applySettings()
                 dev.vis.ark.browser.Engine.pushMediaConfig()
+            }
+            if (preReleaseChanged) {
+                runCatching { dev.vis.ark.update.Updater.onPreReleaseChannelChanged(updateIncludePreRelease) }
+            } else if (autoUpdateEnabled) {
+                runCatching { dev.vis.ark.update.Updater.checkIfDue() }
+            }
+            if (downloadSpeedChanged) {
+                runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(downloadSpeedLimitKbps) }
+            }
+            if (downloadConcurrentChanged) {
+                runCatching { dev.vis.ark.browser.Downloads.pumpQueue(appCtx) }
             }
         }
     }

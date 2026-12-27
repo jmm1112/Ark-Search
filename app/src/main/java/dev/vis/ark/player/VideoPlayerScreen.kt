@@ -545,9 +545,9 @@ fun VideoPlayerScreen(
                                             )
                                             lastAppliedIntVol = targetVol
                                         }
-                                        val pct = (gestureVolumeLevel * 100).roundToInt()
+                                        val pct = (gestureVolumeLevel * 100f).roundToInt()
                                         showHud(
-                                            if (targetVol == 0 || gestureVolumeLevel <= 0.005f) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
+                                            if (PlayerUtils.isVolumeMuted(gestureVolumeLevel, targetVol)) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
                                             "$pct%",
                                             gestureVolumeLevel,
                                         )

@@ -70,6 +70,7 @@ class MediaPlayerUtilsTest {
     fun computeTargetVolumeStepMapsContinuousLevelsSymmetricallyWithoutTruncationFlutter() {
         val maxVol = 15
         assertEquals(0, PlayerUtils.computeTargetVolumeStep(0f, maxVol))
+        assertEquals(0, PlayerUtils.computeTargetVolumeStep(0.004f, maxVol))
         assertEquals(0, PlayerUtils.computeTargetVolumeStep(-0.1f, maxVol))
         assertEquals(15, PlayerUtils.computeTargetVolumeStep(1f, maxVol))
         assertEquals(15, PlayerUtils.computeTargetVolumeStep(1.5f, maxVol))
@@ -77,7 +78,14 @@ class MediaPlayerUtilsTest {
         assertEquals(8, PlayerUtils.computeTargetVolumeStep(0.50f, maxVol))
         assertEquals(7, PlayerUtils.computeTargetVolumeStep(0.48f, maxVol))
         assertEquals(1, PlayerUtils.computeTargetVolumeStep(0.067f, maxVol))
-        assertEquals(0, PlayerUtils.computeTargetVolumeStep(0.01f, maxVol))
+        assertEquals(1, PlayerUtils.computeTargetVolumeStep(0.03f, maxVol))
+        assertEquals(1, PlayerUtils.computeTargetVolumeStep(0.02f, maxVol))
+        assertEquals(1, PlayerUtils.computeTargetVolumeStep(0.01f, maxVol))
+        assertTrue(PlayerUtils.isVolumeMuted(0f, 0))
+        assertTrue(PlayerUtils.isVolumeMuted(0.004f, 0))
+        assertFalse(PlayerUtils.isVolumeMuted(0.01f, 1))
+        assertFalse(PlayerUtils.isVolumeMuted(0.02f, 1))
+        assertFalse(PlayerUtils.isVolumeMuted(0.03f, 1))
         // Verify edge case when maxVolume is 0 or negative
         assertEquals(0, PlayerUtils.computeTargetVolumeStep(0.5f, 0))
     }

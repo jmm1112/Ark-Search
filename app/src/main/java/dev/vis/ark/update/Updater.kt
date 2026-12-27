@@ -27,19 +27,31 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class Release(val version: String, val notes: String, val apkUrl: String, val apkSize: Long, val page: String)
+data class Release(
+    val version: String,
+    val notes: String,
+    val apkUrl: String,
+    val apkSize: Long,
+    val page: String,
+    val isPreRelease: Boolean = false,
+    val publishedAt: String = "",
+)
 
 enum class UpdateState { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INSTALLING, ERROR }
 
 /** Checks GitHub releases for a newer version and installs it with the system package installer. */
 object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
+    private const val API_LIST = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=15"
+    private const val API_CHANGELOG = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=30"
     private const val RELEASES = "https://github.com/${BuildConfig.UPDATE_REPO}/releases"
+    const val RELEASES_PAGE = RELEASES
     const val LATEST_PAGE = "$RELEASES/latest"
     internal const val CHECK_INTERVAL = 60 * 60 * 1000L
     internal const val RETRY_INTERVAL = 15 * 60 * 1000L
@@ -51,6 +63,10 @@ object Updater {
     val latest = mutableStateOf<Release?>(null)
     val progress = mutableFloatStateOf(0f)
     val message = mutableStateOf("")
+    val changelog = mutableStateOf<List<Release>>(emptyList())
+    val changelogLoading = mutableStateOf(false)
+    val changelogError = mutableStateOf("")
+    @Volatile private var changelogFetchedForPreRelease: Boolean? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var ctx: Context
@@ -74,6 +90,8 @@ object Updater {
         .put("apkUrl", rel.apkUrl)
         .put("apkSize", rel.apkSize)
         .put("page", rel.page)
+        .put("isPreRelease", rel.isPreRelease)
+        .put("publishedAt", rel.publishedAt)
         .toString()
 
     internal fun decodeReleaseJson(raw: String): Release? {
@@ -89,14 +107,28 @@ object Updater {
                 apkUrl = apkUrl,
                 apkSize = o.optLong("apkSize", 0L).coerceAtLeast(0L),
                 page = o.optString("page", ""),
+                isPreRelease = o.optBoolean("isPreRelease", false),
+                publishedAt = o.optString("publishedAt", ""),
             )
         }.getOrNull()
     }
 
-    internal fun restoreCachedRelease(installedVersion: String = currentVersion) {
+    internal fun isEligibleRelease(
+        rel: Release,
+        installedVersion: String,
+        includePreReleases: Boolean,
+    ): Boolean {
+        if (rel.isPreRelease && !includePreReleases) return false
+        return isNewer(rel.version, installedVersion)
+    }
+
+    internal fun restoreCachedRelease(
+        installedVersion: String = currentVersion,
+        includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
+    ) {
         val raw = Prefs.updateCachedRelease
         val cached = decodeReleaseJson(raw)
-        if (cached != null && isNewer(cached.version, installedVersion)) {
+        if (cached != null && isEligibleRelease(cached, installedVersion, includePreReleases)) {
             if (latest.value == null) latest.value = cached
             if (state.value == UpdateState.IDLE) state.value = UpdateState.AVAILABLE
         } else {
@@ -161,23 +193,51 @@ object Updater {
         check(notify = true)
     }
 
-    fun check(notify: Boolean = false) {
+    fun onPreReleaseChannelChanged(includePreReleases: Boolean) {
+        val cur = latest.value
+        if (!includePreReleases && cur?.isPreRelease == true) {
+            latest.value = null
+            if (state.value == UpdateState.AVAILABLE) state.value = UpdateState.IDLE
+            if (Prefs.isReady) {
+                Prefs.updateCachedRelease = ""
+                Prefs.updateNotifiedVersion = ""
+            }
+        }
+        changelogFetchedForPreRelease = null
+        if (changelog.value.isNotEmpty()) {
+            loadChangelog(force = true, includePreReleases = includePreReleases)
+        }
+        if (state.value != UpdateState.DOWNLOADING && state.value != UpdateState.INSTALLING) {
+            check(notify = false, includePreReleases = includePreReleases)
+        }
+    }
+
+    fun check(
+        notify: Boolean = false,
+        includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
+    ) {
         if (state.value == UpdateState.CHECKING || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
         checkedThisSession = true
         val prevState = state.value
         val prevLatest = latest.value
-        val keepBannerVisible = notify && prevState == UpdateState.AVAILABLE && prevLatest != null
+        val keepBannerVisible = notify && prevState == UpdateState.AVAILABLE && prevLatest != null &&
+            isEligibleRelease(prevLatest, currentVersion, includePreReleases)
         if (!keepBannerVisible) state.value = UpdateState.CHECKING
         if (!notify) message.value = ""
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (includePreReleases) fetchFromReleasesApi(includePreReleases = true)
+                    else fetchLatest()
+                }
+            }
             val now = System.currentTimeMillis().toString()
             r.onSuccess { rel ->
                 if (Prefs.isReady) {
                     Prefs.updateLastCheck = now
                     Prefs.updateLastFailure = "0"
                 }
-                if (rel != null && isNewer(rel.version, currentVersion)) {
+                if (rel != null && isEligibleRelease(rel, currentVersion, includePreReleases)) {
                     if (Prefs.isReady) Prefs.updateCachedRelease = encodeReleaseJson(rel)
                     latest.value = rel
                     state.value = UpdateState.AVAILABLE
@@ -193,7 +253,7 @@ object Updater {
                 }
             }.onFailure {
                 if (Prefs.isReady) Prefs.updateLastFailure = now
-                val hasCachedUpdate = prevLatest != null && isNewer(prevLatest.version, currentVersion)
+                val hasCachedUpdate = prevLatest != null && isEligibleRelease(prevLatest, currentVersion, includePreReleases)
                 if (hasCachedUpdate) {
                     latest.value = prevLatest
                     state.value = UpdateState.AVAILABLE
@@ -213,6 +273,133 @@ object Updater {
         web: () -> Release? = ::fetchFromWeb,
     ): Release? = runCatching { api() }.getOrElse { web() }
 
+    private fun parseReleaseJsonObject(
+        json: JSONObject,
+        abis: Array<String> = Build.SUPPORTED_ABIS,
+        probeSize: (String) -> Long? = ::probeApkSize,
+    ): Release? {
+        val assets = json.optJSONArray("assets") ?: return null
+        val apks = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+            .filter { it.optString("name").endsWith(".apk") }
+        val asset = pickAsset(apks, abis) ?: return null
+        val apkUrl = asset.optString("browser_download_url", "").trim()
+        if (apkUrl.isEmpty()) return null
+        val rawSize = asset.optLong("size", 0L)
+        val apkSize = if (rawSize > 0L) rawSize else probeSize(apkUrl) ?: 0L
+        val tag = json.optString("tag_name", "").trim()
+        if (tag.isEmpty()) return null
+        return Release(
+            version = tag.removePrefix("v"),
+            notes = json.optString("body", ""),
+            apkUrl = apkUrl,
+            apkSize = apkSize,
+            page = json.optString("html_url", ""),
+            isPreRelease = json.optBoolean("prerelease", false),
+            publishedAt = json.optString("published_at", ""),
+        )
+    }
+
+    internal fun parseChangelogFromJson(
+        rawArray: String,
+        includePreReleases: Boolean,
+    ): List<Release> {
+        val arr = JSONArray(rawArray)
+        val out = mutableListOf<Release>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            val isPre = obj.optBoolean("prerelease", false)
+            if (!includePreReleases && isPre) continue
+            val tag = obj.optString("tag_name", "").trim()
+            if (tag.isEmpty()) continue
+            out += Release(
+                version = tag.removePrefix("v"),
+                notes = obj.optString("body", "").trim(),
+                apkUrl = "",
+                apkSize = 0L,
+                page = obj.optString("html_url", ""),
+                isPreRelease = isPre,
+                publishedAt = obj.optString("published_at", ""),
+            )
+        }
+        return out.sortedWith { a, b ->
+            when {
+                isNewer(a.version, b.version) -> -1
+                isNewer(b.version, a.version) -> 1
+                else -> b.publishedAt.compareTo(a.publishedAt)
+            }
+        }
+    }
+
+    internal fun formatReleaseDate(iso: String): String {
+        if (iso.isBlank()) return ""
+        return runCatching {
+            val instant = java.time.Instant.parse(iso)
+            val date = instant.atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.getDefault()))
+        }.getOrElse {
+            iso.substringBefore('T').take(10)
+        }
+    }
+
+    fun loadChangelog(
+        force: Boolean = false,
+        includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
+    ) {
+        if (changelogLoading.value) return
+        if (!force && changelog.value.isNotEmpty() && changelogFetchedForPreRelease == includePreReleases) return
+        changelogLoading.value = true
+        changelogError.value = ""
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL(API_CHANGELOG).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 15_000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "Ark/$currentVersion")
+                    }
+                    try {
+                        if (conn.responseCode == 404) return@runCatching emptyList()
+                        if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+                        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                        parseChangelogFromJson(raw, includePreReleases)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+            changelogLoading.value = false
+            result.onSuccess { list ->
+                changelog.value = list
+                changelogFetchedForPreRelease = includePreReleases
+                changelogError.value = ""
+            }.onFailure {
+                changelogError.value = "Couldn't reach GitHub. Check your connection.".t
+            }
+        }
+    }
+
+    internal fun pickLatestReleaseFromJson(
+        rawArray: String,
+        includePreReleases: Boolean,
+        abis: Array<String> = Build.SUPPORTED_ABIS,
+        probeSize: (String) -> Long? = { null },
+    ): Release? {
+        val arr = JSONArray(rawArray)
+        var best: Release? = null
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            if (!includePreReleases && obj.optBoolean("prerelease", false)) continue
+            val candidate = parseReleaseJsonObject(obj, abis, probeSize) ?: continue
+            if (best == null || isNewer(candidate.version, best.version)) {
+                best = candidate
+            }
+        }
+        return best
+    }
+
     private fun fetchFromApi(): Release? {
         val conn = (URL(API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 15_000
@@ -223,20 +410,23 @@ object Updater {
             if (conn.responseCode == 404) return null
             if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val assets = json.getJSONArray("assets")
-            val apks = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .filter { it.getString("name").endsWith(".apk") }
-            val asset = pickAsset(apks) ?: return null
-            val apkUrl = asset.getString("browser_download_url")
-            val rawSize = asset.optLong("size", 0L)
-            val apkSize = if (rawSize > 0L) rawSize else probeApkSize(apkUrl) ?: 0L
-            return Release(
-                version = json.getString("tag_name").removePrefix("v"),
-                notes = json.optString("body", ""),
-                apkUrl = apkUrl,
-                apkSize = apkSize,
-                page = json.optString("html_url", ""),
-            )
+            return parseReleaseJsonObject(json)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchFromReleasesApi(includePreReleases: Boolean): Release? {
+        val conn = (URL(API_LIST).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 15_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "Ark/$currentVersion")
+        }
+        try {
+            if (conn.responseCode == 404) return null
+            if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+            val raw = conn.inputStream.bufferedReader().use { it.readText() }
+            return pickLatestReleaseFromJson(raw, includePreReleases, probeSize = ::probeApkSize)
         } finally {
             conn.disconnect()
         }
@@ -339,11 +529,34 @@ object Updater {
     }
 
     internal fun isNewer(remote: String, local: String): Boolean {
-        fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
-        val a = parts(remote); val b = parts(local)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+        val rClean = remote.trim().removePrefix("v")
+        val lClean = local.trim().removePrefix("v")
+        val rCore = rClean.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val lCore = lClean.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(rCore.size, lCore.size)) {
+            val x = rCore.getOrElse(i) { 0 }
+            val y = lCore.getOrElse(i) { 0 }
             if (x != y) return x > y
+        }
+        val rPre = if ('-' in rClean) rClean.substringAfter('-') else ""
+        val lPre = if ('-' in lClean) lClean.substringAfter('-') else ""
+        if (rPre == lPre) return false
+        if (rPre.isEmpty()) return true
+        if (lPre.isEmpty()) return false
+        val rParts = rPre.split('.')
+        val lParts = lPre.split('.')
+        for (i in 0 until maxOf(rParts.size, lParts.size)) {
+            val x = rParts.getOrNull(i) ?: return false
+            val y = lParts.getOrNull(i) ?: return true
+            val xi = x.toIntOrNull()
+            val yi = y.toIntOrNull()
+            val cmp = when {
+                xi != null && yi != null -> xi.compareTo(yi)
+                xi != null -> -1
+                yi != null -> 1
+                else -> x.compareTo(y, ignoreCase = true)
+            }
+            if (cmp != 0) return cmp > 0
         }
         return false
     }

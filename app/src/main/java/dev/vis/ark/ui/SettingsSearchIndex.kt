@@ -674,6 +674,125 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         onToggle = { on, _ -> Prefs.downloadShowLinkPlaylistIcon = on },
     ))
     add(SettingsSearchEntry(
+        title = "Speed limit".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads speed throttle limit bandwidth kbps mbps unlimited",
+        directScreen = Screen.DownloadSettings, englishTitle = "Speed limit",
+        status = {
+            val kbps = Prefs.downloadSpeedLimitKbps
+            if (kbps <= 0) "Unlimited".t else dev.vis.ark.browser.DownloadEngine.formatSpeedLimitLabel(kbps)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Max connections".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads turbo parallel connections streams threads",
+        directScreen = Screen.DownloadSettings, englishTitle = "Max connections",
+        status = { "${Prefs.downloadMaxConnections}x" },
+    ))
+    add(SettingsSearchEntry(
+        title = "Simultaneous downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads concurrent queue active limit parallel",
+        directScreen = Screen.DownloadSettings, englishTitle = "Simultaneous downloads",
+        status = { "${Prefs.downloadMaxConcurrent}" },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ask before downloading".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads confirm prompt preview filename duplicate",
+        directScreen = Screen.DownloadSettings, englishTitle = "Ask before downloading",
+        toggle = { Prefs.downloadAskBefore },
+        onToggle = { on, _ -> Prefs.downloadAskBefore = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Auto-rename duplicates".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads rename duplicate existing file conflict",
+        directScreen = Screen.DownloadSettings, englishTitle = "Auto-rename duplicates",
+        toggle = { Prefs.downloadAutoRenameDupes },
+        onToggle = { on, _ -> Prefs.downloadAutoRenameDupes = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Wait for Wi‑Fi on large files".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads wifi mobile data cellular metered large",
+        directScreen = Screen.DownloadSettings, englishTitle = "Wait for Wi‑Fi on large files",
+        toggle = { Prefs.downloadWifiOnlyLarge },
+        onToggle = { on, _ -> Prefs.downloadWifiOnlyLarge = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Multi-connection boost".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads turbo parallel accelerate speed boost streams",
+        directScreen = Screen.DownloadSettings, englishTitle = "Multi-connection boost",
+        toggle = { Prefs.downloadTurbo },
+        onToggle = { on, _ -> Prefs.downloadTurbo = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Download with external app".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads external manager adm 1dm chooser app",
+        directScreen = Screen.DownloadSettings, englishTitle = "Download with external app",
+        toggle = { Prefs.downloadExternalByDefault },
+        onToggle = { on, _ -> Prefs.downloadExternalByDefault = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Detect downloadable media".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media sniffer video audio stream grabber detect",
+        directScreen = Screen.DownloadSettings, englishTitle = "Detect downloadable media",
+        toggle = { Prefs.mediaSnifferEnabled },
+        onToggle = { on, _ ->
+            Prefs.mediaSnifferEnabled = on
+            Engine.pushMediaConfig()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Advanced site extractor".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media extractor ytdlp youtube quality audio extraction",
+        directScreen = Screen.DownloadSettings, englishTitle = "Advanced site extractor",
+        toggle = { Prefs.mediaYtdlpEnabled },
+        onToggle = { on, _ -> Prefs.mediaYtdlpEnabled = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Capture buffered streams".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media mse blob stream buffer capture video audio",
+        directScreen = Screen.DownloadSettings, englishTitle = "Capture buffered streams",
+        toggle = { Prefs.mediaMseCaptureEnabled },
+        onToggle = { on, _ ->
+            Prefs.mediaMseCaptureEnabled = on
+            Engine.pushMediaConfig()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "H.264 compatibility mode".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media video codec mp4 h264 avc compatibility",
+        directScreen = Screen.DownloadSettings, englishTitle = "H.264 compatibility mode",
+        toggle = { Prefs.mediaForceH264 },
+        onToggle = { on, _ -> Prefs.mediaForceH264 = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Embed subtitles in video".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media captions subtitles mux embed video",
+        directScreen = Screen.DownloadSettings, englishTitle = "Embed subtitles in video",
+        toggle = { Prefs.mediaEmbedSubtitles },
+        onToggle = { on, _ -> Prefs.mediaEmbedSubtitles = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Embed metadata & cover art".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media id3 tags thumbnail cover art metadata mp3 mp4",
+        directScreen = Screen.DownloadSettings, englishTitle = "Embed metadata & cover art",
+        toggle = { Prefs.mediaEmbedMetadata },
+        onToggle = { on, _ -> Prefs.mediaEmbedMetadata = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Update site extractors".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "media extractor refresh compatibility rules yt-dlp ytdlp version stable nightly channel update",
+        directScreen = Screen.DownloadSettings, englishTitle = "Update site extractors",
+    ))
+    add(SettingsSearchEntry(
+        title = "Link & playlist".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "batch download paste url playlist links quality",
+        directScreen = Screen.BatchDownload, englishTitle = "Link & playlist",
+    ))
+    add(SettingsSearchEntry(
+        title = "Local media".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "videos audio music photos gallery playlists folders player",
+        directScreen = Screen.LocalMedia, englishTitle = "Local media",
+    ))
+    add(SettingsSearchEntry(
         title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
         keywords = "extensions ublock dark reader addons xpi import zip sideload",
         directScreen = Screen.Extensions, englishTitle = "Add-ons",
@@ -776,14 +895,39 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         targetKey = "adv_about_config", englishTitle = "about:config",
     ))
     add(SettingsSearchEntry(
-        title = "Updates".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
-        keywords = "new version check github release",
-        targetKey = "adv_updates", englishTitle = "Updates",
+        title = "Updates".t, subtitle = "About Ark".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "new version check github release automatic",
+        directScreen = Screen.Updates, englishTitle = "Updates",
+    ))
+    add(SettingsSearchEntry(
+        title = "Automatic update checks".t, subtitle = "Updates".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "auto update check background github notification",
+        directScreen = Screen.Updates, englishTitle = "Automatic update checks",
+        toggle = { Prefs.autoUpdate },
+        onToggle = { on, _ ->
+            Prefs.autoUpdate = on
+            if (on) dev.vis.ark.update.Updater.checkIfDue()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Include pre-release builds".t, subtitle = "Updates".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "beta preview prerelease pre-release testing update channel",
+        directScreen = Screen.Updates, englishTitle = "Include pre-release builds",
+        toggle = { Prefs.updateIncludePreRelease },
+        onToggle = { on, _ ->
+            Prefs.updateIncludePreRelease = on
+            dev.vis.ark.update.Updater.onPreReleaseChannelChanged(on)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Changelog".t, subtitle = "Updates".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "version history release notes what's new updates log",
+        directScreen = Screen.Changelog, englishTitle = "Changelog",
     ))
     add(SettingsSearchEntry(
         title = "About Ark".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
-        keywords = "version license creator geckoview",
-        targetKey = "adv_about", englishTitle = "About Ark",
+        keywords = "version license creator geckoview credits contact website github",
+        directScreen = Screen.About, englishTitle = "About Ark",
     ))
 }
 
@@ -808,6 +952,9 @@ private val SEARCH_SYNONYMS: Map<String, Set<String>> = buildMap {
         setOf("ai", "llm", "assistant", "summarize", "summary"),
         setOf("privacy", "private", "tracking", "etp"),
         setOf("glass", "blur", "frosted"),
+        setOf("update", "updates", "changelog", "release", "version", "history"),
+        setOf("media", "video", "videos", "audio", "music", "photo", "photos", "gallery"),
+        setOf("download", "downloads", "throttle", "extractor", "playlist"),
     )
     for (g in groups) {
         for (term in g) put(term, g)

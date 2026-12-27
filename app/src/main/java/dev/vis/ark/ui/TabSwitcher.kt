@@ -1335,7 +1335,13 @@ private fun TabRow(
                     if (t.pinned) {
                         MIcon("*" + Sym.PushPin, "Pinned".t, Modifier.padding(end = 5.dp).size(14.dp), tint = cs.primary)
                     }
-                    Text(t.displayTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        t.displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                 }
                 val rowSub = if (t.isShowingBrowseAi) {
                     "Browse for me · %s".t(Search.engineById(t.browseEngineId).name)
@@ -2056,7 +2062,13 @@ private fun TabCard(
                             } else {
                                 Favicon(t.favicon, t.host, if (compact) 52.dp else 82.dp, shape = MaterialShapes.Cookie9Sided.toShape(), container = cs.primaryContainer)
                                 Spacer(Modifier.height(12.dp))
-                                Text(t.host, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    t.host,
+                                    color = cs.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

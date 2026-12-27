@@ -1874,6 +1874,29 @@ fun ArkRoot(activity: MainActivity) {
                         },
                     )
                     Screen.Language -> LanguageScreen(activity = activity, onBack = ::popScreen)
+                    Screen.About -> AboutScreen(
+                        onBack = ::popScreen,
+                        onOpenUpdates = { pushScreen(Screen.Updates) },
+                        onOpenPage = { url ->
+                            Browser.open(url, inNewTab = true)
+                            clearScreens()
+                        },
+                    )
+                    Screen.Updates -> UpdatesScreen(
+                        onBack = ::popScreen,
+                        onOpenChangelog = { pushScreen(Screen.Changelog) },
+                        onOpenPage = { url ->
+                            Browser.open(url, inNewTab = true)
+                            clearScreens()
+                        },
+                    )
+                    Screen.Changelog -> ChangelogScreen(
+                        onBack = ::popScreen,
+                        onOpenPage = { url ->
+                            Browser.open(url, inNewTab = true)
+                            clearScreens()
+                        },
+                    )
                 }
             }
         }

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package dev.vis.ark.player
 
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -36,26 +35,29 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import dev.vis.ark.data.Prefs
-import dev.vis.ark.ui.ArkModalBottomSheet
-import dev.vis.ark.ui.LocalInGlass
-import dev.vis.ark.ui.glassOn
-import dev.vis.ark.ui.glassPopupBackdrop
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.vis.ark.data.Prefs
+import dev.vis.ark.ui.ArkModalBottomSheet
+import dev.vis.ark.ui.FitText
+import dev.vis.ark.ui.LocalInGlass
+import dev.vis.ark.ui.glassOn
+import dev.vis.ark.ui.glassPopupBackdrop
+import dev.vis.ark.ui.rd
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -106,13 +108,27 @@ internal fun VideoSpeedSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                presets.forEach { preset ->
-                    FilterChip(
-                        selected = abs(speed - preset) < 0.02f,
-                        onClick = { onSpeedChange(preset) },
-                        label = { Text(PlayerUtils.formatSpeedLabel(preset)) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                presets.chunked(4).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    ) {
+                        rowPresets.forEachIndexed { i, preset ->
+                            ToggleButton(
+                                checked = abs(speed - preset) < 0.02f,
+                                onCheckedChange = { onSpeedChange(preset) },
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    rowPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                FitText(PlayerUtils.formatSpeedLabel(preset))
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -440,24 +456,28 @@ internal fun VideoOptionsDrawer(
 
                     // Aspect Ratio direct picker
                     DrawerSectionLabel("Aspect ratio".t, cs.primary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        VideoScaleMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = scaleMode == mode,
-                                onClick = { onScaleModeChange(mode) },
-                                label = { Text(mode.label.t) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = cs.primaryContainer,
-                                    selectedLabelColor = cs.onPrimaryContainer,
-                                    labelColor = cs.onSurface,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = scaleMode == mode,
-                                    borderColor = cs.outlineVariant,
-                                    selectedBorderColor = Color.Transparent,
-                                ),
-                            )
+                    val scaleModes = VideoScaleMode.entries
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        scaleModes.chunked(3).forEach { rowModes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                            ) {
+                                rowModes.forEachIndexed { i, mode ->
+                                    ToggleButton(
+                                        checked = scaleMode == mode,
+                                        onCheckedChange = { onScaleModeChange(mode) },
+                                        shapes = when (i) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            rowModes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    ) {
+                                        FitText(mode.label.t)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -601,7 +621,7 @@ private fun DrawerActionRow(
     val dark = isAppDark()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(rd(14.dp)),
         color = if (active) cs.primary.copy(alpha = if (dark) 0.16f else 0.12f) else cs.onSurface.copy(alpha = if (dark) 0.06f else 0.05f),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
@@ -655,7 +675,7 @@ private fun DrawerSwitchRow(
     val cs = MaterialTheme.colorScheme
     val dark = isAppDark()
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(rd(14.dp)),
         color = cs.onSurface.copy(alpha = if (dark) 0.05f else 0.04f),
         modifier = Modifier.fillMaxWidth(),
     ) {

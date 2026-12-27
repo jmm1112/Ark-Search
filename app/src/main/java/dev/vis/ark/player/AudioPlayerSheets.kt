@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package dev.vis.ark.player
 
@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,18 +20,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import dev.vis.ark.ui.ArkModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,8 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.t
+import dev.vis.ark.ui.ArkModalBottomSheet
+import dev.vis.ark.ui.FitText
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.rd
 
 @Composable
 internal fun AudioSpeedPitchSheet(
@@ -75,13 +78,24 @@ internal fun AudioSpeedPitchSheet(
                 onValueChange = { onChange(((it * 20).toInt() / 20f).coerceIn(0.5f, 2.5f), pitch) },
                 valueRange = 0.5f..2.5f,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
-                    FilterChip(
-                        selected = kotlin.math.abs(speed - s) < 0.02f,
-                        onClick = { onChange(s, pitch) },
-                        label = { Text(PlayerUtils.formatSpeedLabel(s)) },
-                    )
+            val speedPresets = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                speedPresets.forEachIndexed { i, s ->
+                    ToggleButton(
+                        checked = kotlin.math.abs(speed - s) < 0.02f,
+                        onCheckedChange = { onChange(s, pitch) },
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            speedPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        FitText(PlayerUtils.formatSpeedLabel(s))
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -139,20 +153,35 @@ internal fun AudioSleepTimerSheet(
                 }
             }
             Text("Audio gently fades out over the final 5 seconds.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(5, 10, 15, 30, 45, 60, 90).forEach { min ->
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            onSelectMinutes(min)
-                            onDismiss()
-                        },
-                        label = { Text("${min}m") },
-                    )
+            val sleepRows = listOf(listOf(5, 10, 15, 30), listOf(45, 60, 90))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                sleepRows.forEach { rowMins ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    ) {
+                        rowMins.forEachIndexed { i, min ->
+                            ToggleButton(
+                                checked = false,
+                                onCheckedChange = {
+                                    onSelectMinutes(min)
+                                    onDismiss()
+                                },
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    rowMins.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                FitText("${min}m")
+                            }
+                        }
+                    }
                 }
             }
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(rd(16.dp)),
                 color = if (endOfTrack) cs.primaryContainer else cs.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -221,13 +250,29 @@ internal fun AudioEqualizerSheet(
                     color = cs.onSurfaceVariant,
                 )
             } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    EqPreset.entries.filter { it != EqPreset.CUSTOM }.forEach { preset ->
-                        FilterChip(
-                            selected = state.eqPreset == preset,
-                            onClick = { onSelectPreset(preset) },
-                            label = { Text(preset.label.t) },
-                        )
+                val presets = EqPreset.entries.filter { it != EqPreset.CUSTOM }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    presets.chunked(3).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                        ) {
+                            rowPresets.forEachIndexed { i, preset ->
+                                ToggleButton(
+                                    checked = state.eqPreset == preset,
+                                    onCheckedChange = { onSelectPreset(preset) },
+                                    shapes = when {
+                                        rowPresets.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        i == rowPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                ) {
+                                    FitText(preset.label.t)
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -310,7 +355,7 @@ internal fun AudioQueueSheet(
                     val active = idx == state.currentIndex
                     Surface(
                         onClick = { onSelectIndex(idx) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(rd(16.dp)),
                         color = if (active) cs.primaryContainer else cs.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -323,7 +368,7 @@ internal fun AudioQueueSheet(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(rd(10.dp)))
                                     .background(if (active) cs.primary else cs.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center,
                             ) {

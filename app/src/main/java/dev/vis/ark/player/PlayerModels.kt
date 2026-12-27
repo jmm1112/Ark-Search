@@ -211,8 +211,14 @@ object PlayerUtils {
 
     fun computeTargetVolumeStep(level: Float, maxVolume: Int): Int {
         if (maxVolume <= 0) return 0
-        return (level.coerceIn(0f, 1f) * maxVolume.toFloat()).roundToInt().coerceIn(0, maxVolume)
+        val clamped = level.coerceIn(0f, 1f)
+        val pct = (clamped * 100f).roundToInt()
+        if (pct <= 0) return 0
+        return (clamped * maxVolume.toFloat()).roundToInt().coerceIn(1, maxVolume)
     }
+
+    fun isVolumeMuted(level: Float, targetStep: Int): Boolean =
+        targetStep <= 0 || (level.coerceIn(0f, 1f) * 100f).roundToInt() <= 0
 
     fun computeHorizontalSeekTarget(
         startPosMs: Long,
@@ -288,6 +294,10 @@ object PlayerPrefs {
     private const val KEY_BG_VIDEO_AUDIO = "video_bg_audio"
     private const val KEY_VISIBLE_CONTROLS = "video_visible_controls"
     private const val KEY_SKIP_AS_PREV_NEXT = "video_skip_as_prev_next"
+    private const val KEY_LM_VIDEO_VIEW = "local_media_video_view"
+    private const val KEY_LM_SORT = "local_media_sort"
+    private const val KEY_LM_AUDIO_SECTION = "local_media_audio_section"
+    private const val KEY_LM_PLAYLISTS = "local_media_playlists"
     private const val KEY_UPDATED_AT = "sync_updated_at"
     private const val KEY_RESUME_PREFIX = "resume_"
     private const val KEY_RESUME_ORDER = "resume_keys"
@@ -404,6 +414,112 @@ object PlayerPrefs {
         touchAndNotify(ctx)
     }
 
+    fun getLocalMediaVideoView(ctx: Context): LocalMediaVideoView {
+        val raw = prefs(ctx).getString(KEY_LM_VIDEO_VIEW, LocalMediaVideoView.ALL.name)
+        return LocalMediaVideoView.entries.firstOrNull { it.name == raw } ?: LocalMediaVideoView.ALL
+    }
+    fun setLocalMediaVideoView(ctx: Context, view: LocalMediaVideoView) {
+        prefs(ctx).edit().putString(KEY_LM_VIDEO_VIEW, view.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getLocalMediaSort(ctx: Context): LocalMediaSort {
+        val raw = prefs(ctx).getString(KEY_LM_SORT, LocalMediaSort.NEWEST.name)
+        return LocalMediaSort.entries.firstOrNull { it.name == raw } ?: LocalMediaSort.NEWEST
+    }
+    fun setLocalMediaSort(ctx: Context, sort: LocalMediaSort) {
+        prefs(ctx).edit().putString(KEY_LM_SORT, sort.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    fun getLocalMediaAudioSection(ctx: Context): LocalMediaAudioSection {
+        val raw = prefs(ctx).getString(KEY_LM_AUDIO_SECTION, LocalMediaAudioSection.SONGS.name)
+        return LocalMediaAudioSection.entries.firstOrNull { it.name == raw } ?: LocalMediaAudioSection.SONGS
+    }
+    fun setLocalMediaAudioSection(ctx: Context, section: LocalMediaAudioSection) {
+        prefs(ctx).edit().putString(KEY_LM_AUDIO_SECTION, section.name).apply()
+        touchAndNotify(ctx)
+    }
+
+    private fun readAllPlaylists(ctx: Context): List<LocalMediaPlaylist> =
+        LocalMediaUtils.decodePlaylists(prefs(ctx).getString(KEY_LM_PLAYLISTS, null))
+
+    fun getPlaylists(ctx: Context): List<LocalMediaPlaylist> =
+        readAllPlaylists(ctx).filterNot { it.deleted }.sortedBy { it.name.lowercase() }
+
+    private fun saveAllPlaylists(ctx: Context, playlists: List<LocalMediaPlaylist>) {
+        val now = System.currentTimeMillis()
+        prefs(ctx).edit()
+            .putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(playlists))
+            .putLong(KEY_UPDATED_AT, now)
+            .apply()
+        runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
+    }
+
+    fun createPlaylist(ctx: Context, name: String, initialUris: List<String> = emptyList()): LocalMediaPlaylist? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val playlist = LocalMediaPlaylist(
+            id = java.util.UUID.randomUUID().toString(),
+            name = trimmed,
+            uris = initialUris.distinct(),
+            updatedAt = System.currentTimeMillis(),
+            deleted = false,
+        )
+        saveAllPlaylists(ctx, readAllPlaylists(ctx) + playlist)
+        return playlist
+    }
+
+    fun renamePlaylist(ctx: Context, id: String, newName: String): Boolean {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return false
+        var changed = false
+        val now = System.currentTimeMillis()
+        val updated = readAllPlaylists(ctx).map { pl ->
+            if (pl.id == id && !pl.deleted && pl.name != trimmed) {
+                changed = true
+                pl.copy(name = trimmed, updatedAt = now)
+            } else {
+                pl
+            }
+        }
+        if (changed) saveAllPlaylists(ctx, updated)
+        return changed
+    }
+
+    fun deletePlaylist(ctx: Context, id: String) {
+        val now = System.currentTimeMillis()
+        val updated = readAllPlaylists(ctx).map { pl ->
+            if (pl.id == id) pl.copy(deleted = true, updatedAt = now) else pl
+        }
+        saveAllPlaylists(ctx, updated)
+    }
+
+    fun addTrackToPlaylist(ctx: Context, playlistId: String, uri: String) {
+        if (uri.isBlank()) return
+        val now = System.currentTimeMillis()
+        val updated = readAllPlaylists(ctx).map { pl ->
+            if (pl.id == playlistId && uri !in pl.uris) {
+                pl.copy(uris = pl.uris + uri, deleted = false, updatedAt = now)
+            } else {
+                pl
+            }
+        }
+        saveAllPlaylists(ctx, updated)
+    }
+
+    fun removeTrackFromPlaylist(ctx: Context, playlistId: String, uri: String) {
+        val now = System.currentTimeMillis()
+        val updated = readAllPlaylists(ctx).map { pl ->
+            if (pl.id == playlistId) {
+                pl.copy(uris = pl.uris.filterNot { it == uri }, updatedAt = now)
+            } else {
+                pl
+            }
+        }
+        saveAllPlaylists(ctx, updated)
+    }
+
     private fun readFavoriteStates(ctx: Context): LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry> {
         val p = prefs(ctx)
         val out = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
@@ -495,6 +611,10 @@ object PlayerPrefs {
             .put("bassBoost", getBassBoost(ctx))
             .put("videoVisibleControls", getVisibleVideoControls(ctx).joinToString(",") { it.id })
             .put("videoSkipAsPrevNext", getVideoSkipAsPrevNext(ctx))
+            .put("localMediaVideoView", getLocalMediaVideoView(ctx).name)
+            .put("localMediaSort", getLocalMediaSort(ctx).name)
+            .put("localMediaAudioSection", getLocalMediaAudioSection(ctx).name)
+            .put("localMediaPlaylists", org.json.JSONArray(LocalMediaUtils.encodePlaylists(readAllPlaylists(ctx))))
             .put("favorites", favs)
             .put("favoriteStates", favStatesObj)
     }
@@ -597,8 +717,32 @@ object PlayerPrefs {
                 ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
             }
             if (o.has("videoSkipAsPrevNext")) ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, o.optBoolean("videoSkipAsPrevNext"))
+            o.optString("localMediaVideoView").takeIf { v -> LocalMediaVideoView.entries.any { it.name == v } }?.let {
+                ed.putString(KEY_LM_VIDEO_VIEW, it)
+            }
+            o.optString("localMediaSort").takeIf { v -> LocalMediaSort.entries.any { it.name == v } }?.let {
+                ed.putString(KEY_LM_SORT, it)
+            }
+            o.optString("localMediaAudioSection").takeIf { v -> LocalMediaAudioSection.entries.any { it.name == v } }?.let {
+                ed.putString(KEY_LM_AUDIO_SECTION, it)
+            }
             ed.putLong(KEY_UPDATED_AT, maxOf(localAt, remoteAt))
             anyUpdated = true
+        }
+
+        o.optJSONArray("localMediaPlaylists")?.let { arr ->
+            val remotePlaylists = LocalMediaUtils.decodePlaylists(arr.toString())
+            if (forceReplace) {
+                ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(remotePlaylists))
+                anyUpdated = true
+            } else {
+                val localPlaylists = readAllPlaylists(ctx)
+                val mergedPlaylists = LocalMediaUtils.mergePlaylists(localPlaylists, remotePlaylists)
+                if (mergedPlaylists != localPlaylists) {
+                    ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(mergedPlaylists))
+                    anyUpdated = true
+                }
+            }
         }
 
         if (anyUpdated) {

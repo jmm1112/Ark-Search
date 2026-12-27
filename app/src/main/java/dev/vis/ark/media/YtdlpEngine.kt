@@ -11,6 +11,7 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import dev.vis.ark.browser.DownloadEngine
+import dev.vis.ark.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -1146,7 +1147,10 @@ object YtdlpEngine {
         }.getOrNull()
     }
 
-    suspend fun updateExtractors(ctx: Context, preferNightly: Boolean = true): String = withContext(Dispatchers.IO) {
+    suspend fun updateExtractors(
+        ctx: Context,
+        preferNightly: Boolean = if (Prefs.isReady) Prefs.mediaYtdlpNightly else true,
+    ): String = withContext(Dispatchers.IO) {
         if (!ensureInitialized(ctx)) {
             initialized = false
             if (!ensureInitialized(ctx)) {
@@ -1155,25 +1159,17 @@ object YtdlpEngine {
             }
         }
         val app = ctx.applicationContext
-        val channels = if (preferNightly) {
-            listOf(YoutubeDL.UpdateChannel._NIGHTLY, YoutubeDL.UpdateChannel._STABLE)
-        } else {
-            listOf(YoutubeDL.UpdateChannel._STABLE, YoutubeDL.UpdateChannel._NIGHTLY)
+        val channel = if (preferNightly) YoutubeDL.UpdateChannel._NIGHTLY else YoutubeDL.UpdateChannel._STABLE
+        val res = runCatching { YoutubeDL.getInstance().updateYoutubeDL(app, channel) }
+        val status = res.getOrNull()
+        if (status != null) {
+            return@withContext status.name
         }
-        var lastErr: Throwable? = null
-        for (ch in channels) {
-            val res = runCatching { YoutubeDL.getInstance().updateYoutubeDL(app, ch) }
-            val status = res.getOrNull()
-            if (status != null) {
-                return@withContext status.name
-            }
-            val err = res.exceptionOrNull()
-            if (err != null) {
-                lastErr = err
-                Log.w(TAG, "updateExtractors failed on channel ${ch.apiUrl}", err)
-            }
+        val err = res.exceptionOrNull()
+        if (err != null) {
+            Log.w(TAG, "updateExtractors failed on channel ${channel.apiUrl}", err)
         }
-        val reason = lastErr?.let { formatThrowableReason(it) }?.takeIf { it.isNotBlank() }
+        val reason = err?.let { formatThrowableReason(it) }?.takeIf { it.isNotBlank() }
         if (reason != null) "Update failed: $reason" else "Update failed"
     }
 

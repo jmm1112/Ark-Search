@@ -89,7 +89,7 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
                     MIcon(Sym.ArrowForward, "Forward".t, Modifier.size(28.dp), tint = cs.onSurface.copy(alpha = if (tab?.canForward == true) 1f else 0.38f))
                 }
                 Row(
-                    Modifier.weight(1f).height(56.dp).clickable { onAction(MenuAction.EditUrl) },
+                    Modifier.weight(1f).height(56.dp).clickable { onAction(MenuAction.EditUrl) }.padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                 ) {
                     if (tab?.isSecure == true) MIcon(Sym.Lock, null, Modifier.size(15.dp), tint = cs.onSurfaceVariant)
@@ -104,6 +104,7 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
                         style = MaterialTheme.typography.titleLarge.copy(color = cs.onSurface, textAlign = TextAlign.Center),
                         maxLines = 1, overflow = if (tab == null || tab.isShowingBrowseAi) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
                         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 // Tap copies the address; hold copies it without the tracking tags (utm_…, fbclid, gclid and the like).

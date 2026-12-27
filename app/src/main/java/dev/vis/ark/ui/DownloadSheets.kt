@@ -32,12 +32,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -676,6 +677,13 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var updatingExtractors by remember { mutableStateOf(false) }
     var extractorNote by remember { mutableStateOf<String?>(null) }
+    var ytdlpVersion by remember { mutableStateOf<String?>(null) }
+    var ytdlpVersionLoading by remember { mutableStateOf(true) }
+    val ytdlpNightly = Prefs.mediaYtdlpNightly
+    LaunchedEffect(Unit) {
+        ytdlpVersion = withContext(Dispatchers.IO) { YtdlpEngine.installedVersion(ctx) }
+        ytdlpVersionLoading = false
+    }
     var speedLimitKbps by remember { mutableIntStateOf(Prefs.downloadSpeedLimitKbps) }
     var maxConnections by remember { mutableIntStateOf(Prefs.downloadMaxConnections) }
     var maxConcurrent by remember { mutableIntStateOf(Prefs.downloadMaxConcurrent) }
@@ -808,45 +816,122 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.testTag("download_setting_media_embed_meta"),
             ) { Prefs.mediaEmbedMetadata = it }
             Surface(
-                onClick = {
-                    if (!updatingExtractors) {
-                        updatingExtractors = true
-                        extractorNote = null
-                        scope.launch {
-                            val res = YtdlpEngine.updateExtractors(ctx)
-                            updatingExtractors = false
-                            extractorNote = when (res) {
-                                "DONE" -> "Site extractors updated".t
-                                "ALREADY_UP_TO_DATE" -> "Site extractors are up to date".t
-                                else -> res
-                            }
-                        }
-                    }
-                },
                 shape = segmentShape(6, 7),
                 color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 2.dp)
-                    .testTag("download_setting_update_extractors"),
+                    .padding(bottom = 2.dp),
             ) {
-                Row(
-                    Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Update site extractors".t, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            extractorNote ?: "Refresh site compatibility rules in the background".t,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !updatingExtractors) {
+                                updatingExtractors = true
+                                extractorNote = null
+                                scope.launch {
+                                    val res = YtdlpEngine.updateExtractors(ctx, preferNightly = ytdlpNightly)
+                                    ytdlpVersion = withContext(Dispatchers.IO) { YtdlpEngine.installedVersion(ctx) }
+                                    ytdlpVersionLoading = false
+                                    updatingExtractors = false
+                                    extractorNote = when (res) {
+                                        "DONE" -> "Site extractors updated".t
+                                        "ALREADY_UP_TO_DATE" -> "Site extractors are up to date".t
+                                        else -> res
+                                    }
+                                }
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("download_setting_update_extractors"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Update site extractors".t, style = MaterialTheme.typography.titleMedium)
+                                val ver = ytdlpVersion?.takeIf { it.isNotBlank() }
+                                if (ver != null) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = cs.secondaryContainer,
+                                        modifier = Modifier.testTag("download_ytdlp_version_label"),
+                                    ) {
+                                        Text(
+                                            "yt-dlp v$ver",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                when {
+                                    extractorNote != null -> extractorNote!!
+                                    ytdlpVersionLoading -> "Checking version…".t
+                                    ytdlpVersion.isNullOrBlank() -> "Not initialized yet".t
+                                    else -> "Refresh site compatibility rules in the background".t
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        if (updatingExtractors) {
+                            LoadingIndicator(Modifier.size(22.dp))
+                        } else {
+                            MIcon(Sym.Refresh, "Update site extractors".t, Modifier.size(20.dp), tint = cs.primary)
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    if (updatingExtractors) {
-                        LoadingIndicator(Modifier.size(22.dp))
-                    } else {
-                        MIcon(Sym.Refresh, "Update site extractors".t, Modifier.size(20.dp), tint = cs.primary)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                    ) {
+                        Text(
+                            "Update channel".t,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                        ) {
+                            ToggleButton(
+                                checked = !ytdlpNightly,
+                                onCheckedChange = {
+                                    Prefs.mediaYtdlpNightly = false
+                                    extractorNote = null
+                                },
+                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_ytdlp_channel_stable"),
+                            ) {
+                                FitText("Stable".t)
+                            }
+                            ToggleButton(
+                                checked = ytdlpNightly,
+                                onCheckedChange = {
+                                    Prefs.mediaYtdlpNightly = true
+                                    extractorNote = null
+                                },
+                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_ytdlp_channel_nightly"),
+                            ) {
+                                FitText("Nightly".t)
+                            }
+                        }
                     }
                 }
             }
@@ -863,22 +948,36 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        speedChoices.forEach { limit ->
-                            FilterChip(
-                                selected = speedLimitKbps == limit,
-                                onClick = {
-                                    speedLimitKbps = limit
-                                    Prefs.downloadSpeedLimitKbps = limit
-                                    DownloadEngine.speedLimiter.setLimitKbps(limit)
-                                },
-                                label = { Text(if (limit <= 0) "Unlimited".t else DownloadEngine.formatSpeedLimitLabel(limit)) },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("download_speed_limit_$limit"),
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        speedChoices.chunked(3).forEach { rowChoices ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                            ) {
+                                rowChoices.forEachIndexed { i, limit ->
+                                    ToggleButton(
+                                        checked = speedLimitKbps == limit,
+                                        onCheckedChange = {
+                                            speedLimitKbps = limit
+                                            Prefs.downloadSpeedLimitKbps = limit
+                                            DownloadEngine.speedLimiter.setLimitKbps(limit)
+                                        },
+                                        shapes = when (i) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            rowChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("download_speed_limit_$limit"),
+                                    ) {
+                                        FitText(
+                                            if (limit <= 0) "Unlimited".t else DownloadEngine.formatSpeedLimitLabel(limit),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -894,21 +993,29 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
-                        connChoices.forEach { n ->
-                            FilterChip(
-                                selected = maxConnections == n,
-                                onClick = {
+                        connChoices.forEachIndexed { i, n ->
+                            ToggleButton(
+                                checked = maxConnections == n,
+                                onCheckedChange = {
                                     maxConnections = n
                                     Prefs.downloadMaxConnections = n
                                 },
-                                label = { Text("${n}x") },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("download_max_conn_$n"),
-                            )
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    connChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_max_conn_$n"),
+                            ) {
+                                FitText("${n}x")
+                            }
                         }
                     }
                 }
@@ -924,22 +1031,30 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
-                        concurrentChoices.forEach { n ->
-                            FilterChip(
-                                selected = maxConcurrent == n,
-                                onClick = {
+                        concurrentChoices.forEachIndexed { i, n ->
+                            ToggleButton(
+                                checked = maxConcurrent == n,
+                                onCheckedChange = {
                                     maxConcurrent = n
                                     Prefs.downloadMaxConcurrent = n
                                     Downloads.pumpQueue(ctx)
                                 },
-                                label = { Text("$n") },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("download_max_concurrent_$n"),
-                            )
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    concurrentChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_max_concurrent_$n"),
+                            ) {
+                                FitText("$n")
+                            }
                         }
                     }
                 }
@@ -1283,16 +1398,6 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
     FullScreen(
         title = "Link & playlist".t,
         onBack = onBack,
-        actions = {
-            TextButton(
-                onClick = ::pasteFromClipboard,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("batch_paste_button"),
-            ) {
-                MIcon(Sym.ContentPaste, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Paste".t)
-            }
-        },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Column(
