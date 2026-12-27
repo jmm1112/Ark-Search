@@ -214,6 +214,7 @@ internal object WidgetTheme {
             accentPref = currentAccentForIcons(),
             dynamicPref = currentDynamicForIcons(),
             stylePref = Prefs.paletteStyle,
+            appIconStyle = Prefs.appIcon,
         )
 
     fun applyBackgroundTint(views: RemoteViews, viewId: Int, color: Int) {

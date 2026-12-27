@@ -671,8 +671,9 @@ internal fun ThemedArkLogo(
     val accentPref = currentAccentForIcons()
     val dynamicPref = currentDynamicForIcons()
     val stylePref = dev.vis.ark.data.Prefs.paletteStyle
+    val appIconStyle = dev.vis.ark.data.Prefs.appIcon.coerceIn(0, AppIcons.STYLE_COUNT - 1)
     val primaryArgb = cs.primary.toArgb()
-    val emblem = remember(primaryArgb, dark, source, accentPref, dynamicPref, stylePref) {
+    val emblem = remember(primaryArgb, dark, source, accentPref, dynamicPref, stylePref, appIconStyle) {
         resolveArkEmblemPalette(
             primaryArgb = primaryArgb,
             dark = dark,
@@ -680,6 +681,7 @@ internal fun ThemedArkLogo(
             accentPref = accentPref,
             dynamicPref = dynamicPref,
             stylePref = stylePref,
+            appIconStyle = appIconStyle,
         )
     }
     val heroColor = Color(emblem.heroA)
@@ -819,6 +821,24 @@ internal fun presetArkEmblemPalette(color: AppIcons.IconColor, dark: Boolean): A
     }
 }
 
+/** Returns the exact foreground emblem palette for a static icon style, or null for Theme. */
+internal fun styleArkEmblemPalette(style: Int, dark: Boolean): ArkEmblemPalette? {
+    val white = 0xFFFFFFFF.toInt()
+    val shadowNear = if (dark) ARK_EMBLEM_SHADOW_NEAR_DARK else ARK_EMBLEM_SHADOW_NEAR_LIGHT
+    val shadowFar = if (dark) ARK_EMBLEM_SHADOW_FAR_DARK else ARK_EMBLEM_SHADOW_FAR_LIGHT
+    return when (AppIcons.iconStyle(style)) {
+        AppIcons.IconStyle.THEME -> null
+        AppIcons.IconStyle.ORIGINAL -> presetArkEmblemPalette(AppIcons.IconColor.ORANGE, dark)
+        AppIcons.IconStyle.LIGHT -> ArkEmblemPalette(0xFF1C1C22.toInt(), 0xFF5C5C6E.toInt(), white, shadowNear, shadowFar)
+        AppIcons.IconStyle.DARK -> ArkEmblemPalette(0xFF23232C.toInt(), 0xFF71718A.toInt(), white, ARK_EMBLEM_SHADOW_NEAR_DARK, ARK_EMBLEM_SHADOW_FAR_DARK)
+        AppIcons.IconStyle.PRIDE -> ArkEmblemPalette(0xFF1B1018.toInt(), 0xFF432482.toInt(), white, shadowNear, shadowFar)
+        AppIcons.IconStyle.BLOSSOM -> ArkEmblemPalette(0xFFF0478F.toInt(), 0xFF9333EA.toInt(), white, shadowNear, shadowFar)
+        AppIcons.IconStyle.SUNSET -> ArkEmblemPalette(0xFF45217F.toInt(), 0xFF9333EA.toInt(), white, shadowNear, shadowFar)
+        AppIcons.IconStyle.AURORA -> ArkEmblemPalette(0xFF49BEFF.toInt(), 0xFF5BF5C0.toInt(), white, ARK_EMBLEM_SHADOW_NEAR_DARK, ARK_EMBLEM_SHADOW_FAR_DARK)
+        AppIcons.IconStyle.GOLD -> ArkEmblemPalette(0xFFE8B954.toInt(), 0xFFB88424.toInt(), white, ARK_EMBLEM_SHADOW_NEAR_DARK, ARK_EMBLEM_SHADOW_FAR_DARK)
+    }
+}
+
 /** Single shared Ark emblem palette resolver used by in-app logos, Blank Home toys, and widgets. */
 internal fun resolveArkEmblemPalette(
     primaryArgb: Int,
@@ -827,7 +847,9 @@ internal fun resolveArkEmblemPalette(
     accentPref: Int,
     dynamicPref: Boolean,
     stylePref: Int,
+    appIconStyle: Int = 0,
 ): ArkEmblemPalette {
+    styleArkEmblemPalette(appIconStyle, dark)?.let { return it }
     val usePreset = stylePref == 0 && (
         source == 0 ||
             (source == 2 && (accentPref == ARK_DEFAULT_ORANGE || accentPref in ACCENTS))

@@ -66,7 +66,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -2504,20 +2504,33 @@ fun DownloadsScreen(
                             it == Downloads.Category.All || (categoryCounts[it] ?: 0) > 0
                         }
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            items(visibleCategories, key = { it.name }) { cat ->
+                            itemsIndexed(visibleCategories, key = { _, cat -> cat.name }) { i, cat ->
                                 val count = categoryCounts[cat] ?: 0
-                                FilterChip(
-                                    selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat },
-                                    label = {
-                                        val name = downloadCategoryLabel(cat)
-                                        Text(if (cat == Downloads.Category.All) "$name ($count)" else "$name · $count")
+                                ToggleButton(
+                                    checked = selectedCategory == cat,
+                                    onCheckedChange = { selectedCategory = cat },
+                                    shapes = when {
+                                        visibleCategories.size == 1 -> ToggleButtonShapes(
+                                            shape = CircleShape,
+                                            pressedShape = RoundedCornerShape(rd(12.dp)),
+                                            checkedShape = CircleShape,
+                                        )
+                                        i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        i == visibleCategories.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                     },
-                                    modifier = Modifier.testTag("downloads_filter_${cat.name.lowercase()}"),
-                                )
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("downloads_filter_${cat.name.lowercase()}"),
+                                ) {
+                                    Text(
+                                        "${downloadCategoryLabel(cat)} · $count",
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                         Row(

@@ -146,4 +146,35 @@
         <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_mono_dark</item>
     </style>
+
+    <!-- Static icon styles -->
+    <style name="Theme.Ark.Splash.Style.Light" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_light</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Dark" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_dark</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Pride" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_pride</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Blossom" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_blossom</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Sunset" parent="Theme.Ark">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_sunset</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Aurora" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/icon_aurora_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/icon_aurora_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_aurora</item>
+    </style>
+    <style name="Theme.Ark.Splash.Style.Gold" parent="Theme.Ark">
+        <item name="android:windowBackground">@color/icon_gold_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/icon_gold_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_ark_splash_style_gold</item>
+    </style>
 </resources>

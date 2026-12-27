@@ -51,7 +51,7 @@ fun IconArt(res: Int, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The nine app icon styles arranged three per row in Settings › Appearance › App icon. */
+/** The nine icon styles arranged three per row in Settings › Appearance › Icons. */
 @Composable
 internal fun IconPicker(onPick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme

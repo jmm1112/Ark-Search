@@ -83,9 +83,9 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         status = { when (Prefs.paletteStyle) { 1 -> "Vibrant".t; 2 -> "Expressive".t; else -> "Balanced".t } },
     ))
     add(SettingsSearchEntry(
-        title = "App icon".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
-        keywords = "launcher icon logo original light dark pride blossom sunset aurora gold",
-        directScreen = Screen.Appearance, targetKey = "app_icon_picker", englishTitle = "App icon",
+        title = "Icons".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,
+        keywords = "app icon icons launcher logo original light dark pride blossom sunset aurora gold",
+        directScreen = Screen.Appearance, targetKey = "app_icon_picker", englishTitle = "Icons",
     ))
     add(SettingsSearchEntry(
         title = "Font style".t, subtitle = "Customisation".t, category = SettingsCategory.APPEARANCE,

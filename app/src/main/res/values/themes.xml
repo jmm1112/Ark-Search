@@ -40,6 +40,14 @@
     <style name="Theme.Ark.Splash.Rose.Light" parent="Theme.Ark" />
     <style name="Theme.Ark.Splash.Rose.Dark" parent="Theme.Ark" />
 
+    <style name="Theme.Ark.Splash.Style.Light" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Dark" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Pride" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Blossom" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Sunset" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Aurora" parent="Theme.Ark" />
+    <style name="Theme.Ark.Splash.Style.Gold" parent="Theme.Ark" />
+
     <color name="ark_bg">#FFFFFF</color>
     <color name="ic_bg">#FFFFFF</color>
     <color name="ic_bg_light">#FFFFFF</color>

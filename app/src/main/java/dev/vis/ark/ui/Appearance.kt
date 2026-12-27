@@ -230,7 +230,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 ) { tick(); Prefs.paletteStyle = it }
             }
 
-            item(key = "sec_icon") { SectionLabel("App icon".t) }
+            item(key = "sec_icon") { SectionLabel("Icons".t) }
             item(key = "app_icon_picker") {
                 Box(Modifier.settingsPulseHighlight("app_icon_picker")) {
                     IconPicker {

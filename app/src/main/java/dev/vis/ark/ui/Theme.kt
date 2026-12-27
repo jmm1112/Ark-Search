@@ -403,6 +403,7 @@ fun ArkTheme(content: @Composable () -> Unit) {
             dynamicColor = dynamicForIcons,
             themeMode = themeModePref,
             primaryArgb = primaryArgb,
+            style = appIconPref,
         )
         val desiredAlias = AppIcons.resolveAliasClassNameForStyle(
             style = appIconPref,

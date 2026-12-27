@@ -104,9 +104,10 @@ object AppIcons {
         dynamicColor: Boolean,
         themeMode: Int,
         primaryArgb: Int = 0,
+        style: Int = 0,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val themeRes = splashThemeRes(accent, dynamicColor, themeMode, primaryArgb)
+        val themeRes = splashThemeResForStyle(style, accent, dynamicColor, themeMode, primaryArgb)
         if (lastSyncedSplashTheme == themeRes) return
         val activity = findActivity(context) ?: return
         runCatching {
@@ -294,6 +295,25 @@ object AppIcons {
         themeMode: Int,
         primaryArgb: Int = 0,
     ): Int = splashThemeRes(resolveIconColor(accent, dynamicColor, primaryArgb), themeMode)
+
+    /** Resolves the animated splash theme matching the user's selected icon [style]. */
+    fun splashThemeResForStyle(
+        style: Int,
+        accent: Int,
+        dynamicColor: Boolean,
+        themeMode: Int,
+        primaryArgb: Int = 0,
+    ): Int = when (iconStyle(style)) {
+        IconStyle.THEME -> splashThemeRes(accent, dynamicColor, themeMode, primaryArgb)
+        IconStyle.ORIGINAL -> splashThemeRes(IconColor.ORANGE, themeMode)
+        IconStyle.LIGHT -> R.style.Theme_Ark_Splash_Style_Light
+        IconStyle.DARK -> R.style.Theme_Ark_Splash_Style_Dark
+        IconStyle.PRIDE -> R.style.Theme_Ark_Splash_Style_Pride
+        IconStyle.BLOSSOM -> R.style.Theme_Ark_Splash_Style_Blossom
+        IconStyle.SUNSET -> R.style.Theme_Ark_Splash_Style_Sunset
+        IconStyle.AURORA -> R.style.Theme_Ark_Splash_Style_Aurora
+        IconStyle.GOLD -> R.style.Theme_Ark_Splash_Style_Gold
+    }
 
     /** Returns true when the desired launcher alias for the theme differs from [activeAlias]. */
     internal fun isAliasChangeRequired(

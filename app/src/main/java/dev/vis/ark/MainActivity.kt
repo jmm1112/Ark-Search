@@ -306,6 +306,7 @@ class MainActivity : ComponentActivity(), Host {
             dynamicColor = iconDynamic,
             themeMode = Prefs.themeMode,
             primaryArgb = primaryArgb,
+            style = Prefs.appIcon,
         )
         dev.vis.ark.ui.AppIcons.enableTargetAlias(this, targetAlias)
 
@@ -364,12 +365,13 @@ class MainActivity : ComponentActivity(), Host {
         // All four are already up when the process was started normally (ArkApp); these are no-ops then.
         Prefs.init(this)
         dev.vis.ark.ui.AppIcons.syncSystemNightMode(this, Prefs.themeMode)
-        if (dev.vis.ark.ui.colorSource() != 1) {
+        if (dev.vis.ark.ui.colorSource() != 1 || Prefs.appIcon > 0) {
             dev.vis.ark.ui.AppIcons.syncSplashScreenTheme(
                 context = this,
                 accent = dev.vis.ark.ui.currentAccentForIcons(),
                 dynamicColor = false,
                 themeMode = Prefs.themeMode,
+                style = Prefs.appIcon,
             )
         }
         Profiles.load()
