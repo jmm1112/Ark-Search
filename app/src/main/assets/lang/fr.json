@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Pas encore initialisé",
   "Update channel": "Canal de mise à jour",
   "Stable": "Stable",
-  "Nightly": "Nightly"
+  "Nightly": "Nightly",
+  "Use 10s skip instead of Previous / Next": "Utiliser le saut de 10 s au lieu de Précédent / Suivant",
+  "Replaces Previous / Next buttons in the center": "Remplace les boutons Précédent / Suivant au centre",
+  "Media & video extraction (Unlicense)": "Extraction audio et vidéo (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · Enveloppe Android pour yt-dlp (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Multiplexage et transcodage média (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Moteur de téléchargement multiconnexion (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Extraction de flux (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Vidéo, audio et ExoPlayer (Apache 2.0)"
 }

@@ -650,8 +650,8 @@ fun UpdatesScreen(
 
     val state = Updater.state.value
     val rel = Updater.latest.value
-    val autoCheckOn = remember(toggleVersion) { Prefs.autoUpdate }
-    val preReleaseOn = remember(toggleVersion) { Prefs.updateIncludePreRelease }
+    val autoCheckOn = Prefs.autoUpdate
+    val preReleaseOn = Prefs.updateIncludePreRelease
     val needsNotify = Build.VERSION.SDK_INT >= 33 && autoCheckOn && !hasNotifyPerm
     val hasUpdate = state == UpdateState.AVAILABLE ||
         state == UpdateState.DOWNLOADING ||

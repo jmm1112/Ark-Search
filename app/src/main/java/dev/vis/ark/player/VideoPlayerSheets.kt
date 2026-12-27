@@ -241,12 +241,12 @@ internal fun VideoOptionsDrawer(
     backgroundAudio: Boolean,
     isFavorite: Boolean = false,
     visibleControls: Set<VideoPlayerControl>,
-    skipAsPrevNext: Boolean,
+    prevNextAsSkip: Boolean,
     onScaleModeChange: (VideoScaleMode) -> Unit,
     onBackgroundAudioChange: (Boolean) -> Unit,
     onToggleFavorite: () -> Unit = {},
     onToggleControlVisible: (VideoPlayerControl, Boolean) -> Unit,
-    onSkipAsPrevNextChange: (Boolean) -> Unit,
+    onPrevNextAsSkipChange: (Boolean) -> Unit,
     onResetLayout: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenAudioTracks: () -> Unit,
@@ -540,7 +540,7 @@ internal fun VideoOptionsDrawer(
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = if (dark) 0.35f else 0.65f), modifier = Modifier.padding(vertical = 4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         DrawerSectionLabel("Player controls".t, cs.primary, modifier = Modifier.weight(1f))
-                        if (visibleControls != VideoPlayerControl.defaultVisible || skipAsPrevNext) {
+                        if (visibleControls != VideoPlayerControl.defaultVisible || prevNextAsSkip) {
                             TextButton(
                                 onClick = onResetLayout,
                                 modifier = Modifier.testTag("video_reset_layout_button"),
@@ -551,10 +551,10 @@ internal fun VideoOptionsDrawer(
                     }
 
                     DrawerSwitchRow(
-                        label = "Use Previous / Next instead of 10s skip".t,
-                        subtitle = "Replaces 10-second jump buttons in the center".t,
-                        checked = skipAsPrevNext,
-                        onCheckedChange = onSkipAsPrevNextChange,
+                        label = "Use 10s skip instead of Previous / Next".t,
+                        subtitle = "Replaces Previous / Next buttons in the center".t,
+                        checked = prevNextAsSkip,
+                        onCheckedChange = onPrevNextAsSkipChange,
                         testTag = "video_toggle_skip_prev_next",
                     )
 

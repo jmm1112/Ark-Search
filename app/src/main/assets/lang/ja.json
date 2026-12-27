@@ -2379,5 +2379,13 @@
   "Not initialized yet": "まだ初期化されていません",
   "Update channel": "更新チャンネル",
   "Stable": "安定版",
-  "Nightly": "ナイトリー"
+  "Nightly": "ナイトリー",
+  "Use 10s skip instead of Previous / Next": "前へ / 次への代わりに10秒スキップを使う",
+  "Replaces Previous / Next buttons in the center": "中央の前へ / 次へボタンを置き換えます",
+  "Media & video extraction (Unlicense)": "メディア・動画抽出 (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · yt-dlp 用 Android ラッパー (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "メディアの多重化と変換 (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "マルチ接続ダウンロードエンジン (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · ストリーム抽出 (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 動画・音声・ExoPlayer (Apache 2.0)"
 }

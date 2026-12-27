@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Zatím neinicializováno",
   "Update channel": "Kanál aktualizací",
   "Stable": "Stabilní",
-  "Nightly": "Noční"
+  "Nightly": "Noční",
+  "Use 10s skip instead of Previous / Next": "Použít skok o 10 s místo Předchozí / Další",
+  "Replaces Previous / Next buttons in the center": "Nahradí tlačítka Předchozí / Další uprostřed",
+  "Media & video extraction (Unlicense)": "Extrakce médií a videa (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · Android obal pro yt-dlp (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Muxování a převod médií (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Vícevláknový engine stahování (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Extrakce streamů (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Video, audio a ExoPlayer (Apache 2.0)"
 }

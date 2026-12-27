@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Ще не ініціалізовано",
   "Update channel": "Канал оновлень",
   "Stable": "Стабільний",
-  "Nightly": "Нічний"
+  "Nightly": "Нічний",
+  "Use 10s skip instead of Previous / Next": "Перемотка на 10 с замість Попереднє / Наступне",
+  "Replaces Previous / Next buttons in the center": "Замінює кнопки Попереднє / Наступне в центрі",
+  "Media & video extraction (Unlicense)": "Видобування медіа та відео (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · Android-обгортка для yt-dlp (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Муксування та перекодування медіа (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Багатопотоковий рушій завантажень (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Видобування потоків (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Відео, аудіо та ExoPlayer (Apache 2.0)"
 }

@@ -71,6 +71,7 @@ data class ArkVideoState(
     val resumeNonce: Int = 0,
     val endedWithoutNextNonce: Int = 0,
     val errorMessage: String? = null,
+    val prefsRevision: Int = 0,
     val isActive: Boolean = false,
 )
 
@@ -162,6 +163,7 @@ object ArkVideoHub {
             speed = speed,
             backgroundAudio = bgAudio,
             isFavorite = fav,
+            prefsRevision = cur.prefsRevision + 1,
         )
         syncMediaButtonPreferences()
         if (bgAudio) startServiceIfEnabled(context) else stopService(context)

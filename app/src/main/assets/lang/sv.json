@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Inte initierad ännu",
   "Update channel": "Uppdateringskanal",
   "Stable": "Stabil",
-  "Nightly": "Nightly"
+  "Nightly": "Nightly",
+  "Use 10s skip instead of Previous / Next": "Använd 10 s hopp i stället för Föregående / Nästa",
+  "Replaces Previous / Next buttons in the center": "Ersätter knapparna Föregående / Nästa i mitten",
+  "Media & video extraction (Unlicense)": "Media- och videoextraktion (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · Android-wrapper för yt-dlp (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Mediamuxning och omkodning (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Nedladdningsmotor med flera anslutningar (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Strömextraktion (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Video, ljud och ExoPlayer (Apache 2.0)"
 }

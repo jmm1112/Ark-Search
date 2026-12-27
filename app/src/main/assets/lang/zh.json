@@ -2379,5 +2379,13 @@
   "Not initialized yet": "尚未初始化",
   "Update channel": "更新通道",
   "Stable": "稳定版",
-  "Nightly": "每夜版"
+  "Nightly": "每夜版",
+  "Use 10s skip instead of Previous / Next": "使用 10 秒跳转替代上一个 / 下一个",
+  "Replaces Previous / Next buttons in the center": "替换中央的上一个 / 下一个按钮",
+  "Media & video extraction (Unlicense)": "媒体与视频提取 (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · yt-dlp Android 封装 (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "媒体混流与转码 (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "多线程下载引擎 (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · 媒体流提取 (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 视频、音频与 ExoPlayer (Apache 2.0)"
 }

@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Δεν έχει αρχικοποιηθεί ακόμη",
   "Update channel": "Κανάλι ενημερώσεων",
   "Stable": "Σταθερή",
-  "Nightly": "Nightly"
+  "Nightly": "Nightly",
+  "Use 10s skip instead of Previous / Next": "Άλμα 10 δευτ. αντί για Προηγούμενο / Επόμενο",
+  "Replaces Previous / Next buttons in the center": "Αντικαθιστά τα κουμπιά Προηγούμενο / Επόμενο στο κέντρο",
+  "Media & video extraction (Unlicense)": "Εξαγωγή πολυμέσων & βίντεο (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · Android wrapper για yt-dlp (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Μείξη & διακωδικοποίηση πολυμέσων (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Μηχανή λήψης πολλαπλών συνδέσεων (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Εξαγωγή ροών (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Βίντεο, ήχος & ExoPlayer (Apache 2.0)"
 }

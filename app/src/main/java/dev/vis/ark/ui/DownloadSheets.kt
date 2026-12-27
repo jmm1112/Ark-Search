@@ -684,9 +684,9 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
         ytdlpVersion = withContext(Dispatchers.IO) { YtdlpEngine.installedVersion(ctx) }
         ytdlpVersionLoading = false
     }
-    var speedLimitKbps by remember { mutableIntStateOf(Prefs.downloadSpeedLimitKbps) }
-    var maxConnections by remember { mutableIntStateOf(Prefs.downloadMaxConnections) }
-    var maxConcurrent by remember { mutableIntStateOf(Prefs.downloadMaxConcurrent) }
+    val speedLimitKbps = Prefs.downloadSpeedLimitKbps
+    val maxConnections = Prefs.downloadMaxConnections
+    val maxConcurrent = Prefs.downloadMaxConcurrent
     val speedChoices = remember { listOf(0, 512, 1024, 2048, 5120, 10240) }
     val connChoices = remember { listOf(2, 4, 6, 8) }
     val concurrentChoices = remember { listOf(1, 2, 3, 4) }
@@ -958,7 +958,6 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                     ToggleButton(
                                         checked = speedLimitKbps == limit,
                                         onCheckedChange = {
-                                            speedLimitKbps = limit
                                             Prefs.downloadSpeedLimitKbps = limit
                                             DownloadEngine.speedLimiter.setLimitKbps(limit)
                                         },
@@ -1001,7 +1000,6 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                             ToggleButton(
                                 checked = maxConnections == n,
                                 onCheckedChange = {
-                                    maxConnections = n
                                     Prefs.downloadMaxConnections = n
                                 },
                                 shapes = when (i) {
@@ -1039,7 +1037,6 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                             ToggleButton(
                                 checked = maxConcurrent == n,
                                 onCheckedChange = {
-                                    maxConcurrent = n
                                     Prefs.downloadMaxConcurrent = n
                                     Downloads.pumpQueue(ctx)
                                 },

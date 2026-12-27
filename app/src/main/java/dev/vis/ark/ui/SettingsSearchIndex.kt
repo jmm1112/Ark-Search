@@ -783,6 +783,12 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         directScreen = Screen.DownloadSettings, englishTitle = "Update site extractors",
     ))
     add(SettingsSearchEntry(
+        title = "Update channel".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "yt-dlp ytdlp stable nightly channel extractor version update",
+        directScreen = Screen.DownloadSettings, englishTitle = "Update channel",
+        status = { if (Prefs.mediaYtdlpNightly) "Nightly".t else "Stable".t },
+    ))
+    add(SettingsSearchEntry(
         title = "Link & playlist".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
         keywords = "batch download paste url playlist links quality",
         directScreen = Screen.BatchDownload, englishTitle = "Link & playlist",
@@ -791,6 +797,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         title = "Local media".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
         keywords = "videos audio music photos gallery playlists folders player",
         directScreen = Screen.LocalMedia, englishTitle = "Local media",
+    ))
+    add(SettingsSearchEntry(
+        title = "Use 10s skip instead of Previous / Next".t, subtitle = "Local media".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "video player skip 10s rewind forward previous next controls buttons",
+        directScreen = Screen.LocalMedia, englishTitle = "Use 10s skip instead of Previous / Next",
+        toggle = { dev.vis.ark.player.PlayerPrefs.getVideoPrevNextAsSkip(Browser.app) },
+        onToggle = { on, ctx -> dev.vis.ark.player.PlayerPrefs.setVideoPrevNextAsSkip(ctx, on) },
     ))
     add(SettingsSearchEntry(
         title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
@@ -954,7 +967,7 @@ private val SEARCH_SYNONYMS: Map<String, Set<String>> = buildMap {
         setOf("glass", "blur", "frosted"),
         setOf("update", "updates", "changelog", "release", "version", "history"),
         setOf("media", "video", "videos", "audio", "music", "photo", "photos", "gallery"),
-        setOf("download", "downloads", "throttle", "extractor", "playlist"),
+        setOf("download", "downloads", "throttle", "extractor", "playlist", "ytdlp", "nightly", "stable"),
     )
     for (g in groups) {
         for (term in g) put(term, g)

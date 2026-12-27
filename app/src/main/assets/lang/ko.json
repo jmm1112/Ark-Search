@@ -2379,5 +2379,13 @@
   "Not initialized yet": "아직 초기화되지 않음",
   "Update channel": "업데이트 채널",
   "Stable": "안정판",
-  "Nightly": "나이틀리"
+  "Nightly": "나이틀리",
+  "Use 10s skip instead of Previous / Next": "이전 / 다음 대신 10초 이동 사용",
+  "Replaces Previous / Next buttons in the center": "중앙의 이전 / 다음 버튼을 대체합니다",
+  "Media & video extraction (Unlicense)": "미디어 및 동영상 추출 (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · yt-dlp Android 래퍼 (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "미디어 먹싱 및 트랜스코딩 (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "다중 연결 다운로드 엔진 (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · 스트림 추출 (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 동영상, 오디오 및 ExoPlayer (Apache 2.0)"
 }

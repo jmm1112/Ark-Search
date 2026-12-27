@@ -140,7 +140,12 @@ fun VideoPlayerScreen(
     val bgAudioEnabled = state.backgroundAudio
     val isFavorite = state.isFavorite
     var visibleControls by remember { mutableStateOf(PlayerPrefs.getVisibleVideoControls(ctx)) }
-    var skipAsPrevNext by remember { mutableStateOf(PlayerPrefs.getVideoSkipAsPrevNext(ctx)) }
+    var prevNextAsSkip by remember { mutableStateOf(PlayerPrefs.getVideoPrevNextAsSkip(ctx)) }
+    LaunchedEffect(state.prefsRevision) {
+        prevNextAsSkip = PlayerPrefs.getVideoPrevNextAsSkip(ctx)
+        visibleControls = PlayerPrefs.getVisibleVideoControls(ctx)
+        scaleMode = PlayerPrefs.getScaleMode(ctx)
+    }
     var isLandscape by remember { mutableStateOf(false) }
     var controlsLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -736,25 +741,28 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Center Expressive Transport Controls (wave slider, squircle play/pause, and 10s jump design preserved)
+                // Center Expressive Transport Controls (wave slider, squircle play/pause, and Previous/Next or 10s skip)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(22.dp),
                     modifier = Modifier.align(Alignment.Center),
                 ) {
-                    if (!skipAsPrevNext && playlist.size > 1 && currentIndex > 0) {
+                    if (prevNextAsSkip) {
                         Surface(
-                            onClick = { ArkVideoHub.jumpToIndex(currentIndex - 1) },
+                            onClick = {
+                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
+                                ArkVideoHub.seekTo(target)
+                                hideNonce++
+                            },
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.48f),
-                            modifier = Modifier.size(48.dp),
+                            color = Color.Black.copy(alpha = 0.50f),
+                            modifier = Modifier.size(56.dp).testTag("video_replay_10_button"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                MIcon(Sym.SkipPrevious, "Previous video".t, tint = Color.White)
+                                Icon(PlayerIcons.Replay10, contentDescription = "Back 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
                             }
                         }
-                    }
-                    if (skipAsPrevNext) {
+                    } else {
                         val hasPrev = playlist.size > 1 && currentIndex > 0
                         Surface(
                             onClick = {
@@ -777,21 +785,6 @@ fun VideoPlayerScreen(
                                 )
                             }
                         }
-                    } else {
-                        Surface(
-                            onClick = {
-                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
-                                ArkVideoHub.seekTo(target)
-                                hideNonce++
-                            },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            modifier = Modifier.size(56.dp).testTag("video_replay_10_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PlayerIcons.Replay10, contentDescription = "Back 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
-                            }
-                        }
                     }
                     SquirclePlayButton(
                         isPlaying = isPlaying,
@@ -805,7 +798,22 @@ fun VideoPlayerScreen(
                         contentColor = cs.onPrimary,
                         testTag = "video_play_pause_button",
                     )
-                    if (skipAsPrevNext) {
+                    if (prevNextAsSkip) {
+                        Surface(
+                            onClick = {
+                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
+                                ArkVideoHub.seekTo(target)
+                                hideNonce++
+                            },
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.50f),
+                            modifier = Modifier.size(56.dp).testTag("video_forward_10_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(PlayerIcons.Forward10, contentDescription = "Forward 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    } else {
                         val hasNext = playlist.size > 1 && currentIndex < playlist.lastIndex
                         Surface(
                             onClick = {
@@ -826,33 +834,6 @@ fun VideoPlayerScreen(
                                     Modifier.size(28.dp),
                                     tint = if (hasNext) cs.primary else Color.White.copy(alpha = 0.35f),
                                 )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            onClick = {
-                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
-                                ArkVideoHub.seekTo(target)
-                                hideNonce++
-                            },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            modifier = Modifier.size(56.dp).testTag("video_forward_10_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PlayerIcons.Forward10, contentDescription = "Forward 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                    }
-                    if (!skipAsPrevNext && playlist.size > 1 && currentIndex < playlist.lastIndex) {
-                        Surface(
-                            onClick = { ArkVideoHub.jumpToIndex(currentIndex + 1) },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.48f),
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                MIcon(Sym.SkipNext, "Next video".t, tint = Color.White)
                             }
                         }
                     }
@@ -1029,7 +1010,7 @@ fun VideoPlayerScreen(
                 backgroundAudio = bgAudioEnabled,
                 isFavorite = isFavorite,
                 visibleControls = visibleControls,
-                skipAsPrevNext = skipAsPrevNext,
+                prevNextAsSkip = prevNextAsSkip,
                 onScaleModeChange = {
                     scaleMode = it
                     PlayerPrefs.setScaleMode(ctx, it)
@@ -1053,15 +1034,15 @@ fun VideoPlayerScreen(
                     visibleControls = next
                     PlayerPrefs.setVisibleVideoControls(ctx, next)
                 },
-                onSkipAsPrevNextChange = { enabled ->
-                    skipAsPrevNext = enabled
-                    PlayerPrefs.setVideoSkipAsPrevNext(ctx, enabled)
+                onPrevNextAsSkipChange = { enabled ->
+                    prevNextAsSkip = enabled
+                    PlayerPrefs.setVideoPrevNextAsSkip(ctx, enabled)
                 },
                 onResetLayout = {
                     visibleControls = VideoPlayerControl.defaultVisible
-                    skipAsPrevNext = false
+                    prevNextAsSkip = false
                     PlayerPrefs.setVisibleVideoControls(ctx, VideoPlayerControl.defaultVisible)
-                    PlayerPrefs.setVideoSkipAsPrevNext(ctx, false)
+                    PlayerPrefs.setVideoPrevNextAsSkip(ctx, false)
                 },
                 onOpenSpeed = { showSpeedSheet = true },
                 onOpenAudioTracks = { showAudioTracksSheet = true },

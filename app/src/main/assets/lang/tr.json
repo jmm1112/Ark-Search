@@ -2379,5 +2379,13 @@
   "Not initialized yet": "Henüz başlatılmadı",
   "Update channel": "Güncelleme kanalı",
   "Stable": "Kararlı",
-  "Nightly": "Nightly"
+  "Nightly": "Nightly",
+  "Use 10s skip instead of Previous / Next": "Önceki / Sonraki yerine 10 sn atlama kullan",
+  "Replaces Previous / Next buttons in the center": "Ortadaki Önceki / Sonraki düğmelerini değiştirir",
+  "Media & video extraction (Unlicense)": "Medya ve video çıkarımı (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · yt-dlp Android sarmalayıcısı (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "Medya birleştirme ve dönüştürme (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "Çoklu bağlantılı indirme motoru (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Akış çıkarımı (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Video, ses ve ExoPlayer (Apache 2.0)"
 }

@@ -294,6 +294,7 @@ object PlayerPrefs {
     private const val KEY_BG_VIDEO_AUDIO = "video_bg_audio"
     private const val KEY_VISIBLE_CONTROLS = "video_visible_controls"
     private const val KEY_SKIP_AS_PREV_NEXT = "video_skip_as_prev_next"
+    private const val KEY_PREV_NEXT_AS_SKIP = "video_prev_next_as_skip"
     private const val KEY_LM_VIDEO_VIEW = "local_media_video_view"
     private const val KEY_LM_SORT = "local_media_sort"
     private const val KEY_LM_AUDIO_SECTION = "local_media_audio_section"
@@ -375,10 +376,19 @@ object PlayerPrefs {
         touchAndNotify(ctx)
     }
 
-    fun getVideoSkipAsPrevNext(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SKIP_AS_PREV_NEXT, false)
-    fun setVideoSkipAsPrevNext(ctx: Context, enabled: Boolean) {
-        prefs(ctx).edit().putBoolean(KEY_SKIP_AS_PREV_NEXT, enabled).apply()
+    fun getVideoPrevNextAsSkip(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_PREV_NEXT_AS_SKIP, false)
+    fun setVideoPrevNextAsSkip(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit()
+            .putBoolean(KEY_PREV_NEXT_AS_SKIP, enabled)
+            .putBoolean(KEY_SKIP_AS_PREV_NEXT, !enabled)
+            .apply()
         touchAndNotify(ctx)
+        runCatching { ArkVideoHub.reloadFromPrefsIfActive(ctx) }
+    }
+
+    fun getVideoSkipAsPrevNext(ctx: Context): Boolean = !getVideoPrevNextAsSkip(ctx)
+    fun setVideoSkipAsPrevNext(ctx: Context, enabled: Boolean) {
+        setVideoPrevNextAsSkip(ctx, !enabled)
     }
 
     fun getEqEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EQ_ENABLED, false)
@@ -611,6 +621,7 @@ object PlayerPrefs {
             .put("bassBoost", getBassBoost(ctx))
             .put("videoVisibleControls", getVisibleVideoControls(ctx).joinToString(",") { it.id })
             .put("videoSkipAsPrevNext", getVideoSkipAsPrevNext(ctx))
+            .put("videoPrevNextAsSkip", getVideoPrevNextAsSkip(ctx))
             .put("localMediaVideoView", getLocalMediaVideoView(ctx).name)
             .put("localMediaSort", getLocalMediaSort(ctx).name)
             .put("localMediaAudioSection", getLocalMediaAudioSection(ctx).name)
@@ -716,7 +727,15 @@ object PlayerPrefs {
                     .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
                 ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
             }
-            if (o.has("videoSkipAsPrevNext")) ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, o.optBoolean("videoSkipAsPrevNext"))
+            if (o.has("videoPrevNextAsSkip")) {
+                val skipMode = o.optBoolean("videoPrevNextAsSkip")
+                ed.putBoolean(KEY_PREV_NEXT_AS_SKIP, skipMode)
+                ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, !skipMode)
+            } else if (o.has("videoSkipAsPrevNext")) {
+                val prevNext = o.optBoolean("videoSkipAsPrevNext")
+                ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, prevNext)
+                ed.putBoolean(KEY_PREV_NEXT_AS_SKIP, !prevNext)
+            }
             o.optString("localMediaVideoView").takeIf { v -> LocalMediaVideoView.entries.any { it.name == v } }?.let {
                 ed.putString(KEY_LM_VIDEO_VIEW, it)
             }

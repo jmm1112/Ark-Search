@@ -2391,5 +2391,13 @@
   "Not initialized yet": "ଏପର୍ଯ୍ୟନ୍ତ ଆରମ୍ଭ ହୋଇନାହିଁ",
   "Update channel": "ଅପଡେଟ୍ ଚ୍ୟାନେଲ୍",
   "Stable": "ସ୍ଥିର",
-  "Nightly": "ନାଇଟ୍ଲି"
+  "Nightly": "ନାଇଟ୍ଲି",
+  "Use 10s skip instead of Previous / Next": "ପୂର୍ବ / ପରବର୍ତ୍ତୀ ବଦଳରେ 10 ସେକେଣ୍ଡ ସ୍କିପ୍ ବ୍ୟବହାର କରନ୍ତୁ",
+  "Replaces Previous / Next buttons in the center": "ମଝିରେ ଥିବା ପୂର୍ବ / ପରବର୍ତ୍ତୀ ବଟନ୍ ବଦଳାଇଥାଏ",
+  "Media & video extraction (Unlicense)": "ମିଡିଆ ଓ ଭିଡିଓ ଏକ୍ସଟ୍ରାକ୍ସନ (Unlicense)",
+  "JunkFood02 · Android wrapper for yt-dlp (GPL 3.0)": "JunkFood02 · yt-dlp ପାଇଁ Android ରାପର୍ (GPL 3.0)",
+  "Media muxing & transcoding (LGPL 2.1 / GPL)": "ମିଡିଆ ମକ୍ସିଂ ଓ ଟ୍ରାନ୍ସକୋଡିଂ (LGPL 2.1 / GPL)",
+  "Multi-connection download engine (GPL 2.0)": "ମଲ୍ଟି-କନେକ୍ସନ ଡାଉନଲୋଡ ଇଞ୍ଜିନ (GPL 2.0)",
+  "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · ଷ୍ଟ୍ରିମ୍ ଏକ୍ସଟ୍ରାକ୍ସନ (GPL 3.0)",
+  "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · ଭିଡିଓ, ଅଡିଓ ଓ ExoPlayer (Apache 2.0)"
 }
