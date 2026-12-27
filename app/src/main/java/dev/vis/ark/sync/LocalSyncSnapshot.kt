@@ -89,6 +89,62 @@ internal object LocalSyncSnapshot {
         return out
     }
 
+    private data class TransferTab(
+        val url: String,
+        val title: String,
+        val desktop: Boolean,
+        val pinned: Boolean,
+        val spaceUuid: String,
+        val browseQuery: String? = null,
+        val browseEngine: String? = null,
+        val browseAi: Boolean = true,
+    )
+
+    private fun snapshotProfileTabsForTransfer(ctx: Context, profileId: Int): List<TransferTab> {
+        if (profileId == Prefs.profile) {
+            val live = onMain {
+                if (Prefs.forget) emptyList()
+                else Browser.tabs.filter { !it.private && it.url.isNotBlank() && it.url != "about:blank" }
+                    .map {
+                        TransferTab(
+                            url = it.url,
+                            title = it.displayTitle.ifBlank { it.url },
+                            desktop = it.desktop,
+                            pinned = it.pinned,
+                            spaceUuid = if (it.space > 0) Spaces.uuidOf(it.space) else "",
+                            browseQuery = it.browseQuery?.takeIf { q -> q.isNotBlank() },
+                            browseEngine = it.browseEngineId?.takeIf { e -> e.isNotBlank() },
+                            browseAi = it.browseShowingAi,
+                        )
+                    }
+            }
+            if (live != null) return live
+        }
+        val out = ArrayList<TransferTab>()
+        runCatching {
+            val o = JSONObject(String(tabsFile(ctx, profileId).readFully(), Charsets.UTF_8))
+            val arr = o.optJSONArray("tabs") ?: return@runCatching
+            for (i in 0 until arr.length()) {
+                val t = arr.getJSONObject(i)
+                val url = t.optString("url")
+                if (url.isNotBlank() && url != "about:blank") {
+                    val spaceId = t.optInt("space")
+                    out += TransferTab(
+                        url = url,
+                        title = t.optString("title").ifBlank { url },
+                        desktop = t.optBoolean("desktop"),
+                        pinned = t.optBoolean("pinned"),
+                        spaceUuid = if (spaceId > 0) onMain { Spaces.uuidOf(spaceId) }.orEmpty() else "",
+                        browseQuery = t.optString("browseQuery").takeIf { it.isNotBlank() && it != "null" },
+                        browseEngine = t.optString("browseEngine").takeIf { it.isNotBlank() && it != "null" },
+                        browseAi = t.optBoolean("browseAi", true),
+                    )
+                }
+            }
+        }
+        return out
+    }
+
     /** Builds an encrypted payload snapshot for either ongoing sync or one-time transfer. */
     fun buildEnvelope(
         ctx: Context,
@@ -289,8 +345,19 @@ internal object LocalSyncSnapshot {
                 }
                 if ("tabs" in engines) {
                     val tabsArr = JSONArray()
-                    snapshotProfileTabs(ctx, p.id).forEach { tab ->
-                        tabsArr.put(JSONObject().put("url", tab.url).put("title", tab.title))
+                    snapshotProfileTabsForTransfer(ctx, p.id).forEach { tab ->
+                        val tabObj = JSONObject()
+                            .put("url", tab.url)
+                            .put("title", tab.title)
+                            .put("desktop", tab.desktop)
+                            .put("pinned", tab.pinned)
+                        if (tab.spaceUuid.isNotBlank()) tabObj.put("spaceUuid", tab.spaceUuid)
+                        tab.browseQuery?.takeIf { it.isNotBlank() }?.let { q ->
+                            tabObj.put("browseQuery", q)
+                            tab.browseEngine?.takeIf { it.isNotBlank() }?.let { tabObj.put("browseEngine", it) }
+                            tabObj.put("browseAi", tab.browseAi)
+                        }
+                        tabsArr.put(tabObj)
                     }
                     po.put("tabs", tabsArr)
                 }
@@ -894,15 +961,33 @@ internal object LocalSyncSnapshot {
                     if (tabs.length() > 0) {
                         if (targetId == Prefs.profile) {
                             onMain {
+                                Spaces.load()
                                 val existingUrls = Browser.tabs.mapTo(HashSet()) { LocalSyncMerge.normalizeUrlKey(it.url) }
+                                var addedAny = false
                                 for (j in 0 until tabs.length()) {
                                     val to = tabs.getJSONObject(j)
                                     val u = to.optString("url")
                                     if (u.isNotBlank() && existingUrls.add(LocalSyncMerge.normalizeUrlKey(u))) {
-                                        Browser.newTab(u, private = false, select = false)
+                                        val spUuid = to.optString("spaceUuid")
+                                        val resolvedSpace = if (spUuid.isNotBlank()) Spaces.idForUuid(spUuid) else 0
+                                        val created = Browser.newTab(
+                                            u,
+                                            private = false,
+                                            select = false,
+                                            spaceOverride = resolvedSpace,
+                                        )
+                                        if (to.optBoolean("desktop")) created.desktop = true
+                                        if (to.optBoolean("pinned")) created.pinned = true
+                                        to.optString("browseQuery").takeIf { it.isNotBlank() && it != "null" }?.let { q ->
+                                            created.browseQuery = q
+                                            created.browseEngineId = to.optString("browseEngine").takeIf { it.isNotBlank() && it != "null" }
+                                            created.browseShowingAi = to.optBoolean("browseAi", true)
+                                        }
                                         tabsImported++
+                                        addedAny = true
                                     }
                                 }
+                                if (addedAny) Browser.save()
                             }
                         } else {
                             File(ctx.filesDir, Profiles.sessionDir(targetId)).mkdirs()
@@ -920,14 +1005,23 @@ internal object LocalSyncSnapshot {
                                 val to = tabs.getJSONObject(j)
                                 val u = to.optString("url")
                                 if (u.isBlank() || !existingUrls.add(LocalSyncMerge.normalizeUrlKey(u))) continue
-                                list.put(
-                                    JSONObject()
-                                        .put("id", nextId++)
-                                        .put("url", u)
-                                        .put("title", to.optString("title").ifBlank { u })
-                                        .put("desktop", false)
-                                        .put("space", 0),
-                                )
+                                val spUuid = to.optString("spaceUuid")
+                                val resolvedSpace = if (spUuid.isNotBlank()) onMain { Spaces.idForUuid(spUuid) } ?: 0 else 0
+                                val restoredTab = JSONObject()
+                                    .put("id", nextId++)
+                                    .put("url", u)
+                                    .put("title", to.optString("title").ifBlank { u })
+                                    .put("desktop", to.optBoolean("desktop"))
+                                    .put("pinned", to.optBoolean("pinned"))
+                                    .put("space", resolvedSpace)
+                                to.optString("browseQuery").takeIf { it.isNotBlank() && it != "null" }?.let { q ->
+                                    restoredTab.put("browseQuery", q)
+                                    to.optString("browseEngine").takeIf { it.isNotBlank() && it != "null" }?.let {
+                                        restoredTab.put("browseEngine", it)
+                                    }
+                                    restoredTab.put("browseAi", to.optBoolean("browseAi", true))
+                                }
+                                list.put(restoredTab)
                                 tabsImported++
                             }
                             val out = f.startWrite()

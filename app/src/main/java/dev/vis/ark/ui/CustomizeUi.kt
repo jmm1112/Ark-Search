@@ -43,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,10 +87,37 @@ fun CustomizePanel(tab: Tab?, open: Boolean, onPick: (mode: String) -> Unit, onC
     ) {
         if (open) BackHandler(onBack = onClose)
         BoxWithConstraints(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+            val cs = MaterialTheme.colorScheme
+            val glass = LocalGlass.current != null
+            val dark = isAppDark()
+            val sheetShape = RoundedCornerShape(topStart = rd(36.dp), topEnd = rd(36.dp))
+            val sheetBg = cs.surfaceContainer
             Surface(
-                shape = RoundedCornerShape(topStart = rd(36.dp), topEnd = rd(36.dp)), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 12.dp,
-                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().height((maxHeight * 0.5f).coerceAtLeast(260.dp).coerceAtMost(maxHeight)),
-            ) { if (tab != null) CustomizeContent(tab, onPick, onClose) }
+                shape = sheetShape,
+                color = if (glass) Color.Transparent else sheetBg,
+                shadowElevation = if (glass) 0.dp else 12.dp,
+                border = if (glass) glassPopupBorder(alpha = 0.44f, dark = dark) else null,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .height((maxHeight * 0.5f).coerceAtLeast(260.dp).coerceAtMost(maxHeight))
+                    .then(
+                        if (glass) {
+                            Modifier.glass(
+                                color = sheetBg,
+                                shape = sheetShape,
+                                fade = if (Prefs.glassFade) ({ GLASS_FADE_DP }) else null,
+                                clipFade = true,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                CompositionLocalProvider(LocalInGlass provides glass) {
+                    if (tab != null) CustomizeContent(tab, onPick, onClose)
+                }
+            }
         }
     }
 }

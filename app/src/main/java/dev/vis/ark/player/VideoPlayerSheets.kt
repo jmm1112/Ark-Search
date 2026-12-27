@@ -74,6 +74,7 @@ import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
 import dev.vis.ark.ui.arcSheetContainerColor
+import dev.vis.ark.ui.arkGlassToggleButtonColors
 import dev.vis.ark.ui.isAppDark
 import kotlin.math.abs
 
@@ -118,6 +119,7 @@ internal fun VideoSpeedSheet(
                             ToggleButton(
                                 checked = abs(speed - preset) < 0.02f,
                                 onCheckedChange = { onSpeedChange(preset) },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = when (i) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     rowPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -467,6 +469,7 @@ internal fun VideoOptionsDrawer(
                                     ToggleButton(
                                         checked = scaleMode == mode,
                                         onCheckedChange = { onScaleModeChange(mode) },
+                                        colors = arkGlassToggleButtonColors(),
                                         shapes = when (i) {
                                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                             rowModes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()

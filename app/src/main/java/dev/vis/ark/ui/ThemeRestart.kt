@@ -31,9 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 
 /**
@@ -119,16 +121,31 @@ fun ThemeRestartPromptCard(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val glass = LocalGlass.current != null
+    val cardShape = RoundedCornerShape(rd(28.dp))
+    val cardBg = cs.surfaceContainerHigh
     Surface(
-        shape = RoundedCornerShape(rd(28.dp)),
-        color = cs.surfaceContainerHigh,
+        shape = cardShape,
+        color = if (glass) Color.Transparent else cardBg,
         contentColor = cs.onSurface,
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
+        tonalElevation = if (glass) 0.dp else 6.dp,
+        shadowElevation = if (glass) 0.dp else 10.dp,
+        border = if (glass) glassPopupBorder(alpha = 0.44f, dark = isAppDark()) else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
         modifier = modifier
             .widthIn(max = 520.dp)
             .fillMaxWidth()
+            .then(
+                if (glass) {
+                    Modifier.glass(
+                        color = cardBg,
+                        shape = cardShape,
+                        fade = if (Prefs.glassFade) ({ GLASS_FADE_DP }) else null,
+                        clipFade = true,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .testTag("theme_restart_prompt_card"),
     ) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {

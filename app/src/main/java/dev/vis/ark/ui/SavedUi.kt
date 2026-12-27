@@ -158,7 +158,7 @@ fun AddToContent(
                 if (!added) onDone()
             },
             shape = segmentShape(0, 5),
-            color = if (bookmark != null) cs.primaryContainer else cs.surfaceContainerHighest,
+            color = if (bookmark != null) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
             contentColor = if (bookmark != null) cs.onPrimaryContainer else cs.onSurface,
             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("add_to_bookmark_row"),
         ) {
@@ -272,7 +272,7 @@ private fun AddToActionRow(
     Surface(
         onClick = onClick,
         shape = segmentShape(index, count),
-        color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+        color = if (active) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
         contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag(tag),
     ) {

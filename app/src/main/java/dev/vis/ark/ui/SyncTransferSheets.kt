@@ -138,7 +138,7 @@ fun AddDeviceSheet(
                 val session = LocalSync.pairingSession
                 Surface(
                     shape = RoundedCornerShape(rd(24.dp)),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -229,7 +229,7 @@ fun AddDeviceSheet(
                 if (candidates.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(rd(20.dp)),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -247,7 +247,7 @@ fun AddDeviceSheet(
                         val picked = selectedNearby?.id == dev.id || (selectedNearby == null && dev.mode == "pair")
                         Surface(
                             shape = segmentShape(idx, candidates.size),
-                            color = if (picked) cs.primaryContainer else cs.surfaceContainerHighest,
+                            color = if (picked) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 2.dp)
@@ -528,7 +528,7 @@ fun OneTimeTransferSheet(
                 if (targets.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(rd(20.dp)),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -545,7 +545,7 @@ fun OneTimeTransferSheet(
                     targets.forEachIndexed { idx, dev ->
                         Surface(
                             shape = segmentShape(idx, targets.size),
-                            color = cs.surfaceContainerHighest,
+                            color = cs.surfaceContainerHighest.glassy,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         ) {
                             Row(
@@ -619,7 +619,7 @@ fun OneTimeTransferSheet(
                     val receiveQr = LocalSync.oneTimeReceiveQrPayload()
                     Surface(
                         shape = RoundedCornerShape(rd(24.dp)),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(

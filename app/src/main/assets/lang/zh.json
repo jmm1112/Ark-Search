@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "多线程下载引擎 (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · 媒体流提取 (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 视频、音频与 ExoPlayer (Apache 2.0)",
-  "Icons": "图标"
+  "Icons": "图标",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "选择主菜单列表中显示的项目、“更多”中的项目及其顺序。长按菜单中的任意快捷磁贴即可替换。",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "自定义网站：重塑样式代码由 meowarex · git.cafe/meowarex 提供，部分内容来自 Zen Browser（MPL 2.0）",
+  "Dark sites": "深色网站",
+  "Hide from menu": "从菜单中隐藏",
+  "Main": "主菜单",
+  "Main menu": "主菜单",
+  "Move to main menu": "移至主菜单",
+  "Move under More": "移至“更多”",
+  "Nothing in the main menu list.": "主菜单列表中没有项目。",
+  "Nothing under More.": "“更多”中没有项目。",
+  "Sync open tabs, pins, and passwords with Firefox": "与 Firefox 同步打开的标签页、固定网站和密码",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "与移动书签中的“Ark Pins”文件夹同步",
+  "Active slots": "当前槽位",
+  "Choose a tool": "选择工具",
+  "Show 8 quick tiles instead of 4": "显示 8 个快捷磁贴（而不是 4 个）",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "点按上方槽位进行切换，或在下方选择工具进行替换。"
 }

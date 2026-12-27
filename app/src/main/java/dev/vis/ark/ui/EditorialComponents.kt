@@ -621,7 +621,7 @@ fun EditorialKeyFactsStrip(
         items(facts) { fact ->
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.widthIn(min = 112.dp, max = 210.dp),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
@@ -668,7 +668,7 @@ fun UnifiedSummaryCard(
     }
     Surface(
         shape = RoundedCornerShape(rd(26.dp)),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = modifier.fillMaxWidth().testTag("unified_summary_card"),
     ) {
         SelectionContainer {
@@ -830,7 +830,7 @@ fun EditorialSectionCard(
 
     Surface(
         shape = RoundedCornerShape(rd(26.dp)),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = modifier.fillMaxWidth().testTag("editorial_section_card"),
     ) {
         SelectionContainer {
@@ -1221,13 +1221,15 @@ fun FloatingArkSearchPill(
         label = "arkPillEngScale",
     )
 
+    val glass = LocalGlass.current != null
     MaterialTheme(colorScheme = pillScheme) {
     Surface(
         shape = CircleShape,
-        color = pillBg,
-        shadowElevation = 10.dp,
-        tonalElevation = 6.dp,
+        color = if (glass) Color.Transparent else pillBg,
+        shadowElevation = if (glass) 0.dp else 10.dp,
+        tonalElevation = if (glass) 0.dp else 6.dp,
         modifier = modifier
+            .then(if (glass) Modifier.glass(pillBg, CircleShape) else Modifier)
             .border(1.dp, pillBorder, CircleShape)
             .testTag("floating_ark_search_pill"),
     ) {
@@ -1501,7 +1503,7 @@ fun EditorialThinkingPill(
 
     Surface(
         shape = RoundedCornerShape(rd(20.dp)),
-        color = cs.surfaceContainerHigh,
+        color = cs.surfaceContainerHigh.glassy,
         modifier = modifier.fillMaxWidth().testTag("editorial_thinking_pill"),
     ) {
         Column(Modifier.fillMaxWidth()) {

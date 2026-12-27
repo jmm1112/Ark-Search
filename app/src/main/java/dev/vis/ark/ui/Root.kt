@@ -1174,11 +1174,12 @@ fun ArkRoot(activity: MainActivity) {
                 if (tab != null && shownPinch.value > 0.02f && !coverUp && sheet == null && voiceRequest == null) {
                     val p = shownPinch.value.coerceIn(0f, 1f)
                     val ready = p >= 1f
+                    val pinchBg = if (ready) cs.primaryContainer else cs.surfaceContainerHighest
                     androidx.compose.material3.Surface(
                         shape = CircleShape,
-                        color = if (ready) cs.primaryContainer else cs.surfaceContainerHighest,
+                        color = if (glass) androidx.compose.ui.graphics.Color.Transparent else pinchBg,
                         contentColor = if (ready) cs.onPrimaryContainer else cs.onSurface,
-                        shadowElevation = 8.dp,
+                        shadowElevation = if (glass) 0.dp else 8.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 20.dp)
@@ -1186,7 +1187,8 @@ fun ArkRoot(activity: MainActivity) {
                                 alpha = (p * 1.6f).coerceIn(0f, 1f)
                                 val s = 0.86f + 0.14f * p
                                 scaleX = s; scaleY = s
-                            },
+                            }
+                            .then(if (glass) Modifier.glass(pinchBg, CircleShape) else Modifier),
                     ) {
                         androidx.compose.foundation.layout.Row(
                             Modifier.padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
@@ -2130,7 +2132,13 @@ private fun ListenPill(activity: MainActivity, t: dev.vis.ark.browser.Tab, modif
     val cs = MaterialTheme.colorScheme
     val L = dev.vis.ark.browser.Listen
     val mine = L.tab === t
-    androidx.compose.material3.Surface(shape = CircleShape, color = cs.primaryContainer, shadowElevation = 6.dp, modifier = modifier) {
+    val glass = LocalGlass.current != null
+    androidx.compose.material3.Surface(
+        shape = CircleShape,
+        color = if (glass) androidx.compose.ui.graphics.Color.Transparent else cs.primaryContainer,
+        shadowElevation = if (glass) 0.dp else 6.dp,
+        modifier = modifier.then(if (glass) Modifier.glass(cs.primaryContainer, CircleShape) else Modifier),
+    ) {
         androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!mine) {
                 androidx.compose.material3.TextButton(onClick = { L.start(activity, t) }) {
@@ -2160,15 +2168,17 @@ private fun BackgroundMediaPill(
     onStop: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val glass = LocalGlass.current != null
     androidx.compose.material3.Surface(
         onClick = onJump,
         shape = CircleShape,
-        color = cs.surfaceContainerHighest,
+        color = if (glass) androidx.compose.ui.graphics.Color.Transparent else cs.surfaceContainerHighest,
         contentColor = cs.onSurface,
-        shadowElevation = 6.dp,
-        tonalElevation = 2.dp,
+        shadowElevation = if (glass) 0.dp else 6.dp,
+        tonalElevation = if (glass) 0.dp else 2.dp,
         modifier = Modifier
             .widthIn(max = if (compactWidth) 220.dp else 320.dp)
+            .then(if (glass) Modifier.glass(cs.surfaceContainerHighest, CircleShape) else Modifier)
             .testTag("background_media_pill"),
     ) {
         androidx.compose.foundation.layout.Row(

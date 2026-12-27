@@ -46,6 +46,8 @@ import dev.vis.ark.ui.ArkModalBottomSheet
 import dev.vis.ark.ui.FitText
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.arkGlassToggleButtonColors
+import dev.vis.ark.ui.glassy
 import dev.vis.ark.ui.rd
 
 @Composable
@@ -87,6 +89,7 @@ internal fun AudioSpeedPitchSheet(
                     ToggleButton(
                         checked = kotlin.math.abs(speed - s) < 0.02f,
                         onCheckedChange = { onChange(s, pitch) },
+                        colors = arkGlassToggleButtonColors(),
                         shapes = when (i) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                             speedPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -167,6 +170,7 @@ internal fun AudioSleepTimerSheet(
                                     onSelectMinutes(min)
                                     onDismiss()
                                 },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = when (i) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     rowMins.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -182,7 +186,7 @@ internal fun AudioSleepTimerSheet(
             }
             Surface(
                 shape = RoundedCornerShape(rd(16.dp)),
-                color = if (endOfTrack) cs.primaryContainer else cs.surfaceContainerHigh,
+                color = if (endOfTrack) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -261,6 +265,7 @@ internal fun AudioEqualizerSheet(
                                 ToggleButton(
                                     checked = state.eqPreset == preset,
                                     onCheckedChange = { onSelectPreset(preset) },
+                                    colors = arkGlassToggleButtonColors(),
                                     shapes = when {
                                         rowPresets.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                         i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -356,7 +361,7 @@ internal fun AudioQueueSheet(
                     Surface(
                         onClick = { onSelectIndex(idx) },
                         shape = RoundedCornerShape(rd(16.dp)),
-                        color = if (active) cs.primaryContainer else cs.surfaceContainerHigh,
+                        color = if (active) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -369,7 +374,7 @@ internal fun AudioQueueSheet(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(rd(10.dp)))
-                                    .background(if (active) cs.primary else cs.surfaceContainerHighest),
+                                    .background(if (active) cs.primary else cs.surfaceContainerHighest.glassy),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(

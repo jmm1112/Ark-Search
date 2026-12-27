@@ -92,6 +92,7 @@ object Spaces {
             updatedAt = System.currentTimeMillis(),
         )
         list += s; save()
+        if (Prefs.isReady) Prefs.lastBackupChanges += 1
         dev.vis.ark.sync.LocalSync.profilesChanged()
         return s
     }
@@ -106,6 +107,7 @@ object Spaces {
             )
             list[i] = next
             save()
+            if (Prefs.isReady) Prefs.lastBackupChanges += 1
             dev.vis.ark.sync.LocalSync.profilesChanged()
         }
     }
@@ -139,6 +141,7 @@ object Spaces {
         DomainRules.removeSpace(id, fromSync = fromSync)
         dev.vis.ark.browser.Browser.save()
         if (!fromSync && removed != null && removed.uuid.isNotBlank()) {
+            if (Prefs.isReady) Prefs.lastBackupChanges += 1
             dev.vis.ark.sync.LocalSync.spaceRemoved(removed.uuid)
         }
     }

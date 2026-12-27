@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "다중 연결 다운로드 엔진 (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · 스트림 추출 (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 동영상, 오디오 및 ExoPlayer (Apache 2.0)",
-  "Icons": "아이콘"
+  "Icons": "아이콘",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "기본 메뉴 목록에 표시할 항목, 더보기에 넣을 항목, 순서를 선택하세요. 메뉴에서 빠른 타일을 길게 눌러 교체할 수 있습니다.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "사이트 사용자 지정: meowarex · git.cafe/meowarex의 리스타일 코드, Zen Browser(MPL 2.0) 일부 포함",
+  "Dark sites": "어두운 사이트",
+  "Hide from menu": "메뉴에서 숨기기",
+  "Main": "기본",
+  "Main menu": "기본 메뉴",
+  "Move to main menu": "기본 메뉴로 이동",
+  "Move under More": "더보기로 이동",
+  "Nothing in the main menu list.": "기본 메뉴 목록에 항목이 없습니다.",
+  "Nothing under More.": "더보기에 항목이 없습니다.",
+  "Sync open tabs, pins, and passwords with Firefox": "열린 탭, 고정 항목, 비밀번호를 Firefox와 동기화",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "모바일 북마크의 “Ark Pins” 폴더와 동기화됨",
+  "Active slots": "활성 슬롯",
+  "Choose a tool": "도구 선택",
+  "Show 8 quick tiles instead of 4": "빠른 타일을 4개 대신 8개 표시",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "위 슬롯을 탭하여 전환하거나 아래 도구를 선택해 교체하세요."
 }

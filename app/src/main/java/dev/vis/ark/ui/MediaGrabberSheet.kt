@@ -262,6 +262,9 @@ fun MediaGrabberSheet(
                         "Ark Downloader".t,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (snapshot.isPrivate) {
                         Spacer(Modifier.width(8.dp))
@@ -269,14 +272,13 @@ fun MediaGrabberSheet(
                             shape = CircleShape,
                             color = cs.tertiaryContainer,
                             contentColor = cs.onTertiaryContainer,
+                            modifier = Modifier.testTag("media_grabber_private_badge"),
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                MIcon(Sym.VisibilityOff, null, Modifier.size(12.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Private".t, style = MaterialTheme.typography.labelSmall)
+                                MIcon(Sym.VisibilityOff, "Private".t, Modifier.size(14.dp))
                             }
                         }
                     }
@@ -414,6 +416,7 @@ fun MediaGrabberSheet(
                         tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
+                    colors = arkGlassToggleButtonColors(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("media_tab_${kind.name.lowercase()}"),
@@ -489,7 +492,7 @@ fun MediaGrabberSheet(
             val errMsg = snapshot.error?.takeIf { it.isNotBlank() }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = if (errMsg != null && snapshot.totalCount > 0) cs.tertiaryContainer else cs.surfaceContainerHighest,
+                color = if (errMsg != null && snapshot.totalCount > 0) cs.tertiaryContainer else cs.surfaceContainerHighest.glassy,
                 contentColor = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurface,
                 modifier = Modifier.fillMaxWidth().testTag(if (showEmptyCard) "media_grabber_empty_card" else "media_grabber_error_card"),
             ) {
@@ -668,6 +671,7 @@ fun MediaGrabberSheet(
                                             i == pairedSubs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                         },
+                                        colors = arkGlassToggleButtonColors(),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
                                             .testTag("media_pair_sub_${sub.id}"),
@@ -694,6 +698,7 @@ fun MediaGrabberSheet(
                                         pressedShape = RoundedCornerShape(rd(12.dp)),
                                         checkedShape = CircleShape,
                                     ),
+                                    colors = arkGlassToggleButtonColors(),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("media_embed_sub_chip"),
@@ -716,7 +721,7 @@ fun MediaGrabberSheet(
                         (startParsed != null && endParsed != null && endParsed <= startParsed)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
@@ -843,7 +848,7 @@ fun MediaGrabberSheet(
             if (activeChoice != null || readyImageBatch) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -1031,7 +1036,7 @@ private fun OptionListSection(
             Surface(
                 onClick = { onSelect(opt) },
                 shape = segmentShape(idx, options.size),
-                color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                 contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
                 modifier = Modifier.fillMaxWidth().testTag("media_option_${opt.id}"),
             ) {
@@ -1070,7 +1075,7 @@ private fun OptionListSection(
                     if (opt.ext.isNotBlank()) {
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) cs.primary else cs.surfaceContainerHigh,
+                            color = if (selected) cs.primary else cs.surfaceContainerHigh.glassy,
                             contentColor = if (selected) cs.onPrimary else cs.onSurfaceVariant,
                         ) {
                             Text(
@@ -1139,7 +1144,7 @@ private fun ImageGridSection(
                     Surface(
                         onClick = { onPreviewImage(img) },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest,
+                        color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f)

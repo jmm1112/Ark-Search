@@ -1477,7 +1477,7 @@ private fun FireproofDialog(onDone: () -> Unit) {
 
 @Composable
 internal fun SettingBlock(title: String, index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+    Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest.glassy, modifier = modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
@@ -1503,6 +1503,7 @@ internal fun ChoiceGroup(
             options.forEachIndexed { i, o ->
                 ToggleButton(
                     checked = i == selected, onCheckedChange = { onSelect(i) }, enabled = enabled,
+                    colors = arkGlassToggleButtonColors(),
                     shapes = when (i) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                         options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -1517,7 +1518,7 @@ internal fun ChoiceGroup(
 
 @Composable
 internal fun ClickRow(title: String, subtitle: String?, index: Int, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+    Surface(onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest.glassy, modifier = modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -57,6 +57,8 @@ object Backup {
                     val tabObj = JSONObject()
                         .put("url", t.optString("url"))
                         .put("title", t.optString("title"))
+                        .put("desktop", t.optBoolean("desktop"))
+                        .put("pinned", t.optBoolean("pinned"))
                         .put("space", t.optInt("space"))
                     t.optString("browseQuery").takeIf { it.isNotBlank() }?.let { q ->
                         tabObj.put("browseQuery", q)
@@ -288,7 +290,8 @@ object Backup {
                     .put("id", next++)
                     .put("url", t.optString("url"))
                     .put("title", t.optString("title"))
-                    .put("desktop", false)
+                    .put("desktop", t.optBoolean("desktop"))
+                    .put("pinned", t.optBoolean("pinned"))
                     .put("space", t.optInt("space"))
                 t.optString("browseQuery").takeIf { it.isNotBlank() }?.let { q ->
                     restoredTab.put("browseQuery", q)

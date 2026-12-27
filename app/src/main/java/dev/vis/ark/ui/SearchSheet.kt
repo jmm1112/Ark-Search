@@ -581,7 +581,7 @@ fun SearchSheetContent(
                         selected -> if (private && darkNeutralPrivate) Color(0xFFD5D5DB) else cs.primary
                         private && darkNeutralPrivate -> Color(0xFF26262B)
                         private -> androidx.compose.ui.graphics.lerp(cs.tertiaryContainer, cs.tertiary, 0.14f)
-                        else -> cs.surfaceContainerHigh
+                        else -> cs.surfaceContainerHigh.glassy
                     }
                     val chipFg = when {
                         selected -> if (private && darkNeutralPrivate) Color(0xFF1A1A1E) else cs.onPrimary

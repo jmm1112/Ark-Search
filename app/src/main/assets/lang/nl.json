@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "Download-engine met meerdere verbindingen (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Stream-extractie (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Video, audio & ExoPlayer (Apache 2.0)",
-  "Icons": "Pictogrammen"
+  "Icons": "Pictogrammen",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "Kies wat in de hoofdmenulijst staat, wat onder Meer valt en in welke volgorde. Houd een snelle tegel in het menu ingedrukt om deze te wisselen.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "Site aanpassen: restyle-code door meowarex · git.cafe/meowarex, met onderdelen van Zen Browser (MPL 2.0)",
+  "Dark sites": "Donkere sites",
+  "Hide from menu": "Verbergen uit menu",
+  "Main": "Hoofd",
+  "Main menu": "Hoofdmenu",
+  "Move to main menu": "Verplaatsen naar hoofdmenu",
+  "Move under More": "Verplaatsen onder Meer",
+  "Nothing in the main menu list.": "Niets in de hoofdmenulijst.",
+  "Nothing under More.": "Niets onder Meer.",
+  "Sync open tabs, pins, and passwords with Firefox": "Synchroniseer geopende tabbladen, vastgezette sites en wachtwoorden met Firefox",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "Gesynchroniseerd met een map “Ark Pins” in Mobiele bladwijzers",
+  "Active slots": "Actieve vakken",
+  "Choose a tool": "Kies een hulpmiddel",
+  "Show 8 quick tiles instead of 4": "8 snelle tegels weergeven in plaats van 4",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "Tik hierboven op een vak om te wisselen of kies hieronder een hulpmiddel om te vervangen."
 }

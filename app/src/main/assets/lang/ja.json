@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "マルチ接続ダウンロードエンジン (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · ストリーム抽出 (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · 動画・音声・ExoPlayer (Apache 2.0)",
-  "Icons": "アイコン"
+  "Icons": "アイコン",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "メインメニュー一覧に表示する項目、「その他」に置く項目、および並び順を選択できます。メニュー内のクイックタイルを長押しすると入れ替えられます。",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "サイトをカスタマイズ：restyle コード作成 meowarex · git.cafe/meowarex、一部 Zen Browser（MPL 2.0）を使用",
+  "Dark sites": "ダークサイト",
+  "Hide from menu": "メニューから非表示",
+  "Main": "メイン",
+  "Main menu": "メインメニュー",
+  "Move to main menu": "メインメニューに移動",
+  "Move under More": "「その他」に移動",
+  "Nothing in the main menu list.": "メインメニュー一覧に項目がありません。",
+  "Nothing under More.": "「その他」に項目がありません。",
+  "Sync open tabs, pins, and passwords with Firefox": "開いているタブ、ピン、パスワードを Firefox と同期",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "モバイルブックマーク内の「Ark Pins」フォルダと同期されます",
+  "Active slots": "有効なスロット",
+  "Choose a tool": "ツールを選択",
+  "Show 8 quick tiles instead of 4": "クイックタイルを4個ではなく8個表示",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "上のスロットをタップして切り替えるか、下のツールを選んで入れ替えてください。"
 }

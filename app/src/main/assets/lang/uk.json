@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "Багатопотоковий рушій завантажень (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Видобування потоків (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Відео, аудіо та ExoPlayer (Apache 2.0)",
-  "Icons": "Значки"
+  "Icons": "Значки",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "Виберіть, що показувати в основному списку меню, що розмістити в розділі «Більше», та їхній порядок. Утримуйте будь-яку швидку плитку в меню, щоб замінити її.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "Налаштування сайту: код стилізації від meowarex · git.cafe/meowarex, з частинами із Zen Browser (MPL 2.0)",
+  "Dark sites": "Темні сайти",
+  "Hide from menu": "Приховати з меню",
+  "Main": "Основне",
+  "Main menu": "Основне меню",
+  "Move to main menu": "Перемістити в основне меню",
+  "Move under More": "Перемістити в «Більше»",
+  "Nothing in the main menu list.": "В основному списку меню порожньо.",
+  "Nothing under More.": "У розділі «Більше» порожньо.",
+  "Sync open tabs, pins, and passwords with Firefox": "Синхронізувати відкриті вкладки, закріплення та паролі з Firefox",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "Синхронізовано з папкою «Ark Pins» у мобільних закладках",
+  "Active slots": "Активні слоти",
+  "Choose a tool": "Виберіть інструмент",
+  "Show 8 quick tiles instead of 4": "Показувати 8 швидких плиток замість 4",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "Торкніться слота вище, щоб перемкнутися, або виберіть інструмент нижче для заміни."
 }

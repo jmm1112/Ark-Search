@@ -77,6 +77,7 @@ import dev.vis.ark.ui.ArkModalBottomSheet
 import dev.vis.ark.ui.FullScreen
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.glassy
 import dev.vis.ark.ui.segmentShape
 
 /**
@@ -709,7 +710,7 @@ private fun LinkedFoldersSheet(
             // Built-in Ark Downloads entry (always available)
             Surface(
                 shape = segmentShape(0, folders.size + 1),
-                color = cs.surfaceContainerHigh,
+                color = cs.surfaceContainerHigh.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -738,7 +739,7 @@ private fun LinkedFoldersSheet(
                     itemsIndexed(folders, key = { _, f -> f.uri }) { i, folder ->
                         Surface(
                             shape = segmentShape(i + 1, folders.size + 1),
-                            color = cs.surfaceContainerHigh,
+                            color = cs.surfaceContainerHigh.glassy,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(

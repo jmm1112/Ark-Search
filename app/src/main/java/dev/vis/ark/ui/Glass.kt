@@ -6,7 +6,10 @@ import android.view.ViewParent
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ToggleButtonColors
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -230,6 +233,22 @@ fun Modifier.glass(
 val Color.glassy: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalInGlass.current) copy(alpha = alpha * 0.4f) else this
+
+/**
+ * Translucent unchecked fill for [androidx.compose.material3.ToggleButton] groups inside frosted
+ * glass panels while preserving standard Material 3 colors on full-screen pages.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun arkGlassToggleButtonColors(): ToggleButtonColors =
+    if (LocalInGlass.current) {
+        ToggleButtonDefaults.colors().copy(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.glassy,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        ToggleButtonDefaults.colors()
+    }
 
 /** Reactively reports whether Android 12+ live cross-window blur is currently permitted by the system. */
 @Composable

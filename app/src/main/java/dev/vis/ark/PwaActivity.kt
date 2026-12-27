@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +63,13 @@ import dev.vis.ark.data.Prefs
 import dev.vis.ark.ui.ArcSheet
 import dev.vis.ark.ui.ArkTheme
 import dev.vis.ark.ui.ContextMenuContent
+import dev.vis.ark.ui.GlassState
+import dev.vis.ark.ui.LocalGlass
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.PromptHost
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.glassOn
+import dev.vis.ark.ui.glassSource
 import org.mozilla.geckoview.GeckoView
 
 /**
@@ -159,6 +164,9 @@ class PwaActivity : ComponentActivity(), Host {
 
         setContent {
             ArkTheme {
+                val glass = glassOn()
+                val glassState = remember(glass) { if (glass) GlassState() else null }
+                CompositionLocalProvider(LocalGlass provides glassState) {
                 Box(Modifier.fillMaxSize()) {
                     val isLocked = dev.vis.ark.security.AppLockController.locked
                     if (isLocked) {
@@ -195,6 +203,7 @@ class PwaActivity : ComponentActivity(), Host {
                             t.send(org.json.JSONObject().put("type", "ime").put("ratio", ratio.toDouble()))
                         }
                         Box(Modifier.fillMaxSize().background(theme)) {
+                            Box(Modifier.fillMaxSize().glassSource()) {
                             Column(Modifier.fillMaxSize()) {
                                 if (!t.fullscreen) {
                                     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars))
@@ -206,6 +215,7 @@ class PwaActivity : ComponentActivity(), Host {
                                     }
                                     if (t.loading && !splash) LinearProgressIndicator(progress = { t.progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = onTheme, trackColor = theme)
                                 }
+                                var pwaBackend by remember { androidx.compose.runtime.mutableIntStateOf(GeckoView.BACKEND_SURFACE_VIEW) }
                                 AndroidView(
                                     factory = { ctx ->
                                         object : GeckoView(ctx) {
@@ -233,6 +243,26 @@ class PwaActivity : ComponentActivity(), Host {
                                             v,
                                             dev.vis.ark.security.WindowSecurityPolicy.shouldSecureSurfaces(),
                                         )
+                                        val desired = if (glass) GeckoView.BACKEND_TEXTURE_VIEW else GeckoView.BACKEND_SURFACE_VIEW
+                                        if (pwaBackend != desired) {
+                                            pwaBackend = desired
+                                            v.setViewBackend(desired)
+                                            if (desired == GeckoView.BACKEND_TEXTURE_VIEW) {
+                                                for (i in 0 until v.childCount) {
+                                                    val tv = v.getChildAt(i) as? android.view.TextureView ?: continue
+                                                    val own = tv.surfaceTextureListener ?: continue
+                                                    tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                                        override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
+                                                            own.onSurfaceTextureAvailable(s, w, h)
+                                                        override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
+                                                            own.onSurfaceTextureSizeChanged(s, w, h)
+                                                        override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean =
+                                                            own.onSurfaceTextureDestroyed(s)
+                                                        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) = Unit
+                                                    }
+                                                }
+                                            }
+                                        }
                                     },
                                     modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
                                 )
@@ -244,6 +274,7 @@ class PwaActivity : ComponentActivity(), Host {
                                     else Text(a.name, color = onTheme, style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
                                 }
                             }
+                            }
                             val ctxReq = Browser.prompts.firstOrNull() as? Req.Context
                             ArcSheet(ctxReq != null, onDismiss = { ctxReq?.let { Browser.pop(it) } }) {
                                 ctxReq?.let { r -> ContextMenuContent(r.tab, r.el, onDone = { Browser.pop(r) }) }
@@ -252,6 +283,7 @@ class PwaActivity : ComponentActivity(), Host {
                         }
                     }
                     dev.vis.ark.ui.CaptureRestrictionBanner(Modifier.align(Alignment.TopCenter))
+                }
                 }
             }
         }

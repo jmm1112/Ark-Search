@@ -77,7 +77,8 @@ object BackupReminderPolicy {
 
     fun currentItemCount(): Int {
         Saved.load()
-        return Vault.logins.size + Saved.list.size + Prefs.pins.size + DomainRules.all().size
+        dev.vis.ark.data.Spaces.load()
+        return Vault.logins.size + Saved.list.size + Prefs.pins.size + DomainRules.all().size + dev.vis.ark.data.Spaces.list.size
     }
 
     fun formatAgo(atMs: Long, nowMs: Long = System.currentTimeMillis()): String {

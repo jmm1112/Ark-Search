@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "Çoklu bağlantılı indirme motoru (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Akış çıkarımı (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Video, ses ve ExoPlayer (Apache 2.0)",
-  "Icons": "Simgeler"
+  "Icons": "Simgeler",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "Ana menü listesinde nelerin görüneceğini, Daha fazla altında nelerin yer alacağını ve sıralarını seçin. Değiştirmek için menüdeki herhangi bir hızlı kutucuğa basılı tutun.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "Siteyi özelleştir: yeniden stillendirme kodu meowarex · git.cafe/meowarex tarafından, Zen Browser (MPL 2.0) parçalarıyla",
+  "Dark sites": "Koyu siteler",
+  "Hide from menu": "Menüden gizle",
+  "Main": "Ana",
+  "Main menu": "Ana menü",
+  "Move to main menu": "Ana menüye taşı",
+  "Move under More": "Daha fazla altına taşı",
+  "Nothing in the main menu list.": "Ana menü listesinde hiçbir şey yok.",
+  "Nothing under More.": "Daha fazla altında hiçbir şey yok.",
+  "Sync open tabs, pins, and passwords with Firefox": "Açık sekmeleri, sabitlenenleri ve şifreleri Firefox ile eşitle",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "Mobil Yer İmleri'ndeki “Ark Pins” klasörüyle eşitlendi",
+  "Active slots": "Etkin yuvalar",
+  "Choose a tool": "Bir araç seçin",
+  "Show 8 quick tiles instead of 4": "4 yerine 8 hızlı kutucuk göster",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "Değiştirmek için yukarıdaki bir yuvaya dokunun veya yer değiştirmek için aşağıdan bir araç seçin."
 }

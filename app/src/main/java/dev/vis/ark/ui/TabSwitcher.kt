@@ -645,15 +645,20 @@ fun TabSwitcher(
     Box(
         Modifier
             .fillMaxSize()
-            .arkGradientBackground(
-                privateMode = privateMode,
-                darkNeutralPrivate = darkNeutralPrivate,
-                targetScheme = targetSwitcherScheme,
-                durationMillis = 240,
-                spaceTint = activeSpaceTint,
-            )
-            .clickable(interactionSource = null, indication = null) {}
+            .clickable(interactionSource = null, indication = null) {},
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .arkGradientBackground(
+                    privateMode = privateMode,
+                    darkNeutralPrivate = darkNeutralPrivate,
+                    targetScheme = targetSwitcherScheme,
+                    durationMillis = 240,
+                    spaceTint = activeSpaceTint,
+                )
+                .glassSource(),
+        ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (!bottomControls) controls()
 
@@ -1251,6 +1256,7 @@ fun TabSwitcher(
                 }
             }
         }
+        }
         ArcSheet(visible = heldTab != null, onDismiss = { heldTab = null }) {
             heldTab?.let { target ->
                 TabActionsSheetContent(
@@ -1582,7 +1588,7 @@ private fun TabActionsSheetContent(
                     if (!keepOpen) onDone()
                 },
                 shape = segmentShape(idx, rows.size),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             ) {
                 Row(
@@ -1872,7 +1878,7 @@ private fun SpaceActionsSheetContent(
             Surface(
                 onClick = onEdit,
                 shape = segmentShape(idx++, actionCount),
-                color = cs.surfaceContainerHigh,
+                color = cs.surfaceContainerHigh.glassy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_edit"),
             ) {
                 Row(
@@ -1888,7 +1894,7 @@ private fun SpaceActionsSheetContent(
                 Surface(
                     onClick = { onMoveAll(inSpace) },
                     shape = segmentShape(idx++, actionCount),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_move_all"),
                 ) {
                     Row(
@@ -1905,7 +1911,7 @@ private fun SpaceActionsSheetContent(
                 Surface(
                     onClick = { onCloseUnpinned(unpinned) },
                     shape = segmentShape(idx, actionCount),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_close_unpinned"),
                 ) {
                     Row(
@@ -1952,7 +1958,7 @@ private fun SpaceEditorSheetContent(sp: dev.vis.ark.data.Spaces.Space?, onDone: 
             )
             Surface(
                 shape = CircleShape,
-                color = spaceTintContainer(cs.surfaceContainerHigh, previewColor, dark),
+                color = spaceTintContainer(cs.surfaceContainerHigh, previewColor, dark).glassy,
                 border = BorderStroke(1.5.dp, previewColor.copy(alpha = if (dark) 0.90f else 0.78f)),
             ) {
                 Row(
@@ -2002,7 +2008,7 @@ private fun SpaceEditorSheetContent(sp: dev.vis.ark.data.Spaces.Space?, onDone: 
                     Modifier
                         .size(48.dp)
                         .clip(if (selected) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
-                        .background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
+                        .background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh.glassy)
                         .clickable { emoji = preset },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2127,7 +2133,7 @@ private fun MoveToSpaceSheetContent(tabs: List<Tab>, onDone: () -> Unit) {
                         onDone()
                     },
                     shape = segmentShape(i, destinations.size),
-                    color = if (isCurrent) cs.primaryContainer else cs.surfaceContainerHigh,
+                    color = if (isCurrent) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
                     contentColor = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {

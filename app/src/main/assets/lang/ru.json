@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "Многопоточный движок загрузок (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Извлечение потоков (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Видео, аудио и ExoPlayer (Apache 2.0)",
-  "Icons": "Значки"
+  "Icons": "Значки",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "Выберите, что показывать в основном списке меню, что поместить в раздел «Ещё», и их порядок. Удерживайте любую быструю плитку в меню, чтобы заменить её.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "Настройка сайта: код стилизации от meowarex · git.cafe/meowarex, с частями из Zen Browser (MPL 2.0)",
+  "Dark sites": "Тёмные сайты",
+  "Hide from menu": "Скрыть из меню",
+  "Main": "Основное",
+  "Main menu": "Основное меню",
+  "Move to main menu": "Переместить в основное меню",
+  "Move under More": "Переместить в «Ещё»",
+  "Nothing in the main menu list.": "В основном списке меню пусто.",
+  "Nothing under More.": "В разделе «Ещё» пусто.",
+  "Sync open tabs, pins, and passwords with Firefox": "Синхронизировать открытые вкладки, закрепления и пароли с Firefox",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "Синхронизировано с папкой «Ark Pins» в мобильных закладках",
+  "Active slots": "Активные слоты",
+  "Choose a tool": "Выберите инструмент",
+  "Show 8 quick tiles instead of 4": "Показывать 8 быстрых плиток вместо 4",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "Нажмите на слот выше, чтобы переключиться, или выберите инструмент ниже для замены."
 }

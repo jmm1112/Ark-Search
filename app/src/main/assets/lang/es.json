@@ -2388,5 +2388,21 @@
   "Multi-connection download engine (GPL 2.0)": "Motor de descarga multiconexión (GPL 2.0)",
   "TeamNewPipe · Stream extraction (GPL 3.0)": "TeamNewPipe · Extracción de flujos (GPL 3.0)",
   "Google · Video, audio & ExoPlayer (Apache 2.0)": "Google · Vídeo, audio y ExoPlayer (Apache 2.0)",
-  "Icons": "Iconos"
+  "Icons": "Iconos",
+  "Choose what appears in the main menu list, what sits under More, and their order. Hold any quick tile in the menu to swap it.": "Elige qué aparece en la lista principal del menú, qué va en Más y su orden. Mantén pulsado cualquier acceso rápido en el menú para cambiarlo.",
+  "Customize site: restyle code by meowarex · git.cafe/meowarex, with parts from Zen Browser (MPL 2.0)": "Personalizar sitio: código de rediseño de meowarex · git.cafe/meowarex, con partes de Zen Browser (MPL 2.0)",
+  "Dark sites": "Sitios oscuros",
+  "Hide from menu": "Ocultar del menú",
+  "Main": "Principal",
+  "Main menu": "Menú principal",
+  "Move to main menu": "Mover al menú principal",
+  "Move under More": "Mover a Más",
+  "Nothing in the main menu list.": "No hay nada en la lista del menú principal.",
+  "Nothing under More.": "No hay nada en Más.",
+  "Sync open tabs, pins, and passwords with Firefox": "Sincroniza pestañas abiertas, fijados y contraseñas con Firefox",
+  "Synced with an “Ark Pins” folder in Mobile Bookmarks": "Sincronizado con la carpeta «Ark Pins» en Marcadores móviles",
+  "Active slots": "Espacios activos",
+  "Choose a tool": "Elige una herramienta",
+  "Show 8 quick tiles instead of 4": "Mostrar 8 accesos rápidos en lugar de 4",
+  "Tap a slot above to switch, or pick a tool below to swap it.": "Toca un espacio arriba para cambiarlo o elige una herramienta abajo para reemplazarlo."
 }

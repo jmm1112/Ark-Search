@@ -269,7 +269,7 @@ fun DownloadConfirmSheet(
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -305,7 +305,7 @@ fun DownloadConfirmSheet(
             Surface(
                 onClick = onDownloadWith,
                 shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth().testTag("download_prompt_external_button"),
             ) {
                 Row(
@@ -518,7 +518,7 @@ fun DownloadItemDetailsDialog(
                 Spacer(Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -640,7 +640,7 @@ fun DownloadItemDetailsDialog(
                     Surface(
                         onClick = action,
                         shape = segmentShape(idx, actions.size),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
                         Row(
@@ -910,6 +910,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                     Prefs.mediaYtdlpNightly = false
                                     extractorNote = null
                                 },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                                 modifier = Modifier
                                     .weight(1f)
@@ -924,6 +925,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                     Prefs.mediaYtdlpNightly = true
                                     extractorNote = null
                                 },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                 modifier = Modifier
                                     .weight(1f)
@@ -962,6 +964,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                             Prefs.downloadSpeedLimitKbps = limit
                                             DownloadEngine.speedLimiter.setLimitKbps(limit)
                                         },
+                                        colors = arkGlassToggleButtonColors(),
                                         shapes = when (i) {
                                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                             rowChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -1003,6 +1006,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                 onCheckedChange = {
                                     Prefs.downloadMaxConnections = n
                                 },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = when (i) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     connChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -1041,6 +1045,7 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                     Prefs.downloadMaxConcurrent = n
                                     Downloads.pumpQueue(ctx)
                                 },
+                                colors = arkGlassToggleButtonColors(),
                                 shapes = when (i) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     concurrentChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()

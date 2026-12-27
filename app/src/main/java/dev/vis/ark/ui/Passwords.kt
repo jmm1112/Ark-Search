@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -254,28 +256,39 @@ private fun <T> PickList(title: String, icon: String, items: List<T>, label: (T)
 @Composable
 fun LoginBar(req: Req.LoginSelect, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val glass = LocalGlass.current != null
+    val barShape = RoundedCornerShape(28.dp)
+    val barBg = cs.surfaceContainerHigh
     Surface(
-        shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, shadowElevation = 6.dp,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = barShape,
+        color = if (glass) Color.Transparent else barBg,
+        shadowElevation = if (glass) 0.dp else 6.dp,
+        border = if (glass) glassPopupBorder(alpha = 0.44f, dark = isAppDark()) else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .then(if (glass) Modifier.glass(barBg, barShape) else Modifier),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
-            MIcon(Sym.Password, null, tint = cs.primary)
-            Spacer(Modifier.width(10.dp))
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(req.p.options.toList()) { o ->
-                    val generated = o.hint and Autocomplete.SelectOption.Hint.GENERATED != 0
-                    Surface(onClick = { Browser.pickLogin(o) }, shape = CircleShape, color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(
-                                if (generated) "Use a strong password".t else o.value.username?.takeIf { it.isNotBlank() } ?: "(no username)".t,
-                                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!generated) Text(Vault.hostOf(o.value.origin), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        CompositionLocalProvider(LocalInGlass provides glass) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
+                MIcon(Sym.Password, null, tint = cs.primary)
+                Spacer(Modifier.width(10.dp))
+                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(req.p.options.toList()) { o ->
+                        val generated = o.hint and Autocomplete.SelectOption.Hint.GENERATED != 0
+                        Surface(onClick = { Browser.pickLogin(o) }, shape = CircleShape, color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text(
+                                    if (generated) "Use a strong password".t else o.value.username?.takeIf { it.isNotBlank() } ?: "(no username)".t,
+                                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!generated) Text(Vault.hostOf(o.value.origin), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
                         }
                     }
                 }
+                IconButton(onClick = { Browser.closeLoginOffer() }) { MIcon(Sym.Close, "Don't suggest on this page".t, tint = cs.onSurfaceVariant) }
             }
-            IconButton(onClick = { Browser.closeLoginOffer() }) { MIcon(Sym.Close, "Don't suggest on this page".t, tint = cs.onSurfaceVariant) }
         }
     }
 }

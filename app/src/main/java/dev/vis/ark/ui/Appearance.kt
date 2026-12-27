@@ -710,7 +710,7 @@ internal fun RowText(title: String, subtitle: String?, enabled: Boolean = true, 
 @Composable
 internal fun LookSurface(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
-        shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest.glassy,
         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).then(modifier),
     ) { content() }
 }
@@ -732,6 +732,7 @@ internal fun LookChoice(
                 options.forEachIndexed { i, o ->
                     ToggleButton(
                         checked = i == selected, onCheckedChange = { if (i != selected) onSelect(i) }, enabled = enabled,
+                        colors = arkGlassToggleButtonColors(),
                         shapes = when (i) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                             options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -770,7 +771,7 @@ internal fun LookAction(
     trailing: @Composable () -> Unit, modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     Surface(
-        onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest.glassy,
         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).then(modifier),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

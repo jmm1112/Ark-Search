@@ -410,7 +410,7 @@ private fun TranslateLanguagePicker(
             )
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
             ) {
                 Text(
                     "${filtered.size}",
@@ -425,7 +425,7 @@ private fun TranslateLanguagePicker(
 
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = cs.surfaceContainerHighest,
+            color = cs.surfaceContainerHighest.glassy,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -479,7 +479,7 @@ private fun TranslateLanguagePicker(
                 item(key = "auto_detect") {
                     val autoSelected = selectedCode == null
                     Surface(
-                        color = if (autoSelected) cs.primaryContainer else cs.surfaceContainerHigh,
+                        color = if (autoSelected) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -621,7 +621,7 @@ private fun TranslateLanguageRow(
             Spacer(Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (lang.isOnDevice) cs.secondaryContainer else cs.surfaceContainerHighest,
+                color = if (lang.isOnDevice) cs.secondaryContainer else cs.surfaceContainerHighest.glassy,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

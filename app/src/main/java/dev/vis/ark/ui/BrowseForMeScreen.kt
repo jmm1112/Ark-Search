@@ -297,7 +297,8 @@ fun BrowseForMeScreen(
                 .drawWithContent {
                     captureLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(captureLayer)
-                },
+                }
+                .then(if (embeddedInTab) Modifier.glassSource() else Modifier),
         ) {
         Column(
             Modifier
