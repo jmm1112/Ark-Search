@@ -5,6 +5,7 @@ package dev.vis.ark.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,6 +23,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -89,7 +91,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -387,13 +391,18 @@ fun TabSwitcher(
     var viewMenuOpen by remember { mutableStateOf(false) }
     dev.vis.ark.data.Spaces.load()
     var editing by remember { mutableStateOf<dev.vis.ark.data.Spaces.Space?>(null) }
+    var lastEditorSpace by remember { mutableStateOf<dev.vis.ark.data.Spaces.Space?>(null) }
     var spaceMenu by remember { mutableStateOf<dev.vis.ark.data.Spaces.Space?>(null) }
+    var lastSpaceMenu by remember { mutableStateOf<dev.vis.ark.data.Spaces.Space?>(null) }
     var creating by remember { mutableStateOf(false) }
     var movingTabs by remember { mutableStateOf<List<Tab>>(emptyList()) }
+    var lastMovingTabs by remember { mutableStateOf<List<Tab>>(emptyList()) }
     var heldTab by remember { mutableStateOf<Tab?>(null) }
     var sharingTab by remember { mutableStateOf<Tab?>(null) }
     var showSyncedTabsSheet by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
+    if (spaceMenu != null) lastSpaceMenu = spaceMenu
+    if (movingTabs.isNotEmpty()) lastMovingTabs = movingTabs
     LaunchedEffect(isVisible) {
         if (isVisible) isClosing = false
     }
@@ -452,8 +461,14 @@ fun TabSwitcher(
 
     val controls: @Composable () -> Unit = {
         Column(if (bottomControls && searching) Modifier.imePadding() else Modifier) {
+            val pairedDevices = dev.vis.ark.sync.LocalSync.pairedDevices
             // Header: Tabs / Private toggle group (compact padding + single-line labels prevent wrapping on 360dp phones)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = if (pairedDevices.isNotEmpty()) 4.dp else 8.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     val normalCount = Browser.tabs.count { !it.private }
                     val privCount = Browser.tabs.count { it.private }
@@ -476,6 +491,61 @@ fun TabSwitcher(
                         modifier = Modifier.weight(segmentWeight(privLabel), fill = false).testTag("switcher_private_toggle"),
                     ) {
                         FitText(privLabel, min = 7.sp)
+                    }
+                }
+                if (pairedDevices.isNotEmpty()) {
+                    val anyOnline = pairedDevices.any { it.online }
+                    val remoteTabCount = pairedDevices.sumOf { it.tabs.size }
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(
+                            onClick = { showSyncedTabsSheet = true },
+                            modifier = Modifier.testTag("switcher_synced_tabs_pill"),
+                        ) {
+                            MIcon(
+                                Sym.Sync,
+                                if (remoteTabCount > 0) "Synced · %s".t(remoteTabCount) else "Synced".t,
+                                tint = if (anyOnline) cs.primary else cs.onSurface,
+                            )
+                        }
+                        if (remoteTabCount > 0 || anyOnline) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 7.dp, end = 5.dp)
+                                    .then(
+                                        if (remoteTabCount > 0) {
+                                            Modifier
+                                                .heightIn(min = 16.dp)
+                                                .widthIn(min = 16.dp)
+                                                .clip(CircleShape)
+                                                .background(cs.primary)
+                                                .padding(horizontal = 4.dp)
+                                        } else {
+                                            Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF2E7D32))
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (remoteTabCount > 0) {
+                                    Text(
+                                        text = if (remoteTabCount > 99) "99+" else remoteTabCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        ),
+                                        color = cs.onPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 IconButton(onClick = onHistory, modifier = Modifier.testTag("switcher_history_button")) { MIcon(Sym.History, "History".t) }
@@ -525,9 +595,14 @@ fun TabSwitcher(
                 ) {
                     Box(Modifier.onSizeChanged { if (it.height > 0) spacesRowHeightPx = it.height }) {
                         SpacesRow(
-                            onCreate = { creating = true },
-                            onEdit = { spaceMenu = it },
-                            onSyncedTabs = { showSyncedTabsSheet = true },
+                            onCreate = {
+                                lastEditorSpace = null
+                                creating = true
+                            },
+                            onEdit = { sp ->
+                                lastSpaceMenu = sp
+                                spaceMenu = sp
+                            },
                         )
                     }
                 }
@@ -551,6 +626,11 @@ fun TabSwitcher(
     }
 
     val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val activeSpaceTint = if (!privateMode && Prefs.space > 0) {
+        dev.vis.ark.data.Spaces.byId(Prefs.space)?.let { Color(it.color) }
+    } else {
+        null
+    }
     val targetSwitcherScheme = if (privateMode) resolvePrivateScheme(cs, Prefs.privateTheme) else cs
     val switcherScheme = animateColorScheme(
         target = targetSwitcherScheme,
@@ -570,6 +650,7 @@ fun TabSwitcher(
                 darkNeutralPrivate = darkNeutralPrivate,
                 targetScheme = targetSwitcherScheme,
                 durationMillis = 240,
+                spaceTint = activeSpaceTint,
             )
             .clickable(interactionSource = null, indication = null) {}
     ) {
@@ -1237,18 +1318,49 @@ fun TabSwitcher(
     }
     }
     }
-    if (creating) SpaceDialog(null) { creating = false }
-    editing?.let { sp -> SpaceDialog(sp) { editing = null } }
-    spaceMenu?.let { sp ->
-        SpaceActionsDialog(
-            sp = sp,
-            onEdit = { spaceMenu = null; editing = sp },
-            onMoveAll = { tabs -> spaceMenu = null; movingTabs = tabs },
-            onCloseUnpinned = { tabs -> Browser.closeMany(tabs); spaceMenu = null },
-            onDismiss = { spaceMenu = null },
+    ArcSheet(
+        visible = creating || editing != null,
+        onDismiss = { creating = false; editing = null },
+    ) {
+        SpaceEditorSheetContent(
+            sp = if (creating) null else lastEditorSpace,
+            onDone = { creating = false; editing = null },
         )
     }
-    if (movingTabs.isNotEmpty()) MoveToSpaceDialog(movingTabs) { movingTabs = emptyList() }
+    ArcSheet(
+        visible = spaceMenu != null,
+        onDismiss = { spaceMenu = null },
+    ) {
+        lastSpaceMenu?.let { sp ->
+            SpaceActionsSheetContent(
+                sp = sp,
+                onEdit = {
+                    spaceMenu = null
+                    lastEditorSpace = sp
+                    creating = false
+                    editing = sp
+                },
+                onMoveAll = { tabs ->
+                    spaceMenu = null
+                    lastMovingTabs = tabs
+                    movingTabs = tabs
+                },
+                onCloseUnpinned = { tabs ->
+                    Browser.closeMany(tabs)
+                    spaceMenu = null
+                },
+            )
+        }
+    }
+    ArcSheet(
+        visible = movingTabs.isNotEmpty(),
+        onDismiss = { movingTabs = emptyList() },
+    ) {
+        MoveToSpaceSheetContent(
+            tabs = lastMovingTabs,
+            onDone = { movingTabs = emptyList() },
+        )
+    }
 }
 
 @Composable
@@ -1487,222 +1599,564 @@ private fun TabActionsSheetContent(
     }
 }
 
-/** "All" plus each space, and + while there's room for another. Hold a space to edit it. */
+private val SPACE_COLORS = dev.vis.ark.data.Spaces.COLORS
+
+private val SPACE_QUICK_EMOJIS = listOf(
+    "", "💼", "🏠", "🛒", "📚", "✈️", "🎮", "🎧", "💡", "❤️", "🎨", "⚽", "🍔", "⭐",
+)
+
+@Composable
+private fun connectedPillShape(isFirst: Boolean, isLast: Boolean, selected: Boolean): RoundedCornerShape {
+    val startRadius by animateDpAsState(
+        targetValue = if (isFirst || selected) 20.dp else 8.dp,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "spacePillStart",
+    )
+    val endRadius by animateDpAsState(
+        targetValue = if (isLast || selected) 20.dp else 8.dp,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "spacePillEnd",
+    )
+    return RoundedCornerShape(
+        topStart = startRadius,
+        bottomStart = startRadius,
+        topEnd = endRadius,
+        bottomEnd = endRadius,
+    )
+}
+
+@Composable
+private fun spaceTintContainer(base: Color, spaceColor: Color, dark: Boolean): Color =
+    lerp(base, spaceColor, if (dark) 0.34f else 0.18f)
+
+/** Ark connected expressive pill bar for Spaces: All, each Space, and + when there is room. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SpacesRow(
     onCreate: () -> Unit,
     onEdit: (dev.vis.ark.data.Spaces.Space) -> Unit,
-    onSyncedTabs: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.25f
     val spaces = dev.vis.ark.data.Spaces.list
     val normalTabs = Browser.tabs.filter { !it.private }
-    val pairedDevices = dev.vis.ark.sync.LocalSync.pairedDevices
+    val showAdd = spaces.size < dev.vis.ark.data.Spaces.MAX
     androidx.compose.foundation.lazy.LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("switcher_spaces_row"),
     ) {
-        if (spaces.isNotEmpty()) item {
-            val sel = dev.vis.ark.data.Prefs.space == 0
-            Surface(onClick = { dev.vis.ark.data.Prefs.space = 0 }, shape = CircleShape, color = if (sel) cs.inverseSurface else cs.surfaceContainerHigh) {
-                val label = if (normalTabs.isEmpty()) "All".t else "All · %s".t(normalTabs.size)
-                Text(label, color = if (sel) cs.inverseOnSurface else cs.onSurface, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-            }
-        }
-        rowItems(spaces, key = { it.id }) { sp ->
-            val sel = dev.vis.ark.data.Prefs.space == sp.id
-            val count = normalTabs.count { it.space == sp.id }
-            val c = androidx.compose.ui.graphics.Color(sp.color)
-            val on = if (c.luminance() > 0.5f) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
-            Row(
-                Modifier.clip(CircleShape).background(if (sel) c else c.copy(alpha = 0.22f))
-                    .combinedClickable(onClick = { dev.vis.ark.data.Prefs.space = sp.id }, onLongClick = { onEdit(sp) }, onLongClickLabel = "Space options".t)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (sp.emoji.isNotBlank()) { Text(sp.emoji); Spacer(Modifier.width(6.dp)) }
-                Text(if (count > 0) "${sp.name} · $count" else sp.name, color = if (sel) on else cs.onSurface, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        if (pairedDevices.isNotEmpty()) item(key = "synced_tabs_pill") {
-            val anyOnline = pairedDevices.any { it.online }
-            val remoteTabCount = pairedDevices.sumOf { it.tabs.size }
-            Surface(
-                onClick = onSyncedTabs,
-                shape = CircleShape,
-                color = cs.primaryContainer,
-                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
-                modifier = Modifier.testTag("switcher_synced_tabs_pill"),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        if (spaces.isEmpty()) {
+            item(key = "space_new_empty") {
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "New space".t, onClick = onCreate)
+                        .testTag("switcher_new_space_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (anyOnline) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(androidx.compose.ui.graphics.Color(0xFF2E7D32)),
-                        )
-                        Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = cs.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            Modifier.height(40.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MIcon(Sym.Add, null, Modifier.size(18.dp), tint = cs.onSurface)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "New space".t,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                    MIcon(Sym.Sync, null, Modifier.size(16.dp), tint = cs.onPrimaryContainer)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (remoteTabCount > 0) "Synced · %s".t(remoteTabCount) else "Synced".t,
-                        color = cs.onPrimaryContainer,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
                 }
             }
-        }
-        if (spaces.size < dev.vis.ark.data.Spaces.MAX) item {
-            Surface(onClick = onCreate, shape = CircleShape, color = cs.surfaceContainerHigh) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MIcon(Sym.Add, null, Modifier.size(18.dp))
-                    if (spaces.isEmpty()) { Spacer(Modifier.width(6.dp)); Text("New space".t, style = MaterialTheme.typography.labelLarge) }
+        } else {
+            item(key = "space_all") {
+                val sel = dev.vis.ark.data.Prefs.space == 0
+                val shape = connectedPillShape(isFirst = true, isLast = false, selected = sel)
+                val bg by animateColorAsState(
+                    targetValue = if (sel) cs.secondaryContainer else cs.surfaceContainerHigh,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    label = "spaceAllBg",
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (sel) cs.onSecondaryContainer else cs.onSurface,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    label = "spaceAllFg",
+                )
+                val label = if (normalTabs.isEmpty()) "All".t else "All · %s".t(normalTabs.size)
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(shape)
+                        .clickable { dev.vis.ark.data.Prefs.space = 0 }
+                        .testTag("switcher_space_all"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(shape = shape, color = bg) {
+                        Row(
+                            Modifier.height(40.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                label,
+                                color = fg,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+            itemsIndexed(spaces, key = { _, sp -> "space_${sp.id}" }) { i, sp ->
+                val sel = dev.vis.ark.data.Prefs.space == sp.id
+                val isLast = !showAdd && i == spaces.lastIndex
+                val count = normalTabs.count { it.space == sp.id }
+                val spaceColor = Color(sp.color)
+                val shape = connectedPillShape(isFirst = false, isLast = isLast, selected = sel)
+                val bg by animateColorAsState(
+                    targetValue = if (sel) spaceTintContainer(cs.surfaceContainerHigh, spaceColor, dark) else cs.surfaceContainerHigh,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "spaceBg_${sp.id}",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (sel) spaceColor.copy(alpha = if (dark) 0.90f else 0.78f) else Color.Transparent,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "spaceBorder_${sp.id}",
+                )
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(shape)
+                        .combinedClickable(
+                            onClick = {
+                                if (sel) onEdit(sp) else dev.vis.ark.data.Prefs.space = sp.id
+                            },
+                            onLongClick = { onEdit(sp) },
+                            onLongClickLabel = "Space options".t,
+                        )
+                        .testTag("switcher_space_${sp.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = shape,
+                        color = bg,
+                        border = if (borderColor.alpha > 0.01f) BorderStroke(1.5.dp, borderColor) else null,
+                    ) {
+                        Row(
+                            Modifier.height(40.dp).padding(start = 13.dp, end = if (sel) 10.dp else 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (sp.emoji.isNotBlank()) {
+                                Text(sp.emoji, fontSize = 14.sp)
+                                Spacer(Modifier.width(6.dp))
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(spaceColor),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = sp.name,
+                                color = cs.onSurface,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            if (count > 0) {
+                                Text(
+                                    text = " · $count",
+                                    color = cs.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            if (sel) {
+                                Spacer(Modifier.width(3.dp))
+                                MIcon(
+                                    Sym.KeyboardArrowDown,
+                                    null,
+                                    Modifier.size(16.dp),
+                                    tint = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (showAdd) {
+                item(key = "space_add") {
+                    val shape = connectedPillShape(isFirst = false, isLast = true, selected = false)
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
+                            .clip(shape)
+                            .clickable(onClickLabel = "New space".t, onClick = onCreate)
+                            .testTag("switcher_new_space_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = shape,
+                            color = cs.surfaceContainerHigh,
+                        ) {
+                            Box(
+                                Modifier.height(40.dp).widthIn(min = 44.dp).padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MIcon(Sym.Add, "New space".t, Modifier.size(18.dp), tint = cs.onSurface)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-private val SPACE_COLORS = dev.vis.ark.data.Spaces.COLORS
-
 @Composable
-private fun SpaceActionsDialog(
+private fun SpaceActionsSheetContent(
     sp: dev.vis.ark.data.Spaces.Space,
     onEdit: () -> Unit,
     onMoveAll: (List<Tab>) -> Unit,
     onCloseUnpinned: (List<Tab>) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val inSpace = Browser.tabs.filter { !it.private && it.space == sp.id }
     val unpinned = inSpace.filter { !it.pinned }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val spaceColor = Color(sp.color)
+    val actionCount = 1 + (if (inSpace.isNotEmpty()) 1 else 0) + (if (unpinned.isNotEmpty()) 1 else 0)
+    var idx = 0
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
+                    .background(spaceColor.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (sp.emoji.isNotBlank()) {
-                    Text(sp.emoji)
-                    Spacer(Modifier.width(8.dp))
+                    Text(sp.emoji, fontSize = 18.sp)
+                } else {
+                    Box(Modifier.size(14.dp).clip(CircleShape).background(spaceColor))
                 }
-                Text(sp.name)
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(sp.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (inSpace.isEmpty()) "No open tabs".t else "%s tabs".t(inSpace.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Surface(
+                onClick = onEdit,
+                shape = segmentShape(idx++, actionCount),
+                color = cs.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_edit"),
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().clip(CircleShape).clickable(onClick = onEdit).padding(horizontal = 10.dp, vertical = 12.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MIcon(Sym.Edit, null, Modifier.size(20.dp), tint = cs.primary)
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Text("Edit space".t, style = MaterialTheme.typography.bodyLarge)
                 }
-                if (inSpace.isNotEmpty()) {
+            }
+            if (inSpace.isNotEmpty()) {
+                Surface(
+                    onClick = { onMoveAll(inSpace) },
+                    shape = segmentShape(idx++, actionCount),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_move_all"),
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().clip(CircleShape).clickable { onMoveAll(inSpace) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MIcon(Sym.Workspaces, null, Modifier.size(20.dp), tint = cs.primary)
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(14.dp))
                         Text("Move %s tabs to another space".t(inSpace.size), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                if (unpinned.isNotEmpty()) {
+            }
+            if (unpinned.isNotEmpty()) {
+                Surface(
+                    onClick = { onCloseUnpinned(unpinned) },
+                    shape = segmentShape(idx, actionCount),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("space_action_close_unpinned"),
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().clip(CircleShape).clickable { onCloseUnpinned(unpinned) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MIcon(Sym.DeleteSweep, null, Modifier.size(20.dp), tint = cs.error)
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(14.dp))
                         Text("Close %s unpinned tabs".t(unpinned.size), style = MaterialTheme.typography.bodyLarge, color = cs.error)
                     }
                 }
             }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close".t) } },
-        properties = arkDialogProperties(),
-    )
+        }
+    }
 }
 
-/** New space ([sp] null) or edit one: a name, an emoji from the phone's own keyboard, a colour. */
+/** New space ([sp] null) or edit one inside an Ark bottom sheet with live preview and quick-pick emojis. */
 @Composable
-private fun SpaceDialog(sp: dev.vis.ark.data.Spaces.Space?, onDone: () -> Unit) {
-    var name by remember { mutableStateOf(sp?.name ?: "") }
-    var emoji by remember { mutableStateOf(sp?.emoji ?: "") }
-    var color by remember { mutableStateOf(sp?.color ?: SPACE_COLORS[(dev.vis.ark.data.Spaces.list.size + 1) % SPACE_COLORS.size]) }
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text(if (sp == null) "New space".t else "Edit space".t) },
-        text = {
-            Column {
-                androidx.compose.material3.OutlinedTextField(name, { name = it.take(24) }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Name".t) }, placeholder = { Text("Work, Shopping, Trip…".t) }, modifier = Modifier.fillMaxWidth())
-                androidx.compose.material3.OutlinedTextField(
-                    emoji, { v -> emoji = v.trim().let { t -> java.text.BreakIterator.getCharacterInstance().let { b -> b.setText(t); val end = b.next(); if (end > 0) t.substring(0, end) else "" } } },
-                    singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text("Emoji (optional)".t) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
-                    rowItems(SPACE_COLORS) { c ->
+private fun SpaceEditorSheetContent(sp: dev.vis.ark.data.Spaces.Space?, onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.25f
+    var name by remember(sp?.id) { mutableStateOf(sp?.name ?: "") }
+    var emoji by remember(sp?.id) { mutableStateOf(sp?.emoji ?: "") }
+    var color by remember(sp?.id) {
+        mutableStateOf(sp?.color ?: SPACE_COLORS[(dev.vis.ark.data.Spaces.list.size + 1) % SPACE_COLORS.size])
+    }
+    val previewColor = Color(color)
+    val previewName = name.trim().ifBlank { "Space".t }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (sp == null) "New space".t else "Edit space".t,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Surface(
+                shape = CircleShape,
+                color = spaceTintContainer(cs.surfaceContainerHigh, previewColor, dark),
+                border = BorderStroke(1.5.dp, previewColor.copy(alpha = if (dark) 0.90f else 0.78f)),
+            ) {
+                Row(
+                    Modifier.height(36.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (emoji.isNotBlank()) {
+                        Text(emoji, fontSize = 14.sp)
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(previewColor))
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(
+                        previewName,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(24) },
+            singleLine = true,
+            shape = RoundedCornerShape(rd(18.dp)),
+            label = { Text("Name".t) },
+            placeholder = { Text("Work, Shopping, Trip…".t) },
+            modifier = Modifier.fillMaxWidth().testTag("space_editor_name_input"),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Emoji (optional)".t,
+            style = MaterialTheme.typography.labelLarge,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            rowItems(SPACE_QUICK_EMOJIS) { preset ->
+                val selected = emoji == preset
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(if (selected) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                        .background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
+                        .clickable { emoji = preset },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (preset.isEmpty()) {
                         Box(
-                            Modifier.size(36.dp).clip(if (c == color) MaterialShapes.Cookie9Sided.toShape() else CircleShape).background(androidx.compose.ui.graphics.Color(c))
-                                .clickable { color = c },
-                            contentAlignment = Alignment.Center,
-                        ) { if (c == color) MIcon(Sym.Check, "Selected".t, Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White) }
+                            Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(previewColor),
+                        )
+                    } else {
+                        Text(preset, fontSize = 20.sp)
                     }
                 }
             }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(enabled = name.isNotBlank(), onClick = {
-                if (sp == null) dev.vis.ark.data.Spaces.add(name, color, emoji)?.let { dev.vis.ark.data.Prefs.space = it.id }
-                else dev.vis.ark.data.Spaces.update(sp.copy(name = name.trim(), color = color, emoji = emoji))
-                onDone()
-            }) { Text(if (sp == null) "Create".t else "Save".t) }
-        },
-        dismissButton = {
-            if (sp != null) androidx.compose.material3.TextButton(onClick = { dev.vis.ark.data.Spaces.delete(sp.id); onDone() }) { Text("Delete".t, color = MaterialTheme.colorScheme.error) }
-            else androidx.compose.material3.TextButton(onClick = onDone) { Text("Cancel".t) }
-        },
-        properties = arkDialogProperties(),
-    )
+        }
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = emoji,
+            onValueChange = { v ->
+                emoji = v.trim().let { t ->
+                    java.text.BreakIterator.getCharacterInstance().let { b ->
+                        b.setText(t)
+                        val end = b.next()
+                        if (end > 0) t.substring(0, end) else ""
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(rd(18.dp)),
+            placeholder = { Text("Emoji (optional)".t) },
+            trailingIcon = {
+                if (emoji.isNotEmpty()) {
+                    IconButton(onClick = { emoji = "" }) { MIcon(Sym.Close, "Clear".t) }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("space_editor_emoji_input"),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Colour".t,
+            style = MaterialTheme.typography.labelLarge,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            rowItems(SPACE_COLORS) { c ->
+                val swatchColor = Color(c)
+                val selected = c == color
+                val checkTint = if (swatchColor.luminance() > 0.5f) Color.Black else Color.White
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { color = c },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(if (selected) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                            .background(swatchColor),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) MIcon(Sym.Check, "Selected".t, Modifier.size(18.dp), tint = checkTint)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (sp != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = { dev.vis.ark.data.Spaces.delete(sp.id); onDone() },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("space_editor_delete_button"),
+                ) { Text("Delete".t, color = cs.error) }
+            } else {
+                androidx.compose.material3.TextButton(
+                    onClick = onDone,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("space_editor_cancel_button"),
+                ) { Text("Cancel".t) }
+            }
+            Spacer(Modifier.weight(1f))
+            androidx.compose.material3.Button(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    if (sp == null) dev.vis.ark.data.Spaces.add(name, color, emoji)?.let { dev.vis.ark.data.Prefs.space = it.id }
+                    else dev.vis.ark.data.Spaces.update(sp.copy(name = name.trim(), color = color, emoji = emoji))
+                    onDone()
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("space_editor_save_button"),
+            ) { Text(if (sp == null) "Create".t else "Save".t) }
+        }
+    }
 }
 
 @Composable
-private fun MoveToSpaceDialog(tabs: List<Tab>, onDone: () -> Unit) {
+private fun MoveToSpaceSheetContent(tabs: List<Tab>, onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     val currentSpace = if (tabs.size == 1) tabs.first().space else null
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text(if (tabs.size == 1) "Move to space".t else "Move %s tabs to space".t(tabs.size)) },
-        text = {
-            Column {
-                (listOf<dev.vis.ark.data.Spaces.Space?>(null) + dev.vis.ark.data.Spaces.list).forEach { sp ->
-                    val dest = sp?.id ?: 0
+    val destinations = listOf<dev.vis.ark.data.Spaces.Space?>(null) + dev.vis.ark.data.Spaces.list
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        Text(
+            if (tabs.size == 1) "Move to space".t else "Move %s tabs to space".t(tabs.size),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            destinations.forEachIndexed { i, sp ->
+                val dest = sp?.id ?: 0
+                val isCurrent = currentSpace == dest
+                Surface(
+                    onClick = {
+                        tabs.forEach { it.space = dest }
+                        Browser.save()
+                        onDone()
+                    },
+                    shape = segmentShape(i, destinations.size),
+                    color = if (isCurrent) cs.secondaryContainer else cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().clip(CircleShape).clickable {
-                            tabs.forEach { it.space = dest }
-                            Browser.save()
-                            onDone()
-                        }.padding(horizontal = 8.dp, vertical = 12.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(14.dp).clip(CircleShape).background(sp?.let { androidx.compose.ui.graphics.Color(it.color) } ?: MaterialTheme.colorScheme.outlineVariant))
-                        Spacer(Modifier.width(12.dp))
-                        Text((sp?.emoji?.let { "$it " } ?: "") + (sp?.name ?: "No space".t), Modifier.weight(1f))
-                        if (currentSpace == dest) MIcon(Sym.Check, "Current".t)
+                        if (sp != null && sp.emoji.isNotBlank()) {
+                            Text(sp.emoji, fontSize = 18.sp)
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(sp?.let { Color(it.color) } ?: cs.outlineVariant),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            sp?.name ?: "No space".t,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (isCurrent) cs.onSecondaryContainer else cs.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isCurrent) MIcon(Sym.Check, "Current".t, tint = cs.onSecondaryContainer)
                     }
                 }
             }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDone) { Text("Cancel".t) } },
-        properties = arkDialogProperties(),
-    )
+        }
+    }
 }
 
 internal fun <T> orderTabsForList(tabs: List<T>, recentAtBottom: Boolean): List<T> =

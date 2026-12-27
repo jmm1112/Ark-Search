@@ -750,6 +750,7 @@ internal fun resolveArkGradientStops(
     privateMode: Boolean,
     darkNeutralPrivate: Boolean,
     cs: androidx.compose.material3.ColorScheme,
+    spaceTint: Color? = null,
 ): ArkGradientStops = when {
     privateMode && darkNeutralPrivate -> ArkGradientStops(
         top = Color(0xFF0A0A0C),
@@ -761,6 +762,18 @@ internal fun resolveArkGradientStops(
         top = cs.tertiaryContainer,
         middle = cs.surface,
         bottom = cs.tertiaryContainer.copy(alpha = 0.6f),
+        base = cs.surface,
+    )
+    spaceTint != null && cs.surface.luminance() < 0.25f -> ArkGradientStops(
+        top = spaceTint.copy(alpha = 0.42f),
+        middle = cs.surface,
+        bottom = spaceTint.copy(alpha = 0.24f),
+        base = cs.surface,
+    )
+    spaceTint != null -> ArkGradientStops(
+        top = spaceTint.copy(alpha = 0.26f),
+        middle = cs.surface,
+        bottom = spaceTint.copy(alpha = 0.14f),
         base = cs.surface,
     )
     cs.surface.luminance() < 0.25f -> {
@@ -791,8 +804,9 @@ fun Modifier.arkGradientBackground(
     darkNeutralPrivate: Boolean = isDarkNeutralPrivateTheme(),
     targetScheme: androidx.compose.material3.ColorScheme = MaterialTheme.colorScheme,
     durationMillis: Int = 260,
+    spaceTint: Color? = null,
 ): Modifier {
-    val stops = resolveArkGradientStops(privateMode, darkNeutralPrivate, targetScheme)
+    val stops = resolveArkGradientStops(privateMode, darkNeutralPrivate, targetScheme, spaceTint = spaceTint)
     val topColor by animateColorAsState(
         targetValue = stops.top,
         animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
