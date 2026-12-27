@@ -551,8 +551,10 @@ fun TabSwitcher(
     }
 
     val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val targetSwitcherScheme = if (privateMode) resolvePrivateScheme(cs, Prefs.privateTheme) else cs
     val switcherScheme = animateColorScheme(
-        if (privateMode) resolvePrivateScheme(cs, Prefs.privateTheme) else cs,
+        target = targetSwitcherScheme,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
     )
     androidx.compose.material3.MaterialTheme(colorScheme = switcherScheme) {
     androidx.compose.runtime.CompositionLocalProvider(
@@ -563,7 +565,12 @@ fun TabSwitcher(
     Box(
         Modifier
             .fillMaxSize()
-            .arkGradientBackground(privateMode = privateMode, darkNeutralPrivate = darkNeutralPrivate)
+            .arkGradientBackground(
+                privateMode = privateMode,
+                darkNeutralPrivate = darkNeutralPrivate,
+                targetScheme = targetSwitcherScheme,
+                durationMillis = 240,
+            )
             .clickable(interactionSource = null, indication = null) {}
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -1117,12 +1124,12 @@ fun TabSwitcher(
                 }
                 val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
                 val addPillBg by animateColorAsState(
-                    targetValue = if (privateMode) cs.tertiary else cs.surfaceContainerHighest,
+                    targetValue = if (privateMode) targetSwitcherScheme.tertiary else targetSwitcherScheme.surfaceContainerHighest,
                     animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
                     label = "addPillBg",
                 )
                 val addPillTint by animateColorAsState(
-                    targetValue = if (privateMode) cs.onTertiary else cs.onSurface,
+                    targetValue = if (privateMode) targetSwitcherScheme.onTertiary else targetSwitcherScheme.onSurface,
                     animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
                     label = "addPillTint",
                 )

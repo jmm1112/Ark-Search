@@ -32,12 +32,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -373,7 +376,7 @@ fun MediaGrabberSheet(
             }
         }
 
-        // ---- Category filter chips
+        // ---- Category tabs (Ark connected pill bar)
         Spacer(Modifier.height(12.dp))
         val tabs = listOf(
             Triple(MediaTab.VIDEO, "Video".t, snapshot.videos.size),
@@ -382,32 +385,45 @@ fun MediaGrabberSheet(
             Triple(MediaTab.SUBTITLES, "Subtitles".t, snapshot.subtitles.size),
         )
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            items(tabs, key = { it.first.name }) { (kind, label, count) ->
-                FilterChip(
-                    selected = activeTab == kind,
-                    onClick = {
-                        userPickedTab = true
-                        userPickedOption = false
-                        activeTab = kind
-                        val list = when (kind) {
-                            MediaTab.VIDEO -> snapshot.videos
-                            MediaTab.AUDIO -> snapshot.audios
-                            MediaTab.IMAGES -> emptyList()
-                            MediaTab.SUBTITLES -> snapshot.subtitles
+            itemsIndexed(tabs, key = { _, item -> item.first.name }) { i, (kind, label, count) ->
+                ToggleButton(
+                    checked = activeTab == kind,
+                    onCheckedChange = {
+                        if (activeTab != kind) {
+                            userPickedTab = true
+                            userPickedOption = false
+                            activeTab = kind
+                            val list = when (kind) {
+                                MediaTab.VIDEO -> snapshot.videos
+                                MediaTab.AUDIO -> snapshot.audios
+                                MediaTab.IMAGES -> emptyList()
+                                MediaTab.SUBTITLES -> snapshot.subtitles
+                            }
+                            val firstOpt = list.firstOrNull { it.isDownloadEligible && !it.isPartialBuffer }
+                                ?: list.firstOrNull { it.isDownloadEligible }
+                                ?: list.firstOrNull { !it.isPartialBuffer }
+                                ?: list.firstOrNull()
+                            filenameEdited = false
+                            syncSelectedOption(firstOpt)
                         }
-                        val firstOpt = list.firstOrNull { it.isDownloadEligible && !it.isPartialBuffer }
-                            ?: list.firstOrNull { it.isDownloadEligible }
-                            ?: list.firstOrNull { !it.isPartialBuffer }
-                            ?: list.firstOrNull()
-                        filenameEdited = false
-                        syncSelectedOption(firstOpt)
                     },
-                    label = { Text(if (count > 0) "$label · $count" else label) },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("media_tab_${kind.name.lowercase()}"),
-                )
+                    shapes = when (i) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("media_tab_${kind.name.lowercase()}"),
+                ) {
+                    Text(
+                        if (count > 0) "$label · $count" else label,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 

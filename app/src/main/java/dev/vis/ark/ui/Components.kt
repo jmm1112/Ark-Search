@@ -789,26 +789,28 @@ internal fun resolveArkGradientStops(
 fun Modifier.arkGradientBackground(
     privateMode: Boolean = false,
     darkNeutralPrivate: Boolean = isDarkNeutralPrivateTheme(),
+    targetScheme: androidx.compose.material3.ColorScheme = MaterialTheme.colorScheme,
+    durationMillis: Int = 260,
 ): Modifier {
-    val stops = resolveArkGradientStops(privateMode, darkNeutralPrivate, MaterialTheme.colorScheme)
+    val stops = resolveArkGradientStops(privateMode, darkNeutralPrivate, targetScheme)
     val topColor by animateColorAsState(
         targetValue = stops.top,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
         label = "arkGradTop",
     )
     val midColor by animateColorAsState(
         targetValue = stops.middle,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
         label = "arkGradMid",
     )
     val bottomColor by animateColorAsState(
         targetValue = stops.bottom,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
         label = "arkGradBottom",
     )
     val baseColor by animateColorAsState(
         targetValue = stops.base,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
         label = "arkGradBase",
     )
     return this

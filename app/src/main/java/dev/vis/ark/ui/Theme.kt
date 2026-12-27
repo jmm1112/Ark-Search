@@ -335,8 +335,11 @@ fun homeCardBorder(): BorderStroke? = when (Prefs.cardStyle) {
 private val SchemeAnim: AnimationSpec<Color> = tween(durationMillis = 400, easing = FastOutSlowInEasing)
 
 @Composable
-internal fun animateColorScheme(target: ColorScheme): ColorScheme {
-    @Composable fun a(c: Color): Color = animateColorAsState(c, SchemeAnim, label = "scheme").value
+internal fun animateColorScheme(
+    target: ColorScheme,
+    animationSpec: AnimationSpec<Color> = SchemeAnim,
+): ColorScheme {
+    @Composable fun a(c: Color): Color = animateColorAsState(c, animationSpec, label = "scheme").value
     return ColorScheme(
         primary = a(target.primary), onPrimary = a(target.onPrimary),
         primaryContainer = a(target.primaryContainer), onPrimaryContainer = a(target.onPrimaryContainer),

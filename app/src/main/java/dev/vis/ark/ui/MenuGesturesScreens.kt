@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -573,7 +574,14 @@ fun GesturesScreen(onBack: () -> Unit, isActive: Boolean = true) {
                             Modifier.heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = selected, onClick = null)
+                            RadioButton(
+                                selected = selected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = cs.onPrimaryContainer,
+                                    unselectedColor = cs.onSurfaceVariant,
+                                ),
+                            )
                             Spacer(Modifier.width(12.dp))
                             MIcon(gestureActionIcon(action), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(12.dp))
