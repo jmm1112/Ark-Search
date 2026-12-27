@@ -266,6 +266,9 @@ fun ArkRoot(activity: MainActivity) {
         )
     }
     var backStack by rememberSaveable(stateSaver = backStackSaver) { mutableStateOf(emptyList()) }
+    var quickTileSlot by rememberSaveable { mutableIntStateOf(0) }
+    var quickTileOptions by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var quickTileAllowed by remember { mutableStateOf<Set<String>>(emptySet()) }
     val stateHolder = rememberSaveableStateHolder()
     val topScreen = backStack.lastOrNull() ?: Screen.None
     var screenNavPop by remember { mutableStateOf(false) }
@@ -1511,7 +1514,18 @@ fun ArkRoot(activity: MainActivity) {
                             onPrivateChange = { searchSheetIncognito = it },
                         )
                         is Sheet.Browse -> BrowseContent(s.query, onDone = { sheet = null })
-                        Sheet.Menu -> MenuSheetContent(t, ::menuAction, onDismiss = { sheet = null })
+                        Sheet.Menu -> MenuSheetContent(
+                            tab = t,
+                            onAction = ::menuAction,
+                            onEditQuickTile = { slot, opts, allowedKeys ->
+                                quickTileSlot = slot
+                                quickTileOptions = opts
+                                quickTileAllowed = allowedKeys
+                                sheet = null
+                                pushScreen(Screen.QuickTile)
+                            },
+                            onDismiss = { sheet = null },
+                        )
                         Sheet.Translate -> if (t != null) TranslateContent(t, isVisible = sheet == Sheet.Translate, onDone = { sheet = null })
                         Sheet.Site -> if (t != null) SiteSettingsContent(t, onDone = { sheet = null })
                         Sheet.AddTo -> if (t != null) AddToContent(
@@ -1862,7 +1876,34 @@ fun ArkRoot(activity: MainActivity) {
                         },
                         isActive = isCurrentScreen,
                     )
-                    Screen.CustomiseMenu -> CustomiseMenuScreen(onBack = ::popScreen)
+                    Screen.CustomiseMenu -> CustomiseMenuScreen(onBack = ::popScreen, isActive = isCurrentScreen)
+                    Screen.QuickTile -> {
+                        val allowedKeys = quickTileAllowed.ifEmpty {
+                            val aiOn = dev.vis.ark.security.AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)
+                            MenuLayout.ALL.filter { id ->
+                                when (id) {
+                                    "summarize" -> !Prefs.aiHidden
+                                    "agent" -> aiOn && Prefs.agentEnabled
+                                    else -> true
+                                }
+                            }.toSet()
+                        }
+                        val opts = quickTileOptions.ifEmpty {
+                            allowedKeys
+                                .filter { it != MenuLayout.ZOOM }
+                                .map { id -> Triple(id, MenuLayout.icon(id), MenuLayout.label(id)) }
+                        }
+                        val quick = quickToolIds(Prefs.quickTools, opts.map { it.first }.toSet())
+                        QuickTilePickerScreen(
+                            options = opts,
+                            quick = quick,
+                            slot = quickTileSlot,
+                            onSelectSlot = { quickTileSlot = it },
+                            onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, allowedKeys) },
+                            onReset = { Prefs.quickTools = "" },
+                            onBack = ::popScreen,
+                        )
+                    }
                     Screen.Gestures -> GesturesScreen(onBack = ::popScreen, isActive = isCurrentScreen)
                     Screen.AddPin -> AddPinScreen(onBack = ::popScreen)
                     Screen.Appearance -> AppearanceScreen(onBack = ::popScreen, onSites = { pushScreen(Screen.Sites) })

@@ -16,19 +16,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.ClipData
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -36,13 +43,19 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,12 +74,22 @@ enum class MenuAction {
 }
 
 @Composable
-fun MenuSheetContent(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: () -> Unit) {
-    MenuSheetBody(tab, onAction, onDismiss)
+fun MenuSheetContent(
+    tab: Tab?,
+    onAction: (MenuAction) -> Unit,
+    onEditQuickTile: (slot: Int, options: List<Triple<String, String, String>>, allowedKeys: Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MenuSheetBody(tab, onAction, onEditQuickTile, onDismiss)
 }
 
 @Composable
-private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: () -> Unit) {
+private fun MenuSheetBody(
+    tab: Tab?,
+    onAction: (MenuAction) -> Unit,
+    onEditQuickTile: (slot: Int, options: List<Triple<String, String, String>>, allowedKeys: Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -197,24 +220,16 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             put("local_media", QuickTool(Sym.PlayArrow, "Local media".t) { onAction(MenuAction.LocalMedia) })
         }
         val quick = quickToolIds(Prefs.quickTools, tools.keys)
-        var editing by remember { mutableIntStateOf(-1) }
         quick.chunked(4).forEachIndexed { r, ids ->
             if (r > 0) Spacer(Modifier.height(2.dp))
             ConnectedRow(
                 ids.map { id -> tools.getValue(id).let { Triple(it.icon, it.label, it.run) } },
                 selected = { tools.getValue(ids[it]).on }, height = 84.dp, iconSize = 26.dp,
                 topRow = r == 0, bottomRow = r == quick.size / 4 - 1,
-                onLongClick = { editing = r * 4 + it },
-            )
-        }
-        if (editing >= 0) {
-            QuickTilePickerDialog(
-                options = tools.map { (id, tool) -> Triple(id, tool.icon.removePrefix("*"), tool.label) },
-                quick = quick,
-                slot = editing,
-                onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, tools.keys + MenuLayout.ZOOM) },
-                onReset = { Prefs.quickTools = "" },
-                onDismiss = { editing = -1 },
+                onLongClick = {
+                    val opts = tools.map { (id, tool) -> Triple(id, tool.icon.removePrefix("*"), tool.label) }
+                    onEditQuickTile(r * 4 + it, opts, tools.keys + MenuLayout.ZOOM)
+                },
             )
         }
 
@@ -380,71 +395,224 @@ internal fun toggleQuickToolRows(quick: List<String>, allKeys: Collection<String
         quick.take(4)
     }
 
-/** Picks the tool for one quick tile; shared between the menu sheet and Customise menu so all sections stay synced. */
+/** Full-screen picker for one menu quick tile; shared between the menu sheet and Customise menu so all sections stay synced. */
 @Composable
-internal fun QuickTilePickerDialog(
+internal fun QuickTilePickerScreen(
     options: List<Triple<String, String, String>>,
     quick: List<String>,
     slot: Int,
+    onSelectSlot: ((Int) -> Unit)? = null,
     onSave: (List<String>) -> Unit,
     onReset: () -> Unit,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
 ) {
-    val current = quick.getOrNull(slot) ?: return
+    if (quick.isEmpty()) return
+    val cs = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val safeSlot = slot.coerceIn(0, quick.lastIndex)
+    val current = quick[safeSlot]
     val allIds = options.map { it.first }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = arkDialogProperties(),
-        title = { Text("Quick tile".t) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                options.forEach { (id, icon, label) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                onSave(swapQuickTool(quick, slot, id))
-                                onDismiss()
-                            }
-                            .padding(horizontal = 8.dp)
-                            .testTag("quick_tile_option_$id"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.RadioButton(selected = id == current, onClick = null)
-                        Spacer(Modifier.width(12.dp))
-                        MIcon(icon, null, Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        if (id in quick && id != current) Text("In use".t, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .toggleable(quick.size == 8, role = androidx.compose.ui.semantics.Role.Switch) { two ->
-                            onSave(toggleQuickToolRows(quick, allIds, two))
-                            onDismiss()
-                        }
-                        .padding(horizontal = 8.dp)
-                        .testTag("quick_tile_two_rows_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Two rows of tiles".t, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Switch(checked = quick.size == 8, onCheckedChange = null)
-                }
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close".t) } },
-        dismissButton = {
-            androidx.compose.material3.TextButton(
-                onClick = { onReset(); onDismiss() },
+    val optionMap = remember(options) { options.associateBy { it.first } }
+    val twoRows = quick.size == 8
+
+    FullScreen(
+        title = "Quick tile".t,
+        onBack = onBack,
+        actions = {
+            TextButton(
+                onClick = {
+                    onReset()
+                    onBack()
+                },
                 modifier = Modifier.testTag("quick_tile_reset_button"),
             ) { Text("Reset".t) }
         },
-    )
+    ) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 48.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        ) {
+            item(key = "quick_tile_layout") {
+                SectionLabel("Active slots".t)
+                Surface(
+                    shape = RoundedCornerShape(rd(24.dp)),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier
+                            .padding(12.dp)
+                            .animateContentSize(motion.defaultSpatialSpec()),
+                    ) {
+                        val rows = quick.chunked(4)
+                        rows.forEachIndexed { rowIdx, rowIds ->
+                            if (rowIdx > 0) Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                rowIds.forEachIndexed { colIdx, id ->
+                                    val tileSlot = rowIdx * 4 + colIdx
+                                    val isEditing = tileSlot == safeSlot
+                                    val opt = optionMap[id]
+                                    val topRow = rowIdx == 0
+                                    val bottomRow = rowIdx == rows.lastIndex
+                                    val outer = rd(18.dp)
+                                    val inner = rd(6.dp)
+                                    val tileShape = RoundedCornerShape(
+                                        topStart = if (topRow && colIdx == 0) outer else inner,
+                                        topEnd = if (topRow && colIdx == rowIds.lastIndex) outer else inner,
+                                        bottomStart = if (bottomRow && colIdx == 0) outer else inner,
+                                        bottomEnd = if (bottomRow && colIdx == rowIds.lastIndex) outer else inner,
+                                    )
+                                    Surface(
+                                        onClick = { onSelectSlot?.invoke(tileSlot) },
+                                        enabled = onSelectSlot != null,
+                                        shape = tileShape,
+                                        color = if (isEditing) cs.primaryContainer else cs.surfaceContainerHighest,
+                                        contentColor = if (isEditing) cs.onPrimaryContainer else cs.onSurface,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 72.dp)
+                                            .testTag("quick_tile_slot_$tileSlot"),
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                                        ) {
+                                            MIcon(
+                                                opt?.second ?: MenuLayout.icon(id),
+                                                null,
+                                                Modifier.size(22.dp),
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                opt?.third ?: MenuLayout.label(id),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isEditing) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Tap a slot above to switch, or pick a tool below to swap it.".t,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val toggleShape = RoundedCornerShape(rd(24.dp))
+                Surface(
+                    shape = toggleShape,
+                    color = cs.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(toggleShape)
+                        .toggleable(value = twoRows, role = Role.Switch) { two ->
+                            val next = toggleQuickToolRows(quick, allIds, two)
+                            onSave(next)
+                            if (!two && safeSlot >= next.size) {
+                                onSelectSlot?.invoke((next.size - 1).coerceAtLeast(0))
+                            }
+                        }
+                        .testTag("quick_tile_two_rows_toggle"),
+                ) {
+                    Row(
+                        Modifier
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Two rows of tiles".t,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                "Show 8 quick tiles instead of 4".t,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = twoRows, onCheckedChange = null)
+                    }
+                }
+            }
+
+            item(key = "quick_tile_tools_header") {
+                SectionLabel("Choose a tool".t)
+            }
+
+            itemsIndexed(options, key = { _, (id, _, _) -> "quick_opt_$id" }) { idx, (id, icon, label) ->
+                val selected = id == current
+                val inUse = id in quick && !selected
+                val shape = segmentShape(idx, options.size)
+                Surface(
+                    shape = shape,
+                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                    contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp)
+                        .clip(shape)
+                        .selectable(selected = selected, role = Role.RadioButton) {
+                            onSave(swapQuickTool(quick, safeSlot, id))
+                            onBack()
+                        }
+                        .testTag("quick_tile_option_$id"),
+                ) {
+                    Row(
+                        Modifier
+                            .heightIn(min = 60.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = cs.onPrimaryContainer,
+                                unselectedColor = cs.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        MIcon(icon, null, Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (inUse) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = cs.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    "In use".t,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

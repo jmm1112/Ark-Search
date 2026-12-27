@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,7 +93,8 @@ fun SecureDnsScreen(onBack: () -> Unit) {
                 val active = selected == i
                 Surface(
                     shape = segmentShape(i, totalRows),
-                    color = if (active) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+                    contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 2.dp)
@@ -108,14 +110,21 @@ fun SecureDnsScreen(onBack: () -> Unit) {
                         Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = active, onClick = null)
+                        RadioButton(
+                            selected = active,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = cs.onPrimaryContainer,
+                                unselectedColor = cs.onSurfaceVariant,
+                            ),
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(if (d.uri == null) "Off".t else d.name, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 d.uri ?: "Uses Android's network or Private DNS setting".t,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
+                                color = if (active) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -126,7 +135,8 @@ fun SecureDnsScreen(onBack: () -> Unit) {
 
             Surface(
                 shape = segmentShape(Engine.DOH.size, totalRows),
-                color = if (isCustom) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+                color = if (isCustom) cs.primaryContainer else cs.surfaceContainerHighest,
+                contentColor = if (isCustom) cs.onPrimaryContainer else cs.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 2.dp)
@@ -138,7 +148,14 @@ fun SecureDnsScreen(onBack: () -> Unit) {
                     Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = isCustom, onClick = null)
+                    RadioButton(
+                        selected = isCustom,
+                        onClick = null,
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = cs.onPrimaryContainer,
+                            unselectedColor = cs.onSurfaceVariant,
+                        ),
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Custom".t, style = MaterialTheme.typography.titleMedium)
@@ -146,7 +163,7 @@ fun SecureDnsScreen(onBack: () -> Unit) {
                             if (Prefs.doh == Engine.DOH_CUSTOM && Prefs.dohCustom.isNotBlank()) Prefs.dohCustom
                             else "Enter your own DNS-over-HTTPS endpoint".t,
                             style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
+                            color = if (isCustom) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

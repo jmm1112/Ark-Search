@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -320,7 +321,8 @@ internal fun AgentTabPicker(
                                     val host = tab.host.removePrefix("www.").ifBlank { tab.url }
                                     Surface(
                                         shape = segmentShape(idx, choices.size),
-                                        color = if (checked) cs.primaryContainer.copy(alpha = if (glass) 0.52f else 0.72f) else cs.surfaceContainerHighest.glassy,
+                                        color = if (checked) cs.primaryContainer.copy(alpha = if (glass) 0.82f else 1f) else cs.surfaceContainerHighest.glassy,
+                                        contentColor = if (checked) cs.onPrimaryContainer else cs.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(segmentShape(idx, choices.size))
@@ -340,17 +342,34 @@ internal fun AgentTabPicker(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    color = if (enabled || checked) cs.onSurface else cs.onSurface.copy(alpha = 0.45f),
+                                                    color = when {
+                                                        checked -> cs.onPrimaryContainer
+                                                        enabled -> cs.onSurface
+                                                        else -> cs.onSurface.copy(alpha = 0.45f)
+                                                    },
                                                 )
                                                 Text(
                                                     if (available) host else "Still loading…".t,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (available) cs.onSurfaceVariant else cs.primary,
+                                                    color = when {
+                                                        checked -> cs.onPrimaryContainer.copy(alpha = 0.8f)
+                                                        available -> cs.onSurfaceVariant
+                                                        else -> cs.primary
+                                                    },
                                                 )
                                             }
-                                            Checkbox(checked = checked, enabled = enabled, onCheckedChange = null)
+                                            Checkbox(
+                                                checked = checked,
+                                                enabled = enabled,
+                                                onCheckedChange = null,
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = cs.onPrimaryContainer,
+                                                    checkmarkColor = cs.primaryContainer,
+                                                    uncheckedColor = cs.onSurfaceVariant,
+                                                ),
+                                            )
                                         }
                                     }
                                 }

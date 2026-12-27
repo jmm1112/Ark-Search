@@ -1075,7 +1075,8 @@ private fun ChangelogReleaseCard(
 
     Surface(
         shape = RoundedCornerShape(rd(24.dp)),
-        color = if (isCurrent) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+        color = if (isCurrent) cs.primaryContainer else cs.surfaceContainerHighest,
+        contentColor = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("changelog_card_${release.version}"),
@@ -1102,7 +1103,7 @@ private fun ChangelogReleaseCard(
                                 "v${release.version.removePrefix("v")}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = cs.onSurface,
+                                color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1143,7 +1144,7 @@ private fun ChangelogReleaseCard(
                             Text(
                                 dateLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
+                                color = if (isCurrent) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                             )
                         }
                     }
@@ -1151,7 +1152,7 @@ private fun ChangelogReleaseCard(
                         if (isExpanded) Sym.KeyboardArrowUp else Sym.KeyboardArrowDown,
                         contentDescription = if (isExpanded) "Collapse".t else "Expand".t,
                         modifier = Modifier.size(22.dp),
-                        tint = cs.onSurfaceVariant,
+                        tint = if (isCurrent) cs.onPrimaryContainer else cs.onSurfaceVariant,
                     )
                 }
             }
@@ -1167,18 +1168,31 @@ private fun ChangelogReleaseCard(
                 ) {
                     MarkdownText(
                         markdown = release.notes.ifBlank { "No release notes provided.".t },
-                        textColor = cs.onSurfaceVariant,
+                        textColor = if (isCurrent) cs.onPrimaryContainer.copy(alpha = 0.88f) else cs.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(
-                        onClick = onOpenRelease,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("changelog_view_github_${release.version}"),
-                    ) {
-                        MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("View on GitHub".t)
+                    if (isCurrent) {
+                        Button(
+                            onClick = onOpenRelease,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("changelog_view_github_${release.version}"),
+                        ) {
+                            MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("View on GitHub".t)
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onOpenRelease,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("changelog_view_github_${release.version}"),
+                        ) {
+                            MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("View on GitHub".t)
+                        }
                     }
                 }
             }

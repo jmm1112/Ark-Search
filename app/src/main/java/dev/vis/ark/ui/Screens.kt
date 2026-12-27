@@ -85,6 +85,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -155,7 +156,7 @@ import java.util.Locale
 
 enum class Screen {
     None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, Extensions, Passwords, Ai, SearchEngine, SecureDns, Backup, Summary, Sync, SyncedTabs,
-    Saved, CustomiseMenu, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog,
+    Saved, CustomiseMenu, QuickTile, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog,
 }
 
 @Composable
@@ -1214,14 +1215,30 @@ fun AiProviderScreen(onBack: () -> Unit) {
             )
             SectionLabel("Service".t)
             Ai.providers.forEachIndexed { i, o ->
-                Surface(shape = segmentShape(i, Ai.providers.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                val selected = id == o.id
+                val shape = segmentShape(i, Ai.providers.size)
+                Surface(
+                    shape = shape,
+                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                    contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                ) {
                     Row(
                         Modifier.fillMaxWidth().testTag("ai_provider_option_${o.id}")
-                            .selectable(selected = id == o.id, role = androidx.compose.ui.semantics.Role.RadioButton) { id = o.id; showKey = false }
-                            .heightIn(min = 56.dp).padding(horizontal = 12.dp),
+                            .clip(shape)
+                            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton) { id = o.id; showKey = false }
+                            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(id == o.id, null); Spacer(Modifier.width(12.dp))
+                        RadioButton(
+                            selected = selected,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = cs.onPrimaryContainer,
+                                unselectedColor = cs.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(Modifier.width(12.dp))
                         Text(o.name, style = MaterialTheme.typography.titleMedium)
                     }
                 }

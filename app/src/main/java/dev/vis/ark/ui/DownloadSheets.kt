@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -1741,14 +1742,23 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                                 if (checked) selectedUrls.remove(entry.url) else selectedUrls.add(entry.url)
                             },
                             shape = segmentShape(idx, minOf(entries.size, 50)),
-                            color = if (checked) cs.secondaryContainer else cs.surfaceContainerHighest,
+                            color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest,
+                            contentColor = if (checked) cs.onPrimaryContainer else cs.onSurface,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         ) {
                             Row(
                                 Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(checked = checked, onCheckedChange = null)
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = cs.onPrimaryContainer,
+                                        checkmarkColor = cs.primaryContainer,
+                                        uncheckedColor = cs.onSurfaceVariant,
+                                    ),
+                                )
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -1759,7 +1769,12 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                                     )
                                     val meta = if (entry.durationSec > 0) formatMediaDuration(entry.durationSec) else ""
                                     if (meta.isNotBlank()) {
-                                        Text(meta, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                                        Text(
+                                            meta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (checked) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
                                     }
                                 }
                             }

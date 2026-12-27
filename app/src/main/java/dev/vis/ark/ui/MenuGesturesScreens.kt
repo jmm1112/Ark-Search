@@ -239,7 +239,7 @@ object MenuLayout {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CustomiseMenuScreen(onBack: () -> Unit) {
+fun CustomiseMenuScreen(onBack: () -> Unit, isActive: Boolean = true) {
     val cs = MaterialTheme.colorScheme
     val allowed = remember(Prefs.aiHidden, Prefs.agentEnabled, Prefs.aiSummary) {
         val aiOn = dev.vis.ark.security.AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)
@@ -271,6 +271,23 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
         val item = copy.removeAt(index)
         copy.add(target, item)
         save(copy)
+    }
+
+    if (editingTile in quick.indices) {
+        if (isActive) BackHandler { editingTile = -1 }
+        val tileOptions = allowed
+            .filter { it != MenuLayout.ZOOM }
+            .map { id -> Triple(id, MenuLayout.icon(id), MenuLayout.label(id)) }
+        QuickTilePickerScreen(
+            options = tileOptions,
+            quick = quick,
+            slot = editingTile,
+            onSelectSlot = { editingTile = it },
+            onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, allowedSet) },
+            onReset = { Prefs.quickTools = "" },
+            onBack = { editingTile = -1 },
+        )
+        return
     }
 
     FullScreen(
@@ -329,19 +346,6 @@ fun CustomiseMenuScreen(onBack: () -> Unit) {
                             color = cs.onSurfaceVariant,
                         )
                     }
-                }
-                if (editingTile in quick.indices) {
-                    val tileOptions = allowed
-                        .filter { it != MenuLayout.ZOOM }
-                        .map { id -> Triple(id, MenuLayout.icon(id), MenuLayout.label(id)) }
-                    QuickTilePickerDialog(
-                        options = tileOptions,
-                        quick = quick,
-                        slot = editingTile,
-                        onSave = { nextQuick -> MenuLayout.syncQuickChange(nextQuick, allowedSet) },
-                        onReset = { Prefs.quickTools = "" },
-                        onDismiss = { editingTile = -1 },
-                    )
                 }
             }
 

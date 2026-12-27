@@ -670,7 +670,7 @@ private fun ProfileEditorFullScreen(
                                         Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(if (s == symbol) cs.secondaryContainer else cs.surfaceContainerHighest)
+                                            .background(if (s == symbol) cs.primaryContainer else cs.surfaceContainerHighest)
                                             .selectable(s == symbol, role = Role.RadioButton) { symbol = s },
                                         contentAlignment = Alignment.Center,
                                     ) { Text(s, fontSize = TextUnit(20f, TextUnitType.Sp)) }

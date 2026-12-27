@@ -1683,12 +1683,12 @@ private fun SpacesRow(
                 val sel = dev.vis.ark.data.Prefs.space == 0
                 val shape = connectedPillShape(isFirst = true, isLast = false, selected = sel)
                 val bg by animateColorAsState(
-                    targetValue = if (sel) cs.secondaryContainer else cs.surfaceContainerHigh,
+                    targetValue = if (sel) cs.primaryContainer else cs.surfaceContainerHigh,
                     animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     label = "spaceAllBg",
                 )
                 val fg by animateColorAsState(
-                    targetValue = if (sel) cs.onSecondaryContainer else cs.onSurface,
+                    targetValue = if (sel) cs.onPrimaryContainer else cs.onSurface,
                     animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     label = "spaceAllFg",
                 )
@@ -2127,7 +2127,8 @@ private fun MoveToSpaceSheetContent(tabs: List<Tab>, onDone: () -> Unit) {
                         onDone()
                     },
                     shape = segmentShape(i, destinations.size),
-                    color = if (isCurrent) cs.secondaryContainer else cs.surfaceContainerHigh,
+                    color = if (isCurrent) cs.primaryContainer else cs.surfaceContainerHigh,
+                    contentColor = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {
                     Row(
@@ -2148,10 +2149,10 @@ private fun MoveToSpaceSheetContent(tabs: List<Tab>, onDone: () -> Unit) {
                         Text(
                             sp?.name ?: "No space".t,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (isCurrent) cs.onSecondaryContainer else cs.onSurface,
+                            color = if (isCurrent) cs.onPrimaryContainer else cs.onSurface,
                             modifier = Modifier.weight(1f),
                         )
-                        if (isCurrent) MIcon(Sym.Check, "Current".t, tint = cs.onSecondaryContainer)
+                        if (isCurrent) MIcon(Sym.Check, "Current".t, tint = cs.onPrimaryContainer)
                     }
                 }
             }

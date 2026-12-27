@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -44,7 +43,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
@@ -58,6 +56,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -643,33 +642,68 @@ fun MediaGrabberSheet(
                 )
                 Spacer(Modifier.height(10.dp))
                 if (activeTab == MediaTab.VIDEO && snapshot.subtitles.isNotEmpty()) {
+                    val pairedSubs = snapshot.subtitles.take(8)
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     ) {
-                        items(snapshot.subtitles.take(8), key = { it.id }) { sub ->
-                            val picked = selectedSubtitleUrl == sub.url
-                            FilterChip(
-                                selected = picked,
-                                onClick = { selectedSubtitleUrl = if (picked) "" else sub.url },
-                                label = {
-                                    Text(
-                                        sub.subtitleLang.uppercase().ifBlank { sub.ext.uppercase().ifBlank { "SUB" } },
-                                    )
-                                },
-                                leadingIcon = if (picked) ({ MIcon(Sym.Check, null, Modifier.size(16.dp)) }) else null,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("media_pair_sub_${sub.id}"),
-                            )
+                        item(key = "pair_sub_group") {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                pairedSubs.forEachIndexed { i, sub ->
+                                    val picked = selectedSubtitleUrl == sub.url
+                                    ToggleButton(
+                                        checked = picked,
+                                        onCheckedChange = { selectedSubtitleUrl = if (picked) "" else sub.url },
+                                        shapes = when {
+                                            pairedSubs.size == 1 -> ToggleButtonShapes(
+                                                shape = CircleShape,
+                                                pressedShape = RoundedCornerShape(rd(12.dp)),
+                                                checkedShape = CircleShape,
+                                            )
+                                            i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            i == pairedSubs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("media_pair_sub_${sub.id}"),
+                                    ) {
+                                        if (picked) {
+                                            MIcon(Sym.Check, null, Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            sub.subtitleLang.uppercase().ifBlank { sub.ext.uppercase().ifBlank { "SUB" } },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (selectedSubtitleUrl.isNotBlank()) {
                             item(key = "embed_sub_toggle") {
-                                FilterChip(
-                                    selected = embedSubtitles,
-                                    onClick = { embedSubtitles = !embedSubtitles },
-                                    label = { Text("Embed in video".t) },
-                                    leadingIcon = if (embedSubtitles) ({ MIcon(Sym.Check, null, Modifier.size(16.dp)) }) else null,
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("media_embed_sub_chip"),
-                                )
+                                ToggleButton(
+                                    checked = embedSubtitles,
+                                    onCheckedChange = { embedSubtitles = !embedSubtitles },
+                                    shapes = ToggleButtonShapes(
+                                        shape = CircleShape,
+                                        pressedShape = RoundedCornerShape(rd(12.dp)),
+                                        checkedShape = CircleShape,
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("media_embed_sub_chip"),
+                                ) {
+                                    if (embedSubtitles) {
+                                        MIcon(Sym.Check, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text("Embed in video".t, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -997,8 +1031,8 @@ private fun OptionListSection(
             Surface(
                 onClick = { onSelect(opt) },
                 shape = segmentShape(idx, options.size),
-                color = if (selected) cs.secondaryContainer else cs.surfaceContainerHighest,
-                contentColor = if (selected) cs.onSecondaryContainer else cs.onSurface,
+                color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
                 modifier = Modifier.fillMaxWidth().testTag("media_option_${opt.id}"),
             ) {
                 Row(
@@ -1012,7 +1046,7 @@ private fun OptionListSection(
                         selected = selected,
                         onClick = null,
                         colors = RadioButtonDefaults.colors(
-                            selectedColor = if (opt.isDrm) cs.error else cs.primary,
+                            selectedColor = cs.onPrimaryContainer,
                             unselectedColor = cs.onSurfaceVariant,
                         ),
                     )
@@ -1028,7 +1062,7 @@ private fun OptionListSection(
                         Text(
                             metaParts.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                            color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -268,7 +269,8 @@ private fun EngineRow(
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = segmentShape(index, count),
-        color = if (selected) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+        color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+        contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)
@@ -304,22 +306,29 @@ private fun EngineRow(
                 Text(
                     engine.host.ifBlank { engine.template },
                     style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (onEdit != null) {
                 IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_engine_${engine.id}")) {
-                    MIcon(Sym.Edit, "Edit %s".t(engine.name), tint = cs.onSurfaceVariant)
+                    MIcon(Sym.Edit, "Edit %s".t(engine.name), tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant)
                 }
             }
             if (onDelete != null) {
                 IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_engine_${engine.id}")) {
-                    MIcon(Sym.Delete, "Delete %s".t(engine.name), tint = cs.onSurfaceVariant)
+                    MIcon(Sym.Delete, "Delete %s".t(engine.name), tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant)
                 }
             }
-            RadioButton(selected = selected, onClick = null)
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = cs.onPrimaryContainer,
+                    unselectedColor = cs.onSurfaceVariant,
+                ),
+            )
         }
     }
 }

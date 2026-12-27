@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,7 +81,8 @@ fun LanguageScreen(
                 val shape = RoundedCornerShape(rd(28.dp))
                 Surface(
                     shape = shape,
-                    color = if (active) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+                    contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shape)
@@ -91,20 +93,27 @@ fun LanguageScreen(
                         Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = active, onClick = null)
+                        RadioButton(
+                            selected = active,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = cs.onPrimaryContainer,
+                                unselectedColor = cs.onSurfaceVariant,
+                            ),
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "System".t,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (active) cs.onSecondaryContainer else cs.onSurface,
+                                color = if (active) cs.onPrimaryContainer else cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 resolvedSystemLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (active) cs.onSecondaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                                color = if (active) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -119,7 +128,8 @@ fun LanguageScreen(
                 val shape = segmentShape(idx, languages.size)
                 Surface(
                     shape = shape,
-                    color = if (active) cs.secondaryContainer.copy(alpha = 0.65f) else cs.surfaceContainerHighest,
+                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+                    contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 2.dp)
@@ -131,12 +141,19 @@ fun LanguageScreen(
                         Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = active, onClick = null)
+                        RadioButton(
+                            selected = active,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = cs.onPrimaryContainer,
+                                unselectedColor = cs.onSurfaceVariant,
+                            ),
+                        )
                         Spacer(Modifier.width(12.dp))
                         Text(
                             label,
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (active) cs.onSecondaryContainer else cs.onSurface,
+                            color = if (active) cs.onPrimaryContainer else cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -145,7 +162,7 @@ fun LanguageScreen(
                         Text(
                             code.uppercase(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (active) cs.primary else cs.onSurfaceVariant,
+                            color = if (active) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                         )
                     }
                 }
