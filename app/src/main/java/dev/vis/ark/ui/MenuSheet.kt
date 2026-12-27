@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 enum class MenuAction {
     EditUrl, Summarize, Agent, Find, Translate, SiteSettings, History, Downloads, Extensions, Settings,
     PrivateTab, HomeScreen, Pdf, Print, Reader, Customize, Media, Reopen, Duplicate,
-    AddTo, Saved, LockTab, ExitClear, Share,
+    AddTo, Saved, LockTab, ExitClear, Share, BatchPlaylist, LocalMedia,
 }
 
 @Composable
@@ -192,6 +192,8 @@ private fun MenuSheetBody(tab: Tab?, onAction: (MenuAction) -> Unit, onDismiss: 
             put("duplicate", QuickTool(Sym.ContentCopy, "Duplicate tab".t) { onAction(MenuAction.Duplicate) })
             put("lock", QuickTool(Sym.Lock, "Lock tab".t) { onAction(MenuAction.LockTab) })
             put("exit", QuickTool(Sym.Logout, "Exit & clear".t) { onAction(MenuAction.ExitClear) })
+            put("batch_playlist", QuickTool(Sym.ViewList, "Link & playlist".t) { onAction(MenuAction.BatchPlaylist) })
+            put("local_media", QuickTool(Sym.PlayArrow, "Local media".t) { onAction(MenuAction.LocalMedia) })
         }
         val quick = quickToolIds(Prefs.quickTools, tools.keys)
         var editing by remember { mutableIntStateOf(-1) }

@@ -154,6 +154,7 @@ class LocalSyncTest {
         assertTrue("history" in engines)
         assertTrue("tabs" in engines)
         assertTrue("bookmarks" in engines)
+        assertTrue("settings" in engines)
         assertTrue("profiles" in engines)
         assertTrue("addons" in engines)
     }
@@ -466,6 +467,30 @@ class LocalSyncTest {
         val alpha = merged.first { it.id == "app-a" }
         assertEquals("Alpha Pro", alpha.name)
         assertEquals("QUJD", alpha.iconB64)
+    }
+
+    @Test
+    fun aiHistoryTombstonesAndPlayerFavoriteStatesRespectLwwMerge() {
+        val aiTombs = mapOf("deleted-query" to 500L, "re-searched" to 200L)
+        assertFalse(LocalSyncMerge.shouldKeepAiRecord("deleted-query", 400L, aiTombs, clearAt = 0L))
+        assertTrue(LocalSyncMerge.shouldKeepAiRecord("re-searched", 600L, aiTombs, clearAt = 0L))
+        assertFalse(LocalSyncMerge.shouldKeepAiRecord("before-clear", 900L, emptyMap(), clearAt = 1_000L))
+        assertTrue(LocalSyncMerge.shouldKeepAiRecord("after-clear", 1_100L, emptyMap(), clearAt = 1_000L))
+
+        val mergedFavs = LocalSyncMerge.mergeFavoriteStates(
+            local = mapOf(
+                "file:///song-a.mp3" to LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = 100L),
+                "file:///song-b.mp3" to LocalSyncMerge.FavoriteSyncEntry(liked = false, updatedAt = 400L),
+            ),
+            remote = mapOf(
+                "file:///song-a.mp3" to LocalSyncMerge.FavoriteSyncEntry(liked = false, updatedAt = 300L),
+                "file:///song-b.mp3" to LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = 200L),
+                "file:///song-c.mp3" to LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = 250L),
+            ),
+        )
+        assertFalse(mergedFavs["file:///song-a.mp3"]!!.liked)
+        assertFalse(mergedFavs["file:///song-b.mp3"]!!.liked)
+        assertTrue(mergedFavs["file:///song-c.mp3"]!!.liked)
     }
 }
 

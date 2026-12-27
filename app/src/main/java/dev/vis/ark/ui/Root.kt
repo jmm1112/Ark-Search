@@ -550,12 +550,20 @@ fun ArkRoot(activity: MainActivity) {
     }
     LaunchedEffect(Downloads.active.size) { if (Downloads.active.isNotEmpty()) activity.askNotificationsOnce() }
 
+    val mediaViewer = dev.vis.ark.player.ArkMediaViewer.current
+    val mediaCoversScreen = mediaViewer != null && !MainActivity.inPip
     val addonPanel = dev.vis.ark.browser.AddonActions.panel
-    val statusColor = if (tab != null && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !dev.vis.ark.browser.Restyler.matches(tab)) tab.themeColor ?: cs.surfaceContainer else cs.surface
+    val statusColor = if (tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !dev.vis.ark.browser.Restyler.matches(tab)) tab.themeColor ?: cs.surfaceContainer else cs.surface
     SideEffect {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        c.isAppearanceLightStatusBars = if (switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || tab == null || addonPanel != null) !dark else statusColor.luminance() > 0.5f
-        c.isAppearanceLightNavigationBars = !dark
+        c.isAppearanceLightStatusBars = if (mediaCoversScreen) {
+            if (mediaViewer?.kind == dev.vis.ark.player.MediaViewerKind.VIDEO) false else !dark
+        } else if (switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || tab == null || addonPanel != null) {
+            !dark
+        } else {
+            statusColor.luminance() > 0.5f
+        }
+        c.isAppearanceLightNavigationBars = if (mediaCoversScreen && mediaViewer?.kind == dev.vis.ark.player.MediaViewerKind.VIDEO) false else !dark
     }
 
     val shortcutScope = rememberCoroutineScope()
@@ -608,7 +616,6 @@ fun ArkRoot(activity: MainActivity) {
         }
     }
 
-    var showAgentLocalMedia by remember { mutableStateOf(false) }
     val rootVideoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -645,7 +652,7 @@ fun ArkRoot(activity: MainActivity) {
             when (key) {
                 "downloads" -> pushScreen(Screen.Downloads)
                 "downloader" -> Browser.current?.let { sheet = Sheet.MediaGrabber(it.id) }
-                "local_media" -> showAgentLocalMedia = true
+                "local_media" -> pushScreen(Screen.LocalMedia)
                 "saved" -> pushScreen(Screen.Saved)
                 "history" -> pushScreen(Screen.History)
                 "settings" -> pushScreen(Screen.Settings)
@@ -669,7 +676,7 @@ fun ArkRoot(activity: MainActivity) {
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
                     ),
                 )
-                else -> showAgentLocalMedia = true
+                else -> pushScreen(Screen.LocalMedia)
             }
         }
         val readerCb: (dev.vis.ark.browser.Tab) -> Unit = { targetTab ->
@@ -890,6 +897,8 @@ fun ArkRoot(activity: MainActivity) {
             MenuAction.Duplicate -> { sheet = null; t?.let { Browser.duplicate(it) } }
             MenuAction.LockTab -> { sheet = null; if (t != null) confirmLockTab = true }
             MenuAction.ExitClear -> { sheet = null; confirmExitClear = true }
+            MenuAction.BatchPlaylist -> { sheet = null; pushScreen(Screen.BatchDownload) }
+            MenuAction.LocalMedia -> { sheet = null; pushScreen(Screen.LocalMedia) }
             MenuAction.Share -> {
                 if (t != null && t.isShowingBrowseAi) {
                     sheet = null
@@ -1305,7 +1314,7 @@ fun ArkRoot(activity: MainActivity) {
                                 onSearch = { sheet = Sheet.Search() },
                                 onVoice = { openVoice(private = false, newTab = true) },
                                 onAddPin = { pushScreen(Screen.AddPin) },
-                                onAgent = if (canUseBrowserAgent(false) && !Prefs.agentHideSearchIcon) ({ sheet = Sheet.Search(newTab = true, startAgent = true) }) else null,
+                                onAgent = if (canUseBrowserAgent(false) && Prefs.agentShowSearchIcon) ({ sheet = Sheet.Search(newTab = true, startAgent = true) }) else null,
                                 isInteractive = topScreen == Screen.None && !switcher && sheet == null && !showingBrowseAiTab && voiceRequest == null && addonPanel == null && customizing == null,
                                 contentScale = { homeScale },
                                 contentAlpha = { homeAlpha },
@@ -1796,12 +1805,18 @@ fun ArkRoot(activity: MainActivity) {
                         activity = activity,
                         onBack = ::popScreen,
                         onOpenAiSummary = { pushScreen(Screen.Summary) },
+                        onOpenDownloadSettings = { pushScreen(Screen.DownloadSettings) },
+                        onOpenBatchDownload = { pushScreen(Screen.BatchDownload) },
+                        onOpenLocalMedia = { pushScreen(Screen.LocalMedia) },
                         onOpenTab = { url ->
                             Browser.newTab(url)
                             clearScreens()
                         },
                         isActive = isCurrentScreen,
                     )
+                    Screen.DownloadSettings -> DownloadSettingsScreen(onBack = ::popScreen)
+                    Screen.BatchDownload -> BatchDownloadScreen(onBack = ::popScreen)
+                    Screen.LocalMedia -> dev.vis.ark.player.OpenLocalMediaScreen(onBack = ::popScreen)
                     Screen.Extensions -> ExtensionsScreen(onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Passwords -> PasswordsScreen(activity, onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Ai -> AiProviderScreen(onBack = ::popScreen)
@@ -2002,20 +2017,6 @@ fun ArkRoot(activity: MainActivity) {
 
         // ---- In-app Video Player, Audio Player & Image Viewer overlay
         dev.vis.ark.player.ArkMediaViewerHost(inPip = MainActivity.inPip)
-        if (showAgentLocalMedia) {
-            dev.vis.ark.player.OpenLocalMediaSheet(
-                onPickVideos = { rootVideoPicker.launch(arrayOf("video/*")) },
-                onPickAudio = { rootAudioPicker.launch(arrayOf("audio/*")) },
-                onPickImages = {
-                    rootImagePicker.launch(
-                        androidx.activity.result.PickVisualMediaRequest(
-                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
-                onDismiss = { showAgentLocalMedia = false },
-            )
-        }
 
         // Swipe a snackbar sideways (or tap its text) to get rid of it straight away.
         SnackbarHost(snackHost, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { data ->

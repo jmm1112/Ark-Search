@@ -421,9 +421,11 @@ object YtdlpEngine {
                         bestDirectAudioUrl = url
                     }
                 }
-                if (url.startsWith("http") && audios.size < 4) {
+                val distinctKey = "$ext:$abr"
+                if (url.startsWith("http") && audios.size < 16 && audios.none { "${it.ext}:${it.bitrateKbps}" == distinctKey }) {
                     val fmtId = f.optString("format_id")
                     val hdrs = extractFormatHeaders(f, j)
+                    val effAudSize = if (size > 0L) size else if (abr > 0 && dur > 0) estimateMediaSizeBytes(abr, dur) else -1L
                     audios += MediaOption(
                         id = "ytdlp_a_$fmtId",
                         url = pageUrl,
@@ -433,7 +435,8 @@ object YtdlpEngine {
                         qualityLabel = "${ext.uppercase(Locale.ROOT)}${if (abr > 0) " · ${abr}kbps" else ""}",
                         ext = ext,
                         mime = inferMimeFromName("a.$ext"),
-                        sizeBytes = size,
+                        sizeBytes = effAudSize,
+                        sizeIsEstimate = size <= 0L && effAudSize > 0L,
                         bitrateKbps = abr,
                         durationSec = dur,
                         hasVideo = false,
@@ -591,7 +594,7 @@ object YtdlpEngine {
                 httpHeaders = tr.headers,
             )
         }
-        for (h in sortedHeights.drop(1).take(7)) {
+        for (h in sortedHeights.drop(1)) {
             val f = bestByHeight[h] ?: continue
             val fmtId = f.optString("format_id")
             val rawAcodec = f.optString("acodec", "").trim()
@@ -735,6 +738,109 @@ object YtdlpEngine {
         return out
     }
 
+    data class YtdlpProgress(
+        val percent: Float = -1f,
+        val totalBytes: Long = -1L,
+        val downloadedBytes: Long = -1L,
+        val speedBytesPerSec: Long = 0L,
+        val etaSec: Long = -1L,
+        val phaseDetail: String = "",
+    )
+
+    internal fun parseYtdlpByteSize(token: String): Long {
+        val clean = token.trim().trimStart('~').trim()
+        if (clean.isBlank() || clean.equals("Unknown", true) || clean.equals("N/A", true)) return -1L
+        val m = Regex("""^([\d.]+)\s*([KMGT]?i?B)$""", RegexOption.IGNORE_CASE).find(clean) ?: return -1L
+        val value = m.groupValues[1].toDoubleOrNull() ?: return -1L
+        if (value <= 0.0) return -1L
+        val unit = m.groupValues[2].lowercase(Locale.ROOT)
+        val multiplier = when (unit) {
+            "b" -> 1.0
+            "kib" -> 1024.0
+            "mib" -> 1024.0 * 1024.0
+            "gib" -> 1024.0 * 1024.0 * 1024.0
+            "tib" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
+            "kb" -> 1000.0
+            "mb" -> 1000.0 * 1000.0
+            "gb" -> 1000.0 * 1000.0 * 1000.0
+            "tb" -> 1000.0 * 1000.0 * 1000.0 * 1000.0
+            else -> return -1L
+        }
+        return (value * multiplier).toLong()
+    }
+
+    internal fun parseEtaTokenToSec(token: String): Long {
+        val clean = token.trim()
+        if (clean.isBlank() || clean.equals("Unknown", true) || clean.equals("N/A", true)) return -1L
+        val parts = clean.split(':')
+        if (parts.size !in 1..3) return -1L
+        val nums = parts.map { it.toLongOrNull() ?: return -1L }
+        if (nums.any { it < 0L }) return -1L
+        return when (nums.size) {
+            1 -> nums[0]
+            2 -> nums[0] * 60L + nums[1]
+            3 -> nums[0] * 3600L + nums[1] * 60L + nums[2]
+            else -> -1L
+        }
+    }
+
+    private fun parsePhaseDetail(trimmed: String): String = when {
+        trimmed.contains("[Merger]", true) || trimmed.contains("Merging", true) -> "Merging audio & video…"
+        trimmed.contains("[ExtractAudio]", true) -> "Converting audio…"
+        trimmed.contains("[Fixup", true) -> "Finalizing media…"
+        trimmed.contains("ffmpeg", true) -> "Processing media…"
+        trimmed.contains("Downloading webpage", true) ||
+            trimmed.contains("Downloading android", true) ||
+            trimmed.contains("Downloading ios", true) ||
+            trimmed.contains("Downloading tv", true) ||
+            trimmed.contains("Downloading mweb", true) ||
+            trimmed.contains("Extracting URL", true) -> "Fetching video info…"
+        trimmed.contains("Got error:", true) || trimmed.contains("Retrying", true) -> "Retrying stream…"
+        else -> ""
+    }
+
+    internal fun parseYtdlpProgress(
+        line: String,
+        fallbackPercent: Float = -1f,
+        fallbackEtaSec: Long = -1L,
+    ): YtdlpProgress {
+        val trimmed = line.trim()
+        if (trimmed.isBlank()) {
+            return YtdlpProgress(percent = fallbackPercent, etaSec = fallbackEtaSec)
+        }
+        val dlMatch = Regex(
+            """\[download]\s+([\d.]+)%\s+of\s+~?(\S+)(?:\s+in\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?""",
+            RegexOption.IGNORE_CASE,
+        ).find(trimmed)
+        if (dlMatch != null) {
+            val pct = dlMatch.groupValues[1].toFloatOrNull()?.coerceIn(0f, 100f) ?: fallbackPercent
+            val totalBytes = parseYtdlpByteSize(dlMatch.groupValues[2])
+            val downloadedBytes = if (totalBytes > 0L && pct >= 0f) {
+                ((pct / 100f) * totalBytes).toLong().coerceIn(0L, totalBytes)
+            } else -1L
+            val rawSpeed = dlMatch.groupValues[3]
+            val speedBps = if (rawSpeed.isNotBlank() && !rawSpeed.equals("Unknown", true)) {
+                val perSecToken = rawSpeed.substringBefore('/').trim()
+                parseYtdlpByteSize(perSecToken).coerceAtLeast(0L)
+            } else 0L
+            val parsedEta = parseEtaTokenToSec(dlMatch.groupValues[4])
+            val etaSec = if (parsedEta >= 0L) parsedEta else fallbackEtaSec
+            return YtdlpProgress(
+                percent = pct,
+                totalBytes = totalBytes,
+                downloadedBytes = downloadedBytes,
+                speedBytesPerSec = speedBps,
+                etaSec = etaSec,
+                phaseDetail = "",
+            )
+        }
+        return YtdlpProgress(
+            percent = fallbackPercent,
+            etaSec = fallbackEtaSec,
+            phaseDetail = parsePhaseDetail(trimmed),
+        )
+    }
+
     internal fun parseYtdlpDetailLine(line: String): String {
         val trimmed = line.trim()
         if (trimmed.isBlank()) return ""
@@ -750,20 +856,7 @@ object YtdlpEngine {
                 if (eta != null) add("ETA $eta")
             }.joinToString(" · ")
         }
-        return when {
-            trimmed.contains("[Merger]", true) || trimmed.contains("Merging", true) -> "Merging audio & video…"
-            trimmed.contains("[ExtractAudio]", true) -> "Converting audio…"
-            trimmed.contains("[Fixup", true) -> "Finalizing media…"
-            trimmed.contains("ffmpeg", true) -> "Processing media…"
-            trimmed.contains("Downloading webpage", true) ||
-                trimmed.contains("Downloading android", true) ||
-                trimmed.contains("Downloading ios", true) ||
-                trimmed.contains("Downloading tv", true) ||
-                trimmed.contains("Downloading mweb", true) ||
-                trimmed.contains("Extracting URL", true) -> "Fetching video info…"
-            trimmed.contains("Got error:", true) || trimmed.contains("Retrying", true) -> "Retrying stream…"
-            else -> ""
-        }
+        return parsePhaseDetail(trimmed)
     }
 
     internal fun buildFallbackFormatSpec(option: MediaOption): String {
@@ -821,6 +914,7 @@ object YtdlpEngine {
         cookieNetscape: String,
         useAria2c: Boolean,
         isCancelled: () -> Boolean = { false },
+        onProgressDetail: ((YtdlpProgress) -> Unit)? = null,
         onProgress: (percent: Float, etaSec: Long, detail: String) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         if (!ensureInitialized(ctx)) {
@@ -928,6 +1022,7 @@ object YtdlpEngine {
                         lastErrorLine = line.trim()
                     }
                     val detail = parseYtdlpDetailLine(line)
+                    onProgressDetail?.invoke(parseYtdlpProgress(line, fallbackPercent = progress, fallbackEtaSec = eta))
                     onProgress(progress, eta, detail)
                 }
             } finally {
@@ -958,7 +1053,10 @@ object YtdlpEngine {
                 for ((idx, attempt) in attempts.withIndex()) {
                     if (isCancelled()) throw IllegalStateException("Cancelled")
                     val (clients, sendCookies, fmtOverride) = attempt
-                    if (idx > 0) onProgress(-1f, -1L, "Trying fallback stream…")
+                    if (idx > 0) {
+                        onProgressDetail?.invoke(YtdlpProgress(phaseDetail = "Trying fallback stream…"))
+                        onProgress(-1f, -1L, "Trying fallback stream…")
+                    }
                     lastErrorLine = null
                     try {
                         return@withContext runAndLocate(
@@ -1011,6 +1109,7 @@ object YtdlpEngine {
                     throw IllegalStateException(extractErrorSummary(t, lastErrorLine), t)
                 }
                 Log.w(TAG, "Primary non-YouTube download failed, retrying with fallback format/headers", t)
+                onProgressDetail?.invoke(YtdlpProgress(phaseDetail = "Trying fallback stream…"))
                 onProgress(-1f, -1L, "Trying fallback stream…")
                 try {
                     return@withContext runAndLocate(

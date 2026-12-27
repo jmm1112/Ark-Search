@@ -483,11 +483,11 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
-        title = "Hide agent icon in search bar".t, subtitle = "AI".t, category = SettingsCategory.AI,
-        keywords = "agent bolt icon search bar home hide button",
-        targetKey = "ai_section_controls", englishTitle = "Hide agent icon in search bar",
-        toggle = { Prefs.agentHideSearchIcon },
-        onToggle = { on, _ -> Prefs.agentHideSearchIcon = on },
+        title = "Show agent icon in search bar".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "agent bolt icon search bar home show button",
+        targetKey = "ai_section_controls", englishTitle = "Show agent icon in search bar",
+        toggle = { Prefs.agentShowSearchIcon },
+        onToggle = { on, _ -> Prefs.agentShowSearchIcon = on },
     ))
 
     // Privacy & security
@@ -653,6 +653,25 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         title = "Downloads".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
         keywords = "files saved downloads external download manager chooser open",
         directScreen = Screen.Downloads, englishTitle = "Downloads",
+    ))
+    add(SettingsSearchEntry(
+        title = "Download settings".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads speed limit connections extractor turbo wifi",
+        directScreen = Screen.DownloadSettings, englishTitle = "Download settings",
+    ))
+    add(SettingsSearchEntry(
+        title = "Enable Local media icon".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads local media icon shortcut toggle",
+        directScreen = Screen.DownloadSettings, englishTitle = "Enable Local media icon",
+        toggle = { Prefs.downloadShowLocalMediaIcon },
+        onToggle = { on, _ -> Prefs.downloadShowLocalMediaIcon = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Enable Link & playlist icon".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "downloads link playlist batch icon shortcut toggle",
+        directScreen = Screen.DownloadSettings, englishTitle = "Enable Link & playlist icon",
+        toggle = { Prefs.downloadShowLinkPlaylistIcon },
+        onToggle = { on, _ -> Prefs.downloadShowLinkPlaylistIcon = on },
     ))
     add(SettingsSearchEntry(
         title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,

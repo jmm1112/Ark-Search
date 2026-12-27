@@ -281,6 +281,7 @@ object AiHistoryStore {
                     ),
                 )
                 bump()
+                if (!Prefs.forget) dev.vis.ark.sync.LocalSync.historyChanged()
             }.onFailure {
                 android.util.Log.w("Ark", "Couldn't save Browse for Me history", it)
             }
@@ -399,8 +400,9 @@ object AiHistoryStore {
         if (!::helper.isInitialized) return
         io.execute {
             runCatching {
-                helper.writableDatabase.delete("browse_history", "id=?", arrayOf(id))
+                val removed = helper.writableDatabase.delete("browse_history", "id=?", arrayOf(id))
                 bump()
+                if (removed > 0 && !Prefs.forget) dev.vis.ark.sync.LocalSync.aiBrowseRemoved(id)
             }
         }
     }
@@ -457,6 +459,7 @@ object AiHistoryStore {
             runCatching {
                 upsertAgentRow(helper.writableDatabase, record, payloadJson)
                 bump()
+                if (!Prefs.forget) dev.vis.ark.sync.LocalSync.historyChanged()
             }.onFailure {
                 android.util.Log.w("Ark", "Couldn't save Browser Agent history", it)
             }
@@ -561,8 +564,9 @@ object AiHistoryStore {
         if (!::helper.isInitialized) return
         io.execute {
             runCatching {
-                helper.writableDatabase.delete("agent_history", "id=?", arrayOf(id))
+                val removed = helper.writableDatabase.delete("agent_history", "id=?", arrayOf(id))
                 bump()
+                if (removed > 0 && !Prefs.forget) dev.vis.ark.sync.LocalSync.aiAgentRemoved(id)
             }
         }
     }
@@ -578,7 +582,7 @@ object AiHistoryStore {
         }.getOrDefault(0)
     }
 
-    fun clear(onDone: (() -> Unit)? = null) {
+    fun clear(recordSyncTombstone: Boolean = true, onDone: (() -> Unit)? = null) {
         if (!::helper.isInitialized) {
             if (onDone != null) Handler(Looper.getMainLooper()).post(onDone)
             return
@@ -590,13 +594,16 @@ object AiHistoryStore {
                 db.delete("agent_history", null, null)
             }
             bump()
+            if (recordSyncTombstone && !Prefs.forget) dev.vis.ark.sync.LocalSync.aiHistoryCleared()
             if (onDone != null) Handler(Looper.getMainLooper()).post(onDone)
         }
     }
 
-    // ---------------------------------------------------------------- Backup export / restore
+    // ---------------------------------------------------------------- Backup export / restore & Local Sync
 
-    fun dump(ctx: Context, profile: Int): JSONObject {
+    fun dump(ctx: Context, profile: Int): JSONObject = dumpSince(ctx, profile, 0L)
+
+    fun dumpSince(ctx: Context, profile: Int, sinceMs: Long = 0L): JSONObject {
         return runCatching {
             onIo {
                 val root = JSONObject()
@@ -604,10 +611,18 @@ object AiHistoryStore {
                 val agentArr = JSONArray()
                 val h = if (profile == Prefs.profile && ::helper.isInitialized) helper else open(ctx, Profiles.aiHistoryDb(profile))
                 runCatching {
-                    h.readableDatabase.rawQuery(
-                        "SELECT id,query,engine_id,active_depth,model,source_count,turn_count,tldr_preview,payload,created_at,updated_at FROM browse_history ORDER BY updated_at DESC LIMIT 2000",
-                        null,
-                    ).use { c ->
+                    val browseCursor = if (sinceMs > 0L) {
+                        h.readableDatabase.rawQuery(
+                            "SELECT id,query,engine_id,active_depth,model,source_count,turn_count,tldr_preview,payload,created_at,updated_at FROM browse_history WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 2000",
+                            arrayOf(sinceMs.toString()),
+                        )
+                    } else {
+                        h.readableDatabase.rawQuery(
+                            "SELECT id,query,engine_id,active_depth,model,source_count,turn_count,tldr_preview,payload,created_at,updated_at FROM browse_history ORDER BY updated_at DESC LIMIT 2000",
+                            null,
+                        )
+                    }
+                    browseCursor.use { c ->
                         while (c.moveToNext()) {
                             browseArr.put(
                                 JSONObject()
@@ -625,10 +640,18 @@ object AiHistoryStore {
                             )
                         }
                     }
-                    h.readableDatabase.rawQuery(
-                        "SELECT id,goal,mode,final_state,final_answer,error,tab_label,payload,started_at,finished_at FROM agent_history ORDER BY finished_at DESC LIMIT 2000",
-                        null,
-                    ).use { c ->
+                    val agentCursor = if (sinceMs > 0L) {
+                        h.readableDatabase.rawQuery(
+                            "SELECT id,goal,mode,final_state,final_answer,error,tab_label,payload,started_at,finished_at FROM agent_history WHERE finished_at >= ? ORDER BY finished_at DESC LIMIT 2000",
+                            arrayOf(sinceMs.toString()),
+                        )
+                    } else {
+                        h.readableDatabase.rawQuery(
+                            "SELECT id,goal,mode,final_state,final_answer,error,tab_label,payload,started_at,finished_at FROM agent_history ORDER BY finished_at DESC LIMIT 2000",
+                            null,
+                        )
+                    }
+                    agentCursor.use { c ->
                         while (c.moveToNext()) {
                             agentArr.put(
                                 JSONObject()
@@ -650,6 +673,47 @@ object AiHistoryStore {
                 root.put("browse", browseArr).put("agent", agentArr)
             }
         }.getOrDefault(JSONObject())
+    }
+
+    fun applyTombstones(
+        ctx: Context,
+        profile: Int,
+        browseTombs: Map<String, Long>,
+        agentTombs: Map<String, Long>,
+        clearAt: Long,
+    ) {
+        if (browseTombs.isEmpty() && agentTombs.isEmpty() && clearAt <= 0L) return
+        runCatching {
+            onIo {
+                val h = if (profile == Prefs.profile && ::helper.isInitialized) helper else open(ctx, Profiles.aiHistoryDb(profile))
+                var changed = false
+                runCatching {
+                    val db = h.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        if (clearAt > 0L) {
+                            changed = db.delete("browse_history", "updated_at <= ?", arrayOf(clearAt.toString())) > 0 || changed
+                            changed = db.delete("agent_history", "finished_at <= ?", arrayOf(clearAt.toString())) > 0 || changed
+                        }
+                        browseTombs.forEach { (id, at) ->
+                            if (at > 0L && id.isNotBlank()) {
+                                changed = db.delete("browse_history", "id=? AND updated_at <= ?", arrayOf(id, at.toString())) > 0 || changed
+                            }
+                        }
+                        agentTombs.forEach { (id, at) ->
+                            if (at > 0L && id.isNotBlank()) {
+                                changed = db.delete("agent_history", "id=? AND finished_at <= ?", arrayOf(id, at.toString())) > 0 || changed
+                            }
+                        }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+                if (!::helper.isInitialized || h !== helper) runCatching { h.close() }
+                if (changed) bump()
+            }
+        }
     }
 
     fun merge(ctx: Context, profile: Int, data: JSONObject) {

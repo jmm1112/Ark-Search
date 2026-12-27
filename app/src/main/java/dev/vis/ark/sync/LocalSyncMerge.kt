@@ -28,6 +28,9 @@ object LocalSyncMerge {
     const val KIND_ZOOM = "zoom"
     const val KIND_HIDDEN = "hidden"
     const val KIND_WEBAPP = "webapp"
+    const val KIND_AI_BROWSE = "ai_browse"
+    const val KIND_AI_AGENT = "ai_agent"
+    const val KIND_AI_CLEAR = "ai_clear"
 
     data class PinRecord(
         val url: String,
@@ -660,5 +663,38 @@ object LocalSyncMerge {
         local.forEach(::accept)
         remote.forEach(::accept)
         return byId.values.toList()
+    }
+
+    /** Returns true when an AI history record has not been deleted individually or by a global clear at/after [timestampMs]. */
+    fun shouldKeepAiRecord(
+        id: String,
+        timestampMs: Long,
+        tombstones: Map<String, Long>,
+        clearAt: Long,
+    ): Boolean {
+        if (id.isBlank()) return false
+        val delAt = maxOf(clearAt, tombstones[id] ?: 0L)
+        return timestampMs > delAt
+    }
+
+    data class FavoriteSyncEntry(
+        val liked: Boolean,
+        val updatedAt: Long,
+    )
+
+    /** Two-way per-URI last-write-wins merge for liked/unliked media player items. */
+    fun mergeFavoriteStates(
+        local: Map<String, FavoriteSyncEntry>,
+        remote: Map<String, FavoriteSyncEntry>,
+    ): Map<String, FavoriteSyncEntry> {
+        val merged = LinkedHashMap<String, FavoriteSyncEntry>(local)
+        remote.forEach { (uri, r) ->
+            if (uri.isBlank()) return@forEach
+            val cur = merged[uri]
+            if (cur == null || r.updatedAt > cur.updatedAt || (r.updatedAt == cur.updatedAt && r.liked && !cur.liked)) {
+                merged[uri] = r
+            }
+        }
+        return merged
     }
 }

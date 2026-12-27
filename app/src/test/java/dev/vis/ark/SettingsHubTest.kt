@@ -99,9 +99,9 @@ class SettingsHubTest {
         assertTrue("OLED black should have inline toggle", oled.toggle != null && oled.onToggle != null)
         val recentBottom = index.first { it.englishTitle == "Recent tabs at the bottom" }
         assertTrue("Recent tabs at the bottom should have inline toggle", recentBottom.toggle != null && recentBottom.onToggle != null)
-        val hideAgentSearch = index.first { it.englishTitle == "Hide agent icon in search bar" }
-        assertEquals(SettingsCategory.AI, hideAgentSearch.category)
-        assertTrue("Hide agent icon in search bar should have inline toggle", hideAgentSearch.toggle != null && hideAgentSearch.onToggle != null)
+        val showAgentSearch = index.first { it.englishTitle == "Show agent icon in search bar" }
+        assertEquals(SettingsCategory.AI, showAgentSearch.category)
+        assertTrue("Show agent icon in search bar should have inline toggle", showAgentSearch.toggle != null && showAgentSearch.onToggle != null)
     }
 
     @Test

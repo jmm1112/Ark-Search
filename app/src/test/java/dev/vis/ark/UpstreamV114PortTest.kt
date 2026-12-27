@@ -172,10 +172,11 @@ class UpstreamV114PortTest {
                 "history", "home", "addons", "print",
                 "reader", "hide", "pdf", "reopen",
                 "add", "saved", "lock", "exit",
+                "local_media", "batch_playlist", "duplicate", "private",
             ),
             MenuLayout.GRID,
         )
-        assertEquals(listOf(4, 4, 4, 4), MenuLayout.even(MenuLayout.GRID, per = 4).map { it.size })
+        assertEquals(listOf(4, 4, 4, 4, 4), MenuLayout.even(MenuLayout.GRID, per = 4).map { it.size })
     }
 
     @Test

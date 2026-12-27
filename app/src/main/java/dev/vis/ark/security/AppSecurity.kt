@@ -817,7 +817,7 @@ object AiSettingsPolicy {
     const val DEFAULT_PINCH_TO_SUMMARIZE = false
     const val DEFAULT_AGENT_ENABLED = true
     const val DEFAULT_AGENT_PRIVATE_ENABLED = false
-    const val DEFAULT_AGENT_HIDE_SEARCH_ICON = false
+    const val DEFAULT_AGENT_SHOW_SEARCH_ICON = false
 
     fun isAiEnabled(aiSummaryPref: Int, aiHidden: Boolean = false): Boolean =
         !aiHidden && aiSummaryPref == STATE_ENABLED
@@ -860,8 +860,8 @@ object AiSettingsPolicy {
         isHandoverLocked: Boolean = false,
         aiHidden: Boolean = false,
         allowPrivateAgent: Boolean = DEFAULT_AGENT_PRIVATE_ENABLED,
-        hideSearchIcon: Boolean = DEFAULT_AGENT_HIDE_SEARCH_ICON,
-    ): Boolean = !hideSearchIcon && canUseAgent(
+        showSearchIcon: Boolean = DEFAULT_AGENT_SHOW_SEARCH_ICON,
+    ): Boolean = showSearchIcon && canUseAgent(
         aiSummaryPref = aiSummaryPref,
         agentEnabledPref = agentEnabledPref,
         isPrivateTab = isPrivateTab,

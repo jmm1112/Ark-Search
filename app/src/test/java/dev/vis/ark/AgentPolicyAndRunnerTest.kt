@@ -356,13 +356,20 @@ class AgentPolicyAndRunnerTest {
         val hiddenVis = AiSettingsPolicy.visibilityFor(AiSettingsPolicy.STATE_ENABLED, aiHidden = true)
         assertFalse(hiddenVis.showAgent)
 
-        assertFalse(AiSettingsPolicy.DEFAULT_AGENT_HIDE_SEARCH_ICON)
+        assertFalse(AiSettingsPolicy.DEFAULT_AGENT_SHOW_SEARCH_ICON)
+        assertFalse(
+            AiSettingsPolicy.shouldShowSearchAgentIcon(
+                aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
+                agentEnabledPref = true,
+                isPrivateTab = false,
+            ),
+        )
         assertTrue(
             AiSettingsPolicy.shouldShowSearchAgentIcon(
                 aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
                 agentEnabledPref = true,
                 isPrivateTab = false,
-                hideSearchIcon = false,
+                showSearchIcon = true,
             ),
         )
         assertFalse(
@@ -370,7 +377,7 @@ class AgentPolicyAndRunnerTest {
                 aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
                 agentEnabledPref = true,
                 isPrivateTab = false,
-                hideSearchIcon = true,
+                showSearchIcon = false,
             ),
         )
     }
@@ -673,7 +680,7 @@ class AgentPolicyAndRunnerTest {
     fun browserAgentLivesCleanlyInMenuLayoutWithoutBloatingDefaultRowsAndGrid() {
         assertTrue("agent" in dev.vis.ark.ui.MenuLayout.ALL)
         assertFalse("agent" in dev.vis.ark.ui.MenuLayout.ROWS)
-        assertEquals(16, dev.vis.ark.ui.MenuLayout.GRID.size)
+        assertEquals(20, dev.vis.ark.ui.MenuLayout.GRID.size)
         assertEquals("Browser agent", dev.vis.ark.ui.MenuLayout.label("agent"))
         assertEquals(dev.vis.ark.ui.Sym.Bolt, dev.vis.ark.ui.MenuLayout.icon("agent"))
     }

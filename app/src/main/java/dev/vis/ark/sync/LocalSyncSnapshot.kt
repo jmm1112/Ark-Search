@@ -296,6 +296,7 @@ internal object LocalSyncSnapshot {
                 }
                 if (effectiveHistory) {
                     po.put("history", HistoryStore.dumpSince(ctx, p.id, historySinceMs))
+                    po.put("aiHistory", dev.vis.ark.data.AiHistoryStore.dumpSince(ctx, p.id, historySinceMs))
                 }
                 profArr.put(po)
             }
@@ -748,6 +749,9 @@ internal object LocalSyncSnapshot {
         val allowHistoryMerge = "history" in allowedEngines && !fireMode
         val historyTombs = if (allowHistoryMerge) tombsFor(LocalSyncMerge.KIND_HISTORY) else emptyMap()
         val historyClearAt = if (allowHistoryMerge) (tombsFor(LocalSyncMerge.KIND_HISTORY_CLEAR)["all"] ?: 0L) else 0L
+        val aiBrowseTombs = if (allowHistoryMerge) tombsFor(LocalSyncMerge.KIND_AI_BROWSE) else emptyMap()
+        val aiAgentTombs = if (allowHistoryMerge) tombsFor(LocalSyncMerge.KIND_AI_AGENT) else emptyMap()
+        val aiClearAt = if (allowHistoryMerge) (tombsFor(LocalSyncMerge.KIND_AI_CLEAR)["all"] ?: 0L) else 0L
         if ("profiles" in allowedEngines && spacesMerged) applied += "profiles"
         if (("profiles" in allowedEngines || allowHistoryMerge) && envelope.has("profiles")) {
             val pArr = envelope.optJSONArray("profiles") ?: JSONArray()
@@ -848,6 +852,38 @@ internal object LocalSyncSnapshot {
                             if (filtered.length() > 0) {
                                 HistoryStore.merge(ctx, targetId, filtered)
                             }
+                        }
+                    }
+                    dev.vis.ark.data.AiHistoryStore.applyTombstones(ctx, targetId, aiBrowseTombs, aiAgentTombs, aiClearAt)
+                    po.optJSONObject("aiHistory")?.let { aiObj ->
+                        val filteredBrowse = JSONArray()
+                        val bArr = aiObj.optJSONArray("browse") ?: JSONArray()
+                        for (j in 0 until bArr.length()) {
+                            val bo = bArr.optJSONObject(j) ?: continue
+                            val id = bo.optString("id").ifBlank {
+                                dev.vis.ark.data.AiHistoryStore.normalizeBrowseId(bo.optString("query"))
+                            }
+                            val updatedAt = bo.optLong("updatedAt", 0L)
+                            if (LocalSyncMerge.shouldKeepAiRecord(id, updatedAt, aiBrowseTombs, aiClearAt)) {
+                                filteredBrowse.put(bo)
+                            }
+                        }
+                        val filteredAgent = JSONArray()
+                        val aArr = aiObj.optJSONArray("agent") ?: JSONArray()
+                        for (j in 0 until aArr.length()) {
+                            val ao = aArr.optJSONObject(j) ?: continue
+                            val id = ao.optString("id")
+                            val finishedAt = ao.optLong("finishedAt", 0L)
+                            if (LocalSyncMerge.shouldKeepAiRecord(id, finishedAt, aiAgentTombs, aiClearAt)) {
+                                filteredAgent.put(ao)
+                            }
+                        }
+                        if (filteredBrowse.length() > 0 || filteredAgent.length() > 0) {
+                            dev.vis.ark.data.AiHistoryStore.merge(
+                                ctx,
+                                targetId,
+                                JSONObject().put("browse", filteredBrowse).put("agent", filteredAgent),
+                            )
                         }
                     }
                 }

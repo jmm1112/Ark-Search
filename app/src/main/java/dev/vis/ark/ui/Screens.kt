@@ -147,7 +147,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class Screen {
-    None, Settings, Profiles, History, ClearData, Downloads, Extensions, Passwords, Ai, SearchEngine, SecureDns, Backup, Summary, Sync, SyncedTabs,
+    None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, Extensions, Passwords, Ai, SearchEngine, SecureDns, Backup, Summary, Sync, SyncedTabs,
     Saved, CustomiseMenu, Gestures, AddPin, Appearance, Sites, Language,
 }
 
@@ -736,13 +736,13 @@ fun SettingsScreen(
                                                                 if (!enabled) dev.vis.ark.browser.Listen.stopBrief()
                                                             }
                                                             ToggleRow(
-                                                                title = "Hide agent icon in search bar".t,
-                                                                checked = Prefs.agentHideSearchIcon,
+                                                                title = "Show agent icon in search bar".t,
+                                                                checked = Prefs.agentShowSearchIcon,
                                                                 index = pinchIdx + 5,
                                                                 count = aiRows,
-                                                                subtitle = "Hide the agent button from the Home and search bars".t,
-                                                                modifier = Modifier.testTag("settings_agent_hide_search_icon_toggle"),
-                                                            ) { Prefs.agentHideSearchIcon = it }
+                                                                subtitle = "Show the agent button in the Home and search bars".t,
+                                                                modifier = Modifier.testTag("settings_agent_show_search_icon_toggle"),
+                                                            ) { Prefs.agentShowSearchIcon = it }
                                                         }
                                                     }
                                                 }
@@ -2284,6 +2284,9 @@ fun DownloadsScreen(
     activity: MainActivity,
     onBack: () -> Unit,
     onOpenAiSummary: () -> Unit = {},
+    onOpenDownloadSettings: () -> Unit = {},
+    onOpenBatchDownload: () -> Unit = {},
+    onOpenLocalMedia: () -> Unit = {},
     onOpenTab: (String) -> Unit = {},
     isActive: Boolean = true,
 ) {
@@ -2298,8 +2301,6 @@ fun DownloadsScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(Downloads.Category.All) }
     var sortBy by rememberSaveable { mutableStateOf(DownloadSort.Newest) }
     var sortMenu by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showBatchSheet by remember { mutableStateOf(false) }
     var editingLinkTarget by remember { mutableStateOf<Downloads.Active?>(null) }
     var inspectedItem by remember { mutableStateOf<Downloads.Item?>(null) }
     var relinkingTarget by remember { mutableStateOf<Downloads.Item?>(null) }
@@ -2307,25 +2308,8 @@ fun DownloadsScreen(
     val selectedIds = remember { mutableStateListOf<Long>() }
     val selectionMode = selectedIds.isNotEmpty()
     var confirmBatchDelete by remember { mutableStateOf(false) }
-    var showOpenLocalSheet by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     var mediaChangeTick by remember { mutableIntStateOf(0) }
-
-    val localVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.VIDEO)
-        }
-    }
-    val localAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.AUDIO)
-        }
-    }
-    val localImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        if (uris.isNotEmpty()) {
-            dev.vis.ark.player.ArkMediaViewer.openLocalUris(activity, uris, dev.vis.ark.player.MediaViewerKind.IMAGE)
-        }
-    }
 
     val aiEnabled = dev.vis.ark.security.AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)
 
@@ -2465,12 +2449,14 @@ fun DownloadsScreen(
                         modifier = Modifier.testTag("downloads_resume_all_button"),
                     ) { MIcon(Sym.PlayArrow, "Resume all".t) }
                 }
+                if (Prefs.downloadShowLinkPlaylistIcon) {
+                    IconButton(
+                        onClick = onOpenBatchDownload,
+                        modifier = Modifier.testTag("downloads_batch_add_button"),
+                    ) { MIcon(Sym.Add, "Link & playlist".t) }
+                }
                 IconButton(
-                    onClick = { showBatchSheet = true },
-                    modifier = Modifier.testTag("downloads_batch_add_button"),
-                ) { MIcon(Sym.Add, "Batch & playlist".t) }
-                IconButton(
-                    onClick = { showSettings = true },
+                    onClick = onOpenDownloadSettings,
                     modifier = Modifier.testTag("downloads_settings_button"),
                 ) { MIcon(Sym.Settings, "Download settings".t) }
                 if (allItems.isNotEmpty()) {
@@ -2479,14 +2465,16 @@ fun DownloadsScreen(
                         modifier = Modifier.testTag("downloads_clear_history_button"),
                     ) { MIcon(Sym.DeleteSweep, "Clear list".t) }
                 }
-                IconButton(
-                    onClick = { showOpenLocalSheet = true },
-                    modifier = Modifier.testTag("downloads_open_local_media_button"),
-                ) {
-                    androidx.compose.material3.Icon(
-                        dev.vis.ark.player.PlayerIcons.Movie,
-                        contentDescription = "Open local media".t,
-                    )
+                if (Prefs.downloadShowLocalMediaIcon) {
+                    IconButton(
+                        onClick = onOpenLocalMedia,
+                        modifier = Modifier.testTag("downloads_open_local_media_button"),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            dev.vis.ark.player.PlayerIcons.Movie,
+                            contentDescription = "Open local media".t,
+                        )
+                    }
                 }
                 IconButton(
                     onClick = { activity.openDownloadsFolder() },
@@ -2857,29 +2845,6 @@ fun DownloadsScreen(
             onDownloadWith = {
                 Downloads.downloadWith(activity, item.source, item.name)
             },
-        )
-    }
-
-    if (showSettings) {
-        DownloadSettingsDialog(onDismiss = { showSettings = false })
-    }
-
-    if (showBatchSheet) {
-        BatchDownloadSheet(onDismiss = { showBatchSheet = false })
-    }
-
-    if (showOpenLocalSheet) {
-        dev.vis.ark.player.OpenLocalMediaSheet(
-            onPickVideos = { localVideoLauncher.launch(arrayOf("video/*")) },
-            onPickAudio = { localAudioLauncher.launch(arrayOf("audio/*")) },
-            onPickImages = {
-                localImageLauncher.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                    ),
-                )
-            },
-            onDismiss = { showOpenLocalSheet = false },
         )
     }
 

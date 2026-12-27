@@ -277,8 +277,9 @@ class FeatureAndBugFixTest {
     // ------------------------------------------------------------------ 8. Menu Layout & Quick Tiles
 
     @Test
-    fun menuGridRemainsFourByFourWithoutDarkTile() {
-        assertEquals(16, MenuLayout.GRID.size)
+    fun menuGridRemainsBalancedWithoutDarkTile() {
+        assertEquals(20, MenuLayout.GRID.size)
+        assertTrue(listOf("local_media", "batch_playlist", "duplicate", "private").all { it in MenuLayout.GRID })
         assertFalse("dark" in MenuLayout.GRID)
         assertFalse("dark" in MenuLayout.ALL)
         val quick = quickToolIds("", MenuLayout.QUICK_TOOLS.toSet())
@@ -786,10 +787,10 @@ class FeatureAndBugFixTest {
             checkedTokens.forEach { (token, argb) ->
                 assertFalse("$name.$token must not use M3 baseline purple/pink token", argb in m3BaselineTokens)
             }
-            assertEquals("$name.primaryFixedDim should stay warm orange", 0xFFFFB786.toInt(), scheme.primaryFixedDim.toArgb())
+            assertEquals("$name.primaryFixedDim should stay warm orange", 0xFFFFB68E.toInt(), scheme.primaryFixedDim.toArgb())
         }
-        assertEquals(0xFFFFB786.toInt(), ArkLight.inversePrimary.toArgb())
-        assertEquals(0xFFBA5100.toInt(), ArkDark.inversePrimary.toArgb())
+        assertEquals(0xFFFFB68E.toInt(), ArkLight.inversePrimary.toArgb())
+        assertEquals(0xFF9C4300.toInt(), ArkDark.inversePrimary.toArgb())
     }
 
     @Test
@@ -851,5 +852,26 @@ class FeatureAndBugFixTest {
         assertEquals("Oops", ai.errorDetail("""{"error":"Oops"}"""))
         assertNull(ai.errorDetail("<html>502</html>"))
     }
+
+    @Test
+    fun downloadSettingsScreenAndShortcutIconTogglesArePortableAndSearchable() {
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("downloadShowLocalMediaIcon"))
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("downloadShowLinkPlaylistIcon"))
+
+        val entries = dev.vis.ark.ui.buildSettingsSearchIndex()
+        val settingsEntry = entries.firstOrNull { it.englishTitle == "Download settings" }
+        assertEquals(dev.vis.ark.ui.Screen.DownloadSettings, settingsEntry?.directScreen)
+
+        val localMediaIconEntry = entries.firstOrNull { it.englishTitle == "Enable Local media icon" }
+        assertEquals(dev.vis.ark.ui.Screen.DownloadSettings, localMediaIconEntry?.directScreen)
+        assertNotNull(localMediaIconEntry?.toggle)
+        assertNotNull(localMediaIconEntry?.onToggle)
+
+        val linkPlaylistIconEntry = entries.firstOrNull { it.englishTitle == "Enable Link & playlist icon" }
+        assertEquals(dev.vis.ark.ui.Screen.DownloadSettings, linkPlaylistIconEntry?.directScreen)
+        assertNotNull(linkPlaylistIconEntry?.toggle)
+        assertNotNull(linkPlaylistIconEntry?.onToggle)
+    }
 }
+
 

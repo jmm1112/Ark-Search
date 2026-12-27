@@ -336,7 +336,7 @@ object InnerTubeExtractor {
         val sortedHeights = bestByHeight.keys.sortedDescending()
         val videoList = mutableListOf<MediaOption>()
 
-        for ((idx, h) in sortedHeights.take(8).withIndex()) {
+        for ((idx, h) in sortedHeights.withIndex()) {
             val vf = bestByHeight[h] ?: continue
             val needsMux = !vf.hasAudio && bestAudio != null
             val totalSize = when {
@@ -469,7 +469,7 @@ object InnerTubeExtractor {
                 httpHeaders = clientHeaders,
             )
         }
-        for (af in audioOnly.take(4)) {
+        for (af in audioOnly.distinctBy { "${it.ext}:${it.bitrateKbps}" }.take(16)) {
             audioList += MediaOption(
                 id = "it_a_${af.itag}",
                 url = pageUrl,

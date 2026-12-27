@@ -28,7 +28,7 @@ object SyncPolicy {
     )
     private val ALLOWED_SET: Set<String> = ALLOWED_ENGINES.toSet()
 
-    const val DEFAULT_ENGINES = "tabs,bookmarks,passwords,history,profiles,addons"
+    const val DEFAULT_ENGINES = "tabs,bookmarks,passwords,history,settings,profiles,addons"
     const val PROTOCOL_VERSION = 1
     const val PAIRING_PREFIX = "ARK1"
     const val TRANSFER_PREFIX = "ARK1X"

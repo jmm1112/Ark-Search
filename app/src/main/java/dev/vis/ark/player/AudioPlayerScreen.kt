@@ -79,9 +79,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.BorderStroke
+import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.arcSheetContainerColor
+import dev.vis.ark.ui.computePopupGlassContainerAlpha
+import dev.vis.ark.ui.glassOn
+import dev.vis.ark.ui.isAppDark
 
 /**
  * Full-screen Material 3 Expressive Audio Player matching the scalloped artwork mockup.
@@ -95,6 +101,7 @@ fun AudioPlayerScreen(
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
     val state by ArkAudioHub.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -138,17 +145,34 @@ fun AudioPlayerScreen(
 
     BackHandler(onBack = onCollapse)
 
+    val screenBg = if (dark && Prefs.oled) Color.Black else cs.background
+    val topBtnBg = if (dark) Color.Black.copy(alpha = 0.55f) else cs.surfaceContainerHigh.copy(alpha = 0.90f)
+    val topBtnBorder = if (dark) {
+        BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+    } else {
+        BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
+    }
+    val topBtnTint = if (dark) Color.White else cs.onSurface
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(screenBg)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(
-                        cs.primary.copy(alpha = 0.38f),
-                        cs.primary.copy(alpha = 0.14f),
-                        Color.Black,
-                    ),
+                    colors = if (dark) {
+                        listOf(
+                            cs.primary.copy(alpha = 0.36f),
+                            cs.primary.copy(alpha = 0.14f),
+                            screenBg,
+                        )
+                    } else {
+                        listOf(
+                            cs.primaryContainer.copy(alpha = 0.65f),
+                            cs.primary.copy(alpha = 0.12f),
+                            screenBg,
+                        )
+                    },
                     radius = 950f,
                 ),
             ),
@@ -169,11 +193,12 @@ fun AudioPlayerScreen(
                 Surface(
                     onClick = onCollapse,
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
+                    color = topBtnBg,
+                    border = topBtnBorder,
                     modifier = Modifier.size(48.dp).testTag("audio_collapse_button"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        MIcon(Sym.KeyboardArrowDown, "Minimize".t, tint = Color.White)
+                        MIcon(Sym.KeyboardArrowDown, "Minimize".t, tint = topBtnTint)
                     }
                 }
                 Text(
@@ -181,7 +206,7 @@ fun AudioPlayerScreen(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.6.sp,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = cs.onBackground.copy(alpha = if (dark) 0.90f else 0.78f),
                     modifier = Modifier.weight(1f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
@@ -189,22 +214,22 @@ fun AudioPlayerScreen(
                     Surface(
                         onClick = { showMoreMenu = true },
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f),
+                        color = topBtnBg,
+                        border = topBtnBorder,
                         modifier = Modifier.size(48.dp).testTag("audio_more_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            MIcon(Sym.MoreVert, "More options".t, tint = Color.White)
+                            MIcon(Sym.MoreVert, "More options".t, tint = topBtnTint)
                         }
                     }
                     val audioMenuColors = androidx.compose.material3.MenuDefaults.itemColors(
-                        textColor = Color.White,
-                        leadingIconColor = Color.White.copy(alpha = 0.85f),
+                        textColor = cs.onSurface,
+                        leadingIconColor = cs.onSurfaceVariant,
                         trailingIconColor = cs.primary,
                     )
                     ArkDropdownMenu(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
-                        containerColor = Color(0xFF1F1B19),
                     ) {
                         DropdownMenuItem(
                             text = { Text("Add local audio".t) },
@@ -251,13 +276,13 @@ fun AudioPlayerScreen(
                     .fillMaxWidth(0.76f)
                     .aspectRatio(1f),
             ) {
-                // Dark outer ring behind scalloped artwork
+                // Outer ring behind scalloped artwork
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .rotate(if (state.isPlaying) spinAngle * 0.25f else 0f)
                         .clip(MaterialShapes.Cookie12Sided.toShape())
-                        .background(Color.Black),
+                        .background(if (dark) Color.Black else cs.surfaceContainerHighest),
                 )
                 Box(
                     contentAlignment = Alignment.Center,
@@ -307,7 +332,7 @@ fun AudioPlayerScreen(
                         text = title,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = cs.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -321,7 +346,7 @@ fun AudioPlayerScreen(
                     Text(
                         text = subParts.joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -357,14 +382,16 @@ fun AudioPlayerScreen(
                 bufferedMs = state.bufferedMs,
                 isPlaying = state.isPlaying,
                 accentColor = cs.primary,
+                trackColor = cs.onSurface.copy(alpha = if (dark) 0.22f else 0.16f),
+                bufferedColor = cs.onSurface.copy(alpha = if (dark) 0.36f else 0.28f),
                 onSeek = { ArkAudioHub.seekTo(it) },
             )
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             ) {
-                Text(PlayerUtils.formatTimeMs(state.positionMs), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Text(PlayerUtils.formatTimeMs(state.durationMs), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
+                Text(PlayerUtils.formatTimeMs(state.positionMs), style = MaterialTheme.typography.labelLarge, color = cs.onBackground)
+                Text(PlayerUtils.formatTimeMs(state.durationMs), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -382,7 +409,7 @@ fun AudioPlayerScreen(
                     Icon(
                         imageVector = PlayerIcons.Shuffle,
                         contentDescription = "Shuffle".t,
-                        tint = if (state.shuffleEnabled) cs.primary else Color.White.copy(alpha = 0.75f),
+                        tint = if (state.shuffleEnabled) cs.primary else cs.onSurfaceVariant,
                     )
                 }
                 IconButton(
@@ -413,7 +440,7 @@ fun AudioPlayerScreen(
                     Icon(
                         imageVector = if (state.repeatMode == AudioRepeatMode.ONE) PlayerIcons.RepeatOne else PlayerIcons.Repeat,
                         contentDescription = "Repeat: %s".t(state.repeatMode.label.t),
-                        tint = if (state.repeatMode != AudioRepeatMode.OFF) cs.primary else Color.White.copy(alpha = 0.75f),
+                        tint = if (state.repeatMode != AudioRepeatMode.OFF) cs.primary else cs.onSurfaceVariant,
                     )
                 }
             }
@@ -421,10 +448,24 @@ fun AudioPlayerScreen(
             Spacer(Modifier.height(22.dp))
 
             // Bottom Floating Pill Dock (Speed · Sleep Timer · Queue · EQ · Open externally)
+            val dockGlass = glassOn()
+            val dockBase = arcSheetContainerColor(cs, dark)
+            val dockColor = if (dockGlass) {
+                dockBase.copy(alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = false))
+            } else {
+                dockBase.copy(alpha = if (dark) 0.90f else 0.94f)
+            }
+            val dockBorder = if (dark) {
+                Color.White.copy(alpha = if (dockGlass) 0.16f else 0.10f)
+            } else {
+                cs.outlineVariant.copy(alpha = 0.55f)
+            }
             Surface(
                 shape = RoundedCornerShape(32.dp),
-                color = Color(0xCC241C18),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                color = dockColor,
+                contentColor = cs.onSurface,
+                border = BorderStroke(1.dp, dockBorder),
+                shadowElevation = 4.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -522,6 +563,7 @@ private fun AudioDockItem(
     testTag: String,
     topText: String? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -536,13 +578,13 @@ private fun AudioDockItem(
                 text = topText,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (active) accent else Color.White,
+                color = if (active) accent else cs.onSurface,
             )
         } else if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) accent else Color.White.copy(alpha = 0.9f),
+                tint = if (active) accent else cs.onSurface.copy(alpha = 0.90f),
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -550,7 +592,7 @@ private fun AudioDockItem(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) accent else Color.White.copy(alpha = 0.8f),
+            color = if (active) accent else cs.onSurfaceVariant,
             maxLines = 1,
         )
     }

@@ -267,7 +267,7 @@ object Prefs {
     var agentPrivateEnabled by Pref("agentPrivateEnabled", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AGENT_PRIVATE_ENABLED) // allow private-tab agent runs without saving history/logs
     var agentDefaultMode by Pref("agentDefaultMode", 0) // 0: Normal (guided confirm), 1: Auto (hands-free except payment)
     var agentVoiceFeedback by Pref("agentVoiceFeedback", false) // short spoken step updates via TTS
-    var agentHideSearchIcon by Pref("agentHideSearchIcon", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AGENT_HIDE_SEARCH_ICON) // hide the Browser agent bolt icon in the Home and search bars
+    var agentShowSearchIcon by Pref("agentShowSearchIcon", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AGENT_SHOW_SEARCH_ICON) // show the Browser agent bolt icon in the Home and search bars
     var aiReadAllPages by Pref("aiReadAllPages", true) // wait for all candidate pages & cover full page before thinking/writing
     var siteFocus by Pref("siteFocus", "")          // comma-separated SiteFocus option ids (e.g. youtube.shorts)
 
@@ -280,6 +280,8 @@ object Prefs {
     var downloadMaxConcurrent by Pref("downloadMaxConcurrent", 2)      // 1..4 simultaneous active downloads
     var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", false) // automatically suffix duplicate filenames
     var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
+    var downloadShowLocalMediaIcon by Pref("downloadShowLocalMediaIcon", false) // show Local media shortcut icon in Downloads top bar
+    var downloadShowLinkPlaylistIcon by Pref("downloadShowLinkPlaylistIcon", false) // show Link & playlist shortcut icon in Downloads top bar
     var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
     var mediaYtdlpEnabled by Pref("mediaYtdlpEnabled", true)             // bundled yt-dlp extractor for streaming & obfuscated sites
     var mediaMseCaptureEnabled by Pref("mediaMseCaptureEnabled", true)   // buffered MediaSource segment fallback for blob: players
@@ -718,12 +720,10 @@ object Prefs {
             }
             if (dev.vis.ark.browser.Engine.isReady) {
                 if (adBlock != oldAdBlock) dev.vis.ark.browser.Engine.setAdBlock(appCtx, adBlock)
-                if (darkenSites != oldDarken || webTheme != oldWebTheme || themeMode != oldThemeMode) {
-                    dev.vis.ark.browser.Engine.applyDarkReader()
-                }
                 if (siteFocusChanged) dev.vis.ark.browser.Engine.pushCurtain()
                 if (restyleChanged) dev.vis.ark.browser.Restyler.changed()
-                dev.vis.ark.browser.Engine.applyWebPrefs(force = true)
+                dev.vis.ark.browser.Engine.applySettings()
+                dev.vis.ark.browser.Engine.pushMediaConfig()
             }
         }
     }

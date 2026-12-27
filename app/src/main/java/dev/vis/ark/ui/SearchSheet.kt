@@ -434,7 +434,7 @@ fun SearchSheetContent(
                                 isHandoverLocked = Browser.handover,
                                 aiHidden = Prefs.aiHidden,
                                 allowPrivateAgent = Prefs.agentPrivateEnabled,
-                                hideSearchIcon = Prefs.agentHideSearchIcon,
+                                showSearchIcon = Prefs.agentShowSearchIcon,
                             )
                             AnimatedVisibility(
                                 visible = showBolt,

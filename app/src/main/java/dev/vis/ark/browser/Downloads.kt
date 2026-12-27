@@ -141,6 +141,8 @@ object Downloads {
         var estimatedTotalBytes by mutableLongStateOf(0L)
         var segmentsDone by mutableIntStateOf(0)
         var segmentsTotal by mutableIntStateOf(0)
+        var progressPercentOverride by mutableIntStateOf(-1)
+        var etaSecondsOverride by mutableLongStateOf(-1L)
         @Volatile var autoRefetchUsed: Boolean = false
         @Volatile var autoResumeCount: Int = 0
         @Volatile var savePartialRecording: Boolean = false
@@ -153,10 +155,16 @@ object Downloads {
             get() = when {
                 segmentsTotal > 0 -> (segmentsDone.toFloat() / segmentsTotal).coerceIn(0f, 1f)
                 total > 0 -> (written.toFloat() / total).coerceIn(0f, 1f)
+                progressPercentOverride in 0..100 -> (progressPercentOverride / 100f).coerceIn(0f, 1f)
                 else -> -1f
             }
         val percent: Int?
-            get() = if (segmentsTotal > 0) percentOf(segmentsDone.toLong(), segmentsTotal.toLong()) else percentOf(written, total)
+            get() = when {
+                segmentsTotal > 0 -> percentOf(segmentsDone.toLong(), segmentsTotal.toLong())
+                total > 0 -> percentOf(written, total)
+                progressPercentOverride in 0..100 -> progressPercentOverride
+                else -> null
+            }
 
         /** Seconds until done at the current speed, or null when the size or the speed isn't known. */
         val secondsLeft: Long?
@@ -165,6 +173,7 @@ object Downloads {
                     (estimatedTotalBytes - downloadedBytes + rate - 1) / rate
                 total > 0 && rate > 0 && written < total ->
                     (total - written + rate - 1) / rate
+                etaSecondsOverride > 0L -> etaSecondsOverride
                 else -> null
             }
 
@@ -2247,6 +2256,8 @@ object Downloads {
             d.written = writtenBytes
             d.total = maxOf(d.total, writtenBytes)
             d.rate = 0L
+            d.progressPercentOverride = -1
+            d.etaSecondsOverride = -1L
             d.statusDetail = ""
             finish(ctx, d, notify = notify)
         }
@@ -2256,6 +2267,7 @@ object Downloads {
         main.post {
             if (active[d.id] !== d) return@post
             d.rate = 0L
+            d.etaSecondsOverride = -1L
             val cleanReason = reason?.trim()?.takeIf { it.isNotBlank() }?.take(120).orEmpty()
             d.statusDetail = if (canRetry) cleanReason else ""
             if (canRetry) {
@@ -2283,6 +2295,7 @@ object Downloads {
         main.post {
             if (active[d.id] === d) {
                 d.rate = 0L
+                d.etaSecondsOverride = -1L
                 d.statusDetail = ""
                 if (d.state != State.WaitingWifi) d.state = State.Paused
                 persistActive()
@@ -2303,6 +2316,8 @@ object Downloads {
         }
         syncActualFileName(ctx, d, uri)
         d.autoResumeCount = 0
+        d.progressPercentOverride = -1
+        d.etaSecondsOverride = -1L
         d.statusDetail = ""
         val item = Item(d.id, d.name, uri.toString(), d.mime, d.written, System.currentTimeMillis(), d.url.take(500), d.collection)
         active.remove(d.id)
@@ -2324,6 +2339,7 @@ object Downloads {
         d.autoResumeCount = 0
         onMain {
             d.rate = 0L
+            d.etaSecondsOverride = -1L
             d.statusDetail = ""
             if (d.state != State.WaitingWifi) d.state = State.Paused
             persistActive()
@@ -2382,11 +2398,13 @@ object Downloads {
                 phase = d.statusDetail,
             )
         }
-        val size = if (d.downloadedBytes > 0L) {
-            val est = if (d.total > 0L) formatBytes(ctx, d.total) else null
-            if (est != null) "${formatBytes(ctx, d.downloadedBytes)} / $est" else formatBytes(ctx, d.downloadedBytes)
-        } else {
-            sizeProgressText(ctx, d.written, d.total)
+        val size = when {
+            d.downloadedBytes > 0L -> {
+                val est = if (d.total > 0L) formatBytes(ctx, d.total) else null
+                if (est != null) "${formatBytes(ctx, d.downloadedBytes)} / $est" else formatBytes(ctx, d.downloadedBytes)
+            }
+            d.total > 0L || d.written > 0L -> sizeProgressText(ctx, d.written, d.total)
+            else -> ""
         }
         val phase = d.statusDetail
         return buildList {
@@ -3060,7 +3078,7 @@ object Notifier : WebNotificationDelegate {
             // Ensure no stale separate per-item notification duplicates this single foreground card.
             nm().cancel(Downloads.notificationId(d.id))
             val pct = d.percent
-            val sizeText = Downloads.sizeProgressText(ctx, d.written, d.total)
+            val sizeText = if (d.total > 0L || d.written > 0L) Downloads.sizeProgressText(ctx, d.written, d.total) else ""
             val tail = d.statusDetail.ifBlank { Downloads.speedText(ctx, d) }
             val contentLine = Downloads.formatNotificationDetail(pct, sizeText, tail)
             val builder = NotificationCompat.Builder(ctx, DL)
@@ -3089,7 +3107,9 @@ object Notifier : WebNotificationDelegate {
         val totalWritten = running.sumOf { it.written }
         val totalBytes = if (allKnownTotal) running.sumOf { it.total } else -1L
         val overallPercent = if (allKnownTotal) Downloads.percentOf(totalWritten, totalBytes) else null
-        val sizeSummary = if (running.isNotEmpty()) Downloads.sizeProgressText(ctx, totalWritten, totalBytes) else ""
+        val sizeSummary = if (running.isNotEmpty() && (totalBytes > 0L || totalWritten > 0L)) {
+            Downloads.sizeProgressText(ctx, totalWritten, totalBytes)
+        } else ""
         val queuedText = if (queued > 0 && running.isNotEmpty()) "%s queued".t(queued) else ""
         val tailDetail = listOf(speed, queuedText).filter { it.isNotEmpty() }.joinToString(" · ")
         val contentLine = Downloads.formatNotificationDetail(overallPercent, sizeSummary, tailDetail)
@@ -3120,7 +3140,7 @@ object Notifier : WebNotificationDelegate {
         }
         val d = Downloads.active[id]
         val pct = d?.percent ?: if (p >= 0f) (p * 100f).toInt().coerceIn(0, 100) else null
-        val sizeText = d?.let { Downloads.sizeProgressText(ctx, it.written, it.total) }.orEmpty()
+        val sizeText = d?.takeIf { it.total > 0L || it.written > 0L }?.let { Downloads.sizeProgressText(ctx, it.written, it.total) }.orEmpty()
         val contentLine = Downloads.formatNotificationDetail(pct, sizeText, detail)
         val b = NotificationCompat.Builder(ctx, DL).setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(name).setOnlyAlertOnce(true).setOngoing(true)

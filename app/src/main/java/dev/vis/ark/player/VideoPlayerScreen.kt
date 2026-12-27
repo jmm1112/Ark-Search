@@ -577,18 +577,25 @@ fun VideoPlayerScreen(
         // Error State
         errorMsg?.let { msg ->
             if (!inPip) {
+                val dark = dev.vis.ark.ui.isAppDark()
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = Color(0xE61E1A18),
+                    color = dev.vis.ark.ui.arcSheetContainerColor(cs, dark),
+                    contentColor = cs.onSurface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (dark) Color.White.copy(alpha = 0.12f) else cs.outlineVariant.copy(alpha = 0.55f),
+                    ),
+                    shadowElevation = 6.dp,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(20.dp),
                     ) {
-                        Text("Can't play this video".t, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Can't play this video".t, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.72f))
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = { ArkMediaViewer.openExternally(ctx, currentItem) }) {
                             Text("Open externally".t)
@@ -621,7 +628,7 @@ fun VideoPlayerScreen(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
             ) {
-                GlassPillContainer(containerColor = Color(0xD91E1A18)) {
+                GlassPillContainer {
                     IconButton(
                         onClick = { controlsLocked = false; controlsVisible = true; hideNonce++ },
                         modifier = Modifier.testTag("video_unlock_button"),
@@ -970,6 +977,8 @@ fun VideoPlayerScreen(
                         bufferedMs = bufferedMs,
                         isPlaying = isPlaying,
                         accentColor = cs.primary,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        bufferedColor = Color.White.copy(alpha = 0.36f),
                         showFilledWave = !isLandscape,
                         onSeek = { target ->
                             ArkVideoHub.seekTo(target)

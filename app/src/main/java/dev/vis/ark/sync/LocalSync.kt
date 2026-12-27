@@ -466,6 +466,24 @@ object LocalSync {
         historyChanged()
     }
 
+    fun aiBrowseRemoved(id: String) {
+        if (!LocalSyncStore.isReady || (Prefs.isReady && Prefs.forget)) return
+        if (id.isNotBlank()) LocalSyncStore.recordTombstone(LocalSyncMerge.KIND_AI_BROWSE, id)
+        historyChanged()
+    }
+
+    fun aiAgentRemoved(id: String) {
+        if (!LocalSyncStore.isReady || (Prefs.isReady && Prefs.forget)) return
+        if (id.isNotBlank()) LocalSyncStore.recordTombstone(LocalSyncMerge.KIND_AI_AGENT, id)
+        historyChanged()
+    }
+
+    fun aiHistoryCleared() {
+        if (!LocalSyncStore.isReady || (Prefs.isReady && Prefs.forget)) return
+        LocalSyncStore.recordTombstone(LocalSyncMerge.KIND_AI_CLEAR, "all")
+        historyChanged()
+    }
+
     fun settingsChanged() {
         if (!started || !Prefs.isReady || !Prefs.syncEnabled || LocalSyncStore.peers().isEmpty()) return
         if ("settings" !in SyncPolicy.parseEngines(Prefs.syncEngines)) return

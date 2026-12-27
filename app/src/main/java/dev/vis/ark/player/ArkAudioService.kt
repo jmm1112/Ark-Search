@@ -146,6 +146,53 @@ object ArkAudioHub {
         return u in PlayerPrefs.getFavorites(c)
     }
 
+    fun reloadFromPrefsIfActive(ctx: Context) {
+        val cur = _state.value
+        if (!cur.isActive) return
+        val context = ctx.applicationContext
+        val p = playerRef
+        val speed = PlayerPrefs.getAudioSpeed(context)
+        val pitch = PlayerPrefs.getAudioPitch(context)
+        val repeat = PlayerPrefs.getRepeatMode(context)
+        val shuffle = PlayerPrefs.getShuffle(context)
+        val eqEnabled = PlayerPrefs.getEqEnabled(context)
+        val eqPreset = PlayerPrefs.getEqPreset(context)
+        val bassStrength = PlayerPrefs.getBassBoost(context)
+        val fav = isItemFavorite(context, cur.currentItem?.uri)
+        p?.playbackParameters = PlaybackParameters(speed, pitch)
+        p?.repeatMode = repeat.toExoRepeat()
+        p?.shuffleModeEnabled = shuffle
+        equalizer?.let { eq ->
+            runCatching {
+                val range = eq.bandLevelRange
+                val savedBands = PlayerPrefs.getEqBands(context, eq.numberOfBands.toInt())
+                for (i in 0 until eq.numberOfBands.toInt()) {
+                    val lvl = PlayerUtils.clampEqBandLevel(savedBands[i], range[0].toInt(), range[1].toInt())
+                    eq.setBandLevel(i.toShort(), lvl)
+                }
+                eq.enabled = eqEnabled
+                refreshEqBands()
+            }
+        }
+        bassBoost?.let { bb ->
+            runCatching {
+                bb.setStrength(bassStrength.toShort())
+                bb.enabled = eqEnabled && bassStrength > 0
+            }
+        }
+        _state.value = _state.value.copy(
+            speed = speed,
+            pitch = pitch,
+            repeatMode = repeat,
+            shuffleEnabled = shuffle,
+            eqEnabled = eqEnabled,
+            eqPreset = eqPreset,
+            bassBoost = bassStrength,
+            isFavorite = fav,
+        )
+        syncMediaButtonPreferences()
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.value = _state.value.copy(isPlaying = isPlaying, errorMessage = null)

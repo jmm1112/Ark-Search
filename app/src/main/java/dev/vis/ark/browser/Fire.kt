@@ -77,7 +77,7 @@ object Fire {
 
         Browser.wipeTabs()
         HistoryStore.clear(recordSyncTombstone = false)
-        dev.vis.ark.data.AiHistoryStore.clear()
+        dev.vis.ark.data.AiHistoryStore.clear(recordSyncTombstone = false)
         dev.vis.ark.media.MediaRegistry.clearAll()
         Downloads.clear()
         Prefs.forgetZoom { isFireproof(it) }

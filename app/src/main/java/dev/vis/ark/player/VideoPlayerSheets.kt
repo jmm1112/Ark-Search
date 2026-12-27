@@ -65,9 +65,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
 import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.arcSheetContainerColor
+import dev.vis.ark.ui.isAppDark
 import kotlin.math.abs
 
 @Composable
@@ -241,6 +244,7 @@ internal fun VideoOptionsDrawer(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
     if (visible) {
         BackHandler { onDismiss() }
     }
@@ -255,7 +259,7 @@ internal fun VideoOptionsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.48f))
+                    .background(Color.Black.copy(alpha = if (dark) 0.50f else 0.32f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -272,14 +276,17 @@ internal fun VideoOptionsDrawer(
         ) {
             val drawerShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
             val drawerGlass = glassOn()
-            val drawerBaseColor = Color(0xF2181513)
+            val drawerBaseColor = if (dark && Prefs.oled) Color(0xF20D0C0B) else arcSheetContainerColor(cs, dark)
+            val drawerBorderTint = if (dark) {
+                Color.White.copy(alpha = if (drawerGlass) 0.16f else 0.10f)
+            } else {
+                cs.outlineVariant.copy(alpha = if (drawerGlass) 0.45f else 0.55f)
+            }
             Surface(
                 shape = drawerShape,
                 color = if (drawerGlass) Color.Transparent else drawerBaseColor,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    Color.White.copy(alpha = if (drawerGlass) 0.16f else 0.08f),
-                ),
+                contentColor = cs.onSurface,
+                border = BorderStroke(1.dp, drawerBorderTint),
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
@@ -290,7 +297,7 @@ internal fun VideoOptionsDrawer(
                         strength = Prefs.glassStrength,
                         gradientFade = Prefs.glassFade,
                         enabled = drawerGlass,
-                        dark = true,
+                        dark = dark,
                         blurActive = false,
                     )
                     .clickable(
@@ -321,7 +328,7 @@ internal fun VideoOptionsDrawer(
                                 text = item.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = cs.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -336,7 +343,7 @@ internal fun VideoOptionsDrawer(
                                 Text(
                                     text = metaParts.joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    color = cs.onSurfaceVariant,
                                 )
                             }
                         }
@@ -347,7 +354,7 @@ internal fun VideoOptionsDrawer(
                             Icon(
                                 imageVector = if (isFavorite) PlayerIcons.Favorite else PlayerIcons.FavoriteBorder,
                                 contentDescription = if (isFavorite) "Unlike".t else "Like".t,
-                                tint = if (isFavorite) cs.primary else Color.White,
+                                tint = if (isFavorite) cs.primary else cs.onSurface,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -355,7 +362,7 @@ internal fun VideoOptionsDrawer(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("video_drawer_close_button"),
                         ) {
-                            Icon(PlayerIcons.Close, contentDescription = "Close".t, tint = Color.White)
+                            Icon(PlayerIcons.Close, contentDescription = "Close".t, tint = cs.onSurface)
                         }
                     }
 
@@ -424,7 +431,7 @@ internal fun VideoOptionsDrawer(
                                 )
                             }
                         }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = if (dark) 0.35f else 0.65f), modifier = Modifier.padding(vertical = 4.dp))
                     }
 
                     // Aspect Ratio direct picker
@@ -438,12 +445,12 @@ internal fun VideoOptionsDrawer(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = cs.primaryContainer,
                                     selectedLabelColor = cs.onPrimaryContainer,
-                                    labelColor = Color.White.copy(alpha = 0.85f),
+                                    labelColor = cs.onSurface,
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = scaleMode == mode,
-                                    borderColor = Color.White.copy(alpha = 0.18f),
+                                    borderColor = cs.outlineVariant,
                                     selectedBorderColor = Color.Transparent,
                                 ),
                             )
@@ -460,7 +467,7 @@ internal fun VideoOptionsDrawer(
                     )
 
                     // Direct media actions
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = if (dark) 0.35f else 0.65f), modifier = Modifier.padding(vertical = 4.dp))
                     DrawerSectionLabel("Actions".t, cs.primary)
                     if (VideoPlayerControl.SPEED in visibleControls) {
                         DrawerActionRow(
@@ -506,7 +513,7 @@ internal fun VideoOptionsDrawer(
                     )
 
                     // Overlay customization
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = if (dark) 0.35f else 0.65f), modifier = Modifier.padding(vertical = 4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         DrawerSectionLabel("Player controls".t, cs.primary, modifier = Modifier.weight(1f))
                         if (visibleControls != VideoPlayerControl.defaultVisible || skipAsPrevNext) {
@@ -531,7 +538,7 @@ internal fun VideoOptionsDrawer(
                     Text(
                         text = "Show on player screen".t,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = cs.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                     VideoPlayerControl.entries.forEach { ctrl ->
@@ -587,10 +594,11 @@ private fun DrawerActionRow(
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (active) cs.primary.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
+        color = if (active) cs.primary.copy(alpha = if (dark) 0.16f else 0.12f) else cs.onSurface.copy(alpha = if (dark) 0.06f else 0.05f),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
         Row(
@@ -601,18 +609,18 @@ private fun DrawerActionRow(
                 icon != null -> Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (active) cs.primary else Color.White.copy(alpha = 0.85f),
+                    tint = if (active) cs.primary else cs.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
-                useLockSym -> MIcon(Sym.Lock, null, Modifier.size(20.dp), tint = if (active) cs.primary else Color.White.copy(alpha = 0.85f))
-                useShareSym -> MIcon(Sym.Share, null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
-                useExternalSym -> MIcon(Sym.OpenInNew, null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+                useLockSym -> MIcon(Sym.Lock, null, Modifier.size(20.dp), tint = if (active) cs.primary else cs.onSurfaceVariant)
+                useShareSym -> MIcon(Sym.Share, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                useExternalSym -> MIcon(Sym.OpenInNew, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(12.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (active) cs.primary else Color.White,
+                color = if (active) cs.primary else cs.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -623,7 +631,7 @@ private fun DrawerActionRow(
                     text = value,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (active) cs.primary else Color.White.copy(alpha = 0.65f),
+                    color = if (active) cs.primary else cs.onSurfaceVariant,
                 )
             }
         }
@@ -641,9 +649,10 @@ private fun DrawerSwitchRow(
     testTag: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.05f),
+        color = cs.onSurface.copy(alpha = if (dark) 0.05f else 0.04f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -659,7 +668,7 @@ private fun DrawerSwitchRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (checked) cs.primary else Color.White.copy(alpha = 0.6f),
+                    tint = if (checked) cs.primary else cs.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -668,17 +677,17 @@ private fun DrawerSwitchRow(
                     Sym.Lock,
                     null,
                     Modifier.size(20.dp),
-                    tint = if (checked) cs.primary else Color.White.copy(alpha = 0.6f),
+                    tint = if (checked) cs.primary else cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                Text(label, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = cs.onSurfaceVariant,
                     )
                 }
             }

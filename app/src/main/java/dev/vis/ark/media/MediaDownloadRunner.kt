@@ -797,6 +797,11 @@ object MediaDownloadRunner {
         val baseOut = File(tempDir, "out")
         val useAria2c = !d.private && (!Prefs.isReady || Prefs.downloadTurbo) && !YtdlpEngine.isYouTubeUrl(opt.url)
         var lastNotify = 0L
+        val lastParsedProgress = java.util.concurrent.atomic.AtomicReference(YtdlpEngine.YtdlpProgress())
+        var peakTotalBytes = d.total.takeIf { it > 0L } ?: -1L
+        var lastPassTotal = -1L
+        var lastPassPercent = -1f
+        var audioPassStarted = false
         try {
             return YtdlpEngine.download(
                 ctx = ctx,
@@ -807,28 +812,61 @@ object MediaDownloadRunner {
                 cookieNetscape = cookieNetscape,
                 useAria2c = useAria2c,
                 isCancelled = { d.cancel },
+                onProgressDetail = { parsed -> lastParsedProgress.set(parsed) },
             ) { pct, etaSec, detail ->
                 if (d.cancel) return@download
+                val prog = lastParsedProgress.get()
+                val effPct = if (prog.percent >= 0f) prog.percent else pct
+                val effEta = if (prog.etaSec >= 0L) prog.etaSec else etaSec
                 val now = System.currentTimeMillis()
-                val nextDetail = when {
-                    detail.isNotBlank() -> detail
-                    etaSec > 0L -> "%s s left".t(etaSec)
-                    else -> ""
-                }
-                if (now - lastNotify > 250L || (detail.isNotBlank() && detail != d.statusDetail)) {
+                val phaseChanged = prog.phaseDetail.isNotBlank() && prog.phaseDetail != d.statusDetail
+                if (now - lastNotify > 250L || phaseChanged || effPct >= 100f) {
                     lastNotify = now
                     main.post {
                         if (Downloads.active[d.id] === d && d.state == Downloads.State.Running) {
-                            if (pct >= 0f) {
-                                if (d.total <= 0L) d.total = 100L
-                                d.written = ((pct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+                            if (prog.totalBytes > 0L) {
+                                if (lastPassTotal > 0L && lastPassPercent >= 95f && prog.totalBytes < lastPassTotal / 2L) {
+                                    audioPassStarted = true
+                                }
+                                if (audioPassStarted) {
+                                    val baseVideo = peakTotalBytes.coerceAtLeast(0L)
+                                    val audioDone = prog.downloadedBytes.coerceAtLeast(0L)
+                                    d.total = baseVideo + prog.totalBytes
+                                    d.written = (baseVideo + audioDone).coerceAtMost(d.total)
+                                } else {
+                                    lastPassTotal = prog.totalBytes
+                                    peakTotalBytes = maxOf(peakTotalBytes, prog.totalBytes)
+                                    d.total = peakTotalBytes
+                                    if (prog.downloadedBytes >= 0L) {
+                                        d.written = prog.downloadedBytes.coerceAtMost(d.total)
+                                    } else if (effPct >= 0f) {
+                                        d.written = ((effPct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+                                    }
+                                }
+                                d.progressPercentOverride = -1
+                            } else if (effPct >= 0f) {
+                                if (d.total > 0L) {
+                                    d.written = ((effPct.coerceIn(0f, 100f) / 100f) * d.total).toLong()
+                                } else {
+                                    d.progressPercentOverride = effPct.toInt().coerceIn(0, 100)
+                                }
                             }
-                            if (nextDetail.isNotBlank()) {
-                                d.statusDetail = nextDetail
-                            } else if (pct > 0f) {
+                            if (effPct >= 0f) lastPassPercent = effPct
+                            if (prog.speedBytesPerSec > 0L) {
+                                d.rate = prog.speedBytesPerSec
+                            }
+                            d.etaSecondsOverride = effEta
+                            if (prog.phaseDetail.isNotBlank()) {
+                                d.statusDetail = prog.phaseDetail
+                            } else if (audioPassStarted) {
+                                d.statusDetail = "Downloading audio track…".t
+                            } else if (effPct > 0f || prog.speedBytesPerSec > 0L) {
                                 d.statusDetail = clearTransientStatusIfActive(d.statusDetail)
+                            } else if (detail.isNotBlank()) {
+                                d.statusDetail = detail
                             }
-                            Notifier.progress(ctx, d.id, d.name, d.progress, d.statusDetail.ifBlank { Downloads.speedText(ctx, d) })
+                            val notifyDetail = d.statusDetail.ifBlank { Downloads.speedText(ctx, d) }
+                            Notifier.progress(ctx, d.id, d.name, d.progress, notifyDetail)
                             DownloadService.sync(ctx)
                         }
                     }

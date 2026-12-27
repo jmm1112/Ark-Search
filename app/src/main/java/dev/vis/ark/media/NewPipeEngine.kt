@@ -159,7 +159,7 @@ object NewPipeEngine {
 
         val sortedHeights = bestByHeight.keys.sortedDescending()
         val videoList = mutableListOf<MediaOption>()
-        for ((idx, h) in sortedHeights.take(8).withIndex()) {
+        for ((idx, h) in sortedHeights.withIndex()) {
             val (vs, hasA) = bestByHeight[h] ?: continue
             val needsMux = !hasA && bestAudio != null
             val vKbps = (vs.bitrate / 1000).coerceAtLeast(0)
@@ -262,6 +262,36 @@ object NewPipeEngine {
                 posterUrl = thumb,
                 directVideoUrl = match?.content.orEmpty(),
                 directAudioUrl = match?.content.orEmpty(),
+                streamProtocol = "https",
+                httpHeaders = mapOf("User-Agent" to DEFAULT_UA),
+            )
+        }
+        val seenRawAudio = HashSet<String>()
+        for (aud in audioStreams) {
+            val ext = aud.format?.suffix?.lowercase(Locale.ROOT).orEmpty().ifBlank { "m4a" }
+            val abr = aud.averageBitrate.coerceAtLeast(0)
+            if (!seenRawAudio.add("$ext:$abr") || seenRawAudio.size > 16) continue
+            val estSize = if (abr > 0 && dur > 0) estimateMediaSizeBytes(abr, dur) else -1L
+            audioList += MediaOption(
+                id = "np_a_${aud.itag}_$abr",
+                url = pageUrl,
+                kind = MediaKind.AUDIO,
+                sourceKind = SourceKind.YTDLP,
+                title = title.ifBlank { "Audio" },
+                qualityLabel = "${ext.uppercase(Locale.ROOT)}${if (abr > 0) " · ${abr}kbps" else ""}",
+                ext = ext,
+                mime = inferMimeFromName("a.$ext"),
+                sizeBytes = estSize,
+                sizeIsEstimate = estSize > 0L,
+                bitrateKbps = abr,
+                durationSec = dur,
+                hasVideo = false,
+                hasAudio = true,
+                ytdlpFormatSpec = "${aud.itag}/ba/b",
+                referer = pageUrl,
+                posterUrl = thumb,
+                directVideoUrl = aud.content,
+                directAudioUrl = aud.content,
                 streamProtocol = "https",
                 httpHeaders = mapOf("User-Agent" to DEFAULT_UA),
             )

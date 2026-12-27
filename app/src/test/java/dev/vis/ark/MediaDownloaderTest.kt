@@ -233,7 +233,7 @@ class MediaDownloaderTest {
         assertTrue(MediaRegistry.eventsFor(101L).isEmpty())
 
         assertTrue("media" in MenuLayout.GRID)
-        assertFalse("duplicate" in MenuLayout.GRID)
+        assertTrue("duplicate" in MenuLayout.GRID)
         assertEquals("Ark Downloader", MenuLayout.label("media"))
         assertEquals(dev.vis.ark.ui.Sym.DownloadForOffline, MenuLayout.icon("media"))
     }
@@ -603,5 +603,109 @@ class MediaDownloaderTest {
         assertEquals(1, rootParsed.videos.size)
         assertEquals(3_200_000L, rootParsed.videos[0].sizeBytes)
         assertEquals(1080, rootParsed.videos[0].qualityHeight)
+    }
+
+    @Test
+    fun ytdlpStructuredProgressParsesMiBGiBKiBSpeedAndEtaWithoutFaking100B() {
+        val p = YtdlpEngine.parseYtdlpProgress("[download]  43.0% of  ~614.00MiB at  714.16KiB/s ETA 07:44")
+        assertEquals(43.0f, p.percent, 0.01f)
+        val expectedTotal = (614.0 * 1024.0 * 1024.0).toLong()
+        assertEquals(expectedTotal, p.totalBytes)
+        assertEquals((0.43f * expectedTotal).toLong(), p.downloadedBytes)
+        assertEquals((714.16 * 1024.0).toLong(), p.speedBytesPerSec)
+        assertEquals(7L * 60L + 44L, p.etaSec)
+        assertEquals("", p.phaseDetail)
+
+        val giB = YtdlpEngine.parseYtdlpProgress("[download]  50.0% of   1.50GiB at   12.00MiB/s ETA 01:02:03")
+        assertEquals((1.5 * 1024.0 * 1024.0 * 1024.0).toLong(), giB.totalBytes)
+        assertEquals(12L * 1024L * 1024L, giB.speedBytesPerSec)
+        assertEquals(3723L, giB.etaSec)
+
+        // When yt-dlp doesn't provide a size token, Active uses progressPercentOverride instead of total=100L
+        val unknownSize = Downloads.Active(
+            id = 777L,
+            name = "video.mp4",
+            url = "https://example.com/watch",
+            mime = "video/mp4",
+            private = false,
+            referrer = null,
+            total = -1L,
+            written = 0L,
+            uri = null,
+            state = Downloads.State.Running,
+        )
+        unknownSize.progressPercentOverride = 43
+        unknownSize.etaSecondsOverride = 464L
+        assertEquals(-1L, unknownSize.total)
+        assertEquals(43, unknownSize.percent)
+        assertEquals(0.43f, unknownSize.progress, 0.001f)
+        assertEquals(464L, unknownSize.secondsLeft)
+    }
+
+    @Test
+    fun ytdlpProbePreservesAllAvailableResolutionsAndAudioFormats() {
+        val heights = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144, 108, 96)
+        val formatsArr = org.json.JSONArray()
+        heights.forEachIndexed { i, h ->
+            formatsArr.put(
+                JSONObject()
+                    .put("format_id", "v$h")
+                    .put("ext", "mp4")
+                    .put("height", h)
+                    .put("width", (h * 16) / 9)
+                    .put("vcodec", "avc1")
+                    .put("acodec", "none")
+                    .put("tbr", (10000 - i * 800).toDouble())
+                    .put("filesize", (100_000_000L - i * 8_000_000L)),
+            )
+        }
+        listOf(48, 64, 96, 128, 160, 192, 256).forEach { abr ->
+            formatsArr.put(
+                JSONObject()
+                    .put("format_id", "a$abr")
+                    .put("url", "https://cdn.example.com/audio_$abr.m4a")
+                    .put("ext", "m4a")
+                    .put("vcodec", "none")
+                    .put("acodec", "mp4a")
+                    .put("abr", abr.toDouble())
+                    .put("filesize", abr * 10_000L),
+            )
+        }
+        val root = JSONObject()
+            .put("title", "Multi Resolution Video")
+            .put("duration", 120)
+            .put("formats", formatsArr)
+        val parsed = YtdlpEngine.parseProbeJson("https://www.youtube.com/watch?v=multi", root)
+        assertEquals(heights.size, parsed.videos.size)
+        assertEquals(heights, parsed.videos.map { it.qualityHeight })
+        // 4 one-tap targets + 7 raw audio bitrates
+        assertEquals(11, parsed.audios.size)
+    }
+
+    @Test
+    fun batchLinkValidationAndErrorMappingWorkCleanly() {
+        val good = dev.vis.ark.ui.analyzeBatchLinkInput("https://youtu.be/abc123\nhttps://vimeo.com/456")
+        assertEquals(2, good.validUrls.size)
+        assertTrue(good.invalidLines.isEmpty())
+
+        val bad = dev.vis.ark.ui.analyzeBatchLinkInput("not a link\nftp://files.example/a.mp4\nhttps://example.com/v.mp4")
+        assertEquals(listOf("https://example.com/v.mp4"), bad.validUrls)
+        assertEquals(listOf("not a link", "ftp://files.example/a.mp4"), bad.invalidLines)
+
+        assertTrue(dev.vis.ark.ui.isStandalonePlaylistUrl("https://www.youtube.com/playlist?list=PL123"))
+        assertFalse(dev.vis.ark.ui.isStandalonePlaylistUrl("https://www.youtube.com/watch?v=abc&list=PL123"))
+
+        assertEquals(
+            "This link uses DRM protection and cannot be downloaded.",
+            dev.vis.ark.ui.formatBatchProbeError(YtdlpEngine.ProbeOutput(drmDetected = true)),
+        )
+        assertEquals(
+            "This link isn't supported for video or audio download.",
+            dev.vis.ark.ui.formatBatchProbeError(YtdlpEngine.ProbeOutput(error = "ERROR: Unsupported URL: https://example.com")),
+        )
+        assertEquals(
+            "This video is unavailable or has been removed.",
+            dev.vis.ark.ui.formatBatchProbeError(YtdlpEngine.ProbeOutput(error = "Video unavailable")),
+        )
     }
 }

@@ -148,6 +148,25 @@ object ArkVideoHub {
         return added
     }
 
+    fun reloadFromPrefsIfActive(ctx: Context) {
+        val cur = _state.value
+        if (!cur.isActive) return
+        val context = ctx.applicationContext
+        val speed = PlayerPrefs.getVideoSpeed(context)
+        val bgAudio = PlayerPrefs.getBackgroundVideoAudio(context)
+        val fav = isItemFavorite(context, cur.currentItem?.uri)
+        if (!tempSpeedActive) {
+            playerRef?.playbackParameters = PlaybackParameters(speed, 1f)
+        }
+        _state.value = cur.copy(
+            speed = speed,
+            backgroundAudio = bgAudio,
+            isFavorite = fav,
+        )
+        syncMediaButtonPreferences()
+        if (bgAudio) startServiceIfEnabled(context) else stopService(context)
+    }
+
     private fun startServiceIfEnabled(ctx: Context) {
         if (!_state.value.isActive || !_state.value.backgroundAudio) return
         runCatching {

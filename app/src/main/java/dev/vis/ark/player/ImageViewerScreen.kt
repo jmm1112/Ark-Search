@@ -82,9 +82,11 @@ import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.Downloads
+import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.isAppDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,10 +135,13 @@ fun ImageViewerScreen(
 
     BackHandler(onBack = onClose)
 
+    val dark = isAppDark()
+    val viewerBg = if (dark && Prefs.oled) Color.Black else cs.background
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(viewerBg),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -166,7 +171,6 @@ fun ImageViewerScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             GlassPillContainer(
-                containerColor = Color(0xCC1E1A18),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -177,7 +181,7 @@ fun ImageViewerScreen(
                         onClick = onClose,
                         modifier = Modifier.testTag("image_viewer_back_button"),
                     ) {
-                        MIcon(Sym.ArrowBack, "Back".t, tint = Color.White)
+                        MIcon(Sym.ArrowBack, "Back".t, tint = cs.onSurface)
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -187,7 +191,7 @@ fun ImageViewerScreen(
                             text = currentItem?.name ?: "",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White,
+                            color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -200,7 +204,7 @@ fun ImageViewerScreen(
                             Text(
                                 text = infoParts.joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = cs.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
@@ -226,7 +230,7 @@ fun ImageViewerScreen(
                 .padding(horizontal = 18.dp, vertical = 18.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                GlassPillContainer(containerColor = Color(0xD91E1A18)) {
+                GlassPillContainer {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -271,11 +275,14 @@ fun ImageViewerScreen(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "%.1f×".format(activeScale),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                )
+                GlassPillContainer {
+                    Text(
+                        text = "%.1f×".format(activeScale),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
     }
@@ -460,7 +467,7 @@ private fun ZoomableImagePage(
                 )
             }
             loadFailed -> {
-                Text("Couldn't load image".t, color = Color.White.copy(alpha = 0.7f))
+                Text("Couldn't load image".t, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)

@@ -276,6 +276,7 @@ object PlayerPrefs {
     private const val KEY_EQ_BANDS = "eq_bands"
     private const val KEY_BASS_BOOST = "bass_boost"
     private const val KEY_FAVORITES = "audio_favorites"
+    private const val KEY_FAV_META = "audio_favorites_meta"
     private const val KEY_BG_VIDEO_AUDIO = "video_bg_audio"
     private const val KEY_VISIBLE_CONTROLS = "video_visible_controls"
     private const val KEY_SKIP_AS_PREV_NEXT = "video_skip_as_prev_next"
@@ -395,28 +396,81 @@ object PlayerPrefs {
         touchAndNotify(ctx)
     }
 
+    private fun readFavoriteStates(ctx: Context): LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry> {
+        val p = prefs(ctx)
+        val out = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
+        val raw = p.getString(KEY_FAV_META, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val obj = org.json.JSONObject(raw)
+                obj.keys().forEach { uri ->
+                    if (uri.isBlank()) return@forEach
+                    val entry = obj.optJSONObject(uri) ?: return@forEach
+                    out[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(
+                        liked = entry.optBoolean("liked", false),
+                        updatedAt = entry.optLong("at", 1L).coerceAtLeast(1L),
+                    )
+                }
+            }
+        }
+        val fallbackAt = getUpdatedAt(ctx).coerceAtLeast(1L)
+        getFavorites(ctx).forEach { uri ->
+            if (uri.isNotBlank() && uri !in out) {
+                out[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = fallbackAt)
+            }
+        }
+        return out
+    }
+
+    private fun encodeFavoriteStates(states: Map<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>): String {
+        val obj = org.json.JSONObject()
+        states.forEach { (uri, entry) ->
+            if (uri.isNotBlank()) {
+                obj.put(
+                    uri,
+                    org.json.JSONObject()
+                        .put("liked", entry.liked)
+                        .put("at", entry.updatedAt),
+                )
+            }
+        }
+        return obj.toString()
+    }
+
     fun getFavorites(ctx: Context): Set<String> =
         prefs(ctx).getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
 
     fun toggleFavorite(ctx: Context, uri: String): Boolean {
-        val current = getFavorites(ctx).toMutableSet()
-        val added = if (uri in current) {
-            current.remove(uri)
-            false
-        } else {
-            current.add(uri)
-            true
-        }
-        prefs(ctx).edit().putStringSet(KEY_FAVORITES, current).apply()
-        touchAndNotify(ctx)
+        if (uri.isBlank()) return false
+        val states = readFavoriteStates(ctx)
+        val added = !(states[uri]?.liked ?: (uri in getFavorites(ctx)))
+        val now = System.currentTimeMillis()
+        states[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = added, updatedAt = now)
+        val active = states.filterValues { it.liked }.keys.toSet()
+        prefs(ctx).edit()
+            .putStringSet(KEY_FAVORITES, active)
+            .putString(KEY_FAV_META, encodeFavoriteStates(states))
+            .putLong(KEY_UPDATED_AT, now)
+            .apply()
+        runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
         return added
     }
 
     /** Exports portable media player preferences & favorites for Local Sync and Encrypted Backup. */
     fun exportSyncJson(ctx: Context): org.json.JSONObject {
         val p = prefs(ctx)
+        val states = readFavoriteStates(ctx)
         val favs = org.json.JSONArray()
-        getFavorites(ctx).sorted().forEach { favs.put(it) }
+        states.filterValues { it.liked }.keys.sorted().forEach { favs.put(it) }
+        val favStatesObj = org.json.JSONObject()
+        states.forEach { (uri, entry) ->
+            favStatesObj.put(
+                uri,
+                org.json.JSONObject()
+                    .put("liked", entry.liked)
+                    .put("at", entry.updatedAt),
+            )
+        }
         val bandsRaw = p.getString(KEY_EQ_BANDS, "").orEmpty()
         return org.json.JSONObject()
             .put("updatedAt", p.getLong(KEY_UPDATED_AT, 0L))
@@ -434,51 +488,116 @@ object PlayerPrefs {
             .put("videoVisibleControls", getVisibleVideoControls(ctx).joinToString(",") { it.id })
             .put("videoSkipAsPrevNext", getVideoSkipAsPrevNext(ctx))
             .put("favorites", favs)
+            .put("favoriteStates", favStatesObj)
     }
 
     /** Applies merged media player preferences received from Local Sync or Encrypted Backup. */
     fun importSyncJson(ctx: Context, o: org.json.JSONObject, forceReplace: Boolean = false) {
         val localAt = getUpdatedAt(ctx)
         val remoteAt = o.optLong("updatedAt", 0L)
-        if (!forceReplace && remoteAt < localAt) return
+        val applyScalars = forceReplace || remoteAt >= localAt
+        var anyUpdated = false
 
-        val favSet = LinkedHashSet<String>()
-        if (!forceReplace) favSet.addAll(getFavorites(ctx))
-        o.optJSONArray("favorites")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val u = arr.optString(i)
-                if (u.isNotBlank()) favSet.add(u)
+        val ed = prefs(ctx).edit()
+        if (forceReplace) {
+            val replacedStates = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
+            val remoteStatesObj = o.optJSONObject("favoriteStates")
+            if (remoteStatesObj != null) {
+                remoteStatesObj.keys().forEach { uri ->
+                    if (uri.isBlank()) return@forEach
+                    val entry = remoteStatesObj.optJSONObject(uri) ?: return@forEach
+                    replacedStates[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(
+                        liked = entry.optBoolean("liked", false),
+                        updatedAt = entry.optLong("at", remoteAt.coerceAtLeast(1L)).coerceAtLeast(1L),
+                    )
+                }
+            } else {
+                val ts = remoteAt.coerceAtLeast(System.currentTimeMillis())
+                o.optJSONArray("favorites")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val u = arr.optString(i)
+                        if (u.isNotBlank()) {
+                            replacedStates[u] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = ts)
+                        }
+                    }
+                }
+            }
+            ed.putStringSet(KEY_FAVORITES, replacedStates.filterValues { it.liked }.keys.toSet())
+            ed.putString(KEY_FAV_META, encodeFavoriteStates(replacedStates))
+            anyUpdated = true
+        } else {
+            val localStates = readFavoriteStates(ctx)
+            val remoteStatesObj = o.optJSONObject("favoriteStates")
+            if (remoteStatesObj != null) {
+                val remoteStates = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
+                remoteStatesObj.keys().forEach { uri ->
+                    if (uri.isBlank()) return@forEach
+                    val entry = remoteStatesObj.optJSONObject(uri) ?: return@forEach
+                    remoteStates[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(
+                        liked = entry.optBoolean("liked", false),
+                        updatedAt = entry.optLong("at", 1L).coerceAtLeast(1L),
+                    )
+                }
+                val merged = dev.vis.ark.sync.LocalSyncMerge.mergeFavoriteStates(localStates, remoteStates)
+                if (merged != localStates) {
+                    ed.putStringSet(KEY_FAVORITES, merged.filterValues { it.liked }.keys.toSet())
+                    ed.putString(KEY_FAV_META, encodeFavoriteStates(merged))
+                    anyUpdated = true
+                }
+            } else if (applyScalars && o.has("favorites")) {
+                val legacyRemote = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
+                val ts = remoteAt.coerceAtLeast(1L)
+                o.optJSONArray("favorites")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val u = arr.optString(i)
+                        if (u.isNotBlank()) {
+                            legacyRemote[u] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = true, updatedAt = ts)
+                        }
+                    }
+                }
+                val merged = dev.vis.ark.sync.LocalSyncMerge.mergeFavoriteStates(localStates, legacyRemote)
+                if (merged != localStates) {
+                    ed.putStringSet(KEY_FAVORITES, merged.filterValues { it.liked }.keys.toSet())
+                    ed.putString(KEY_FAV_META, encodeFavoriteStates(merged))
+                    anyUpdated = true
+                }
             }
         }
 
-        val ed = prefs(ctx).edit()
-        if (o.has("videoSpeed")) ed.putFloat(KEY_VIDEO_SPEED, o.optDouble("videoSpeed", 1.0).toFloat().coerceIn(0.25f, 3f))
-        if (o.has("audioSpeed")) ed.putFloat(KEY_AUDIO_SPEED, o.optDouble("audioSpeed", 1.0).toFloat().coerceIn(0.5f, 2.5f))
-        if (o.has("audioPitch")) ed.putFloat(KEY_AUDIO_PITCH, o.optDouble("audioPitch", 1.0).toFloat().coerceIn(0.5f, 2f))
-        o.optString("scaleMode").takeIf { it.isNotBlank() && VideoScaleMode.entries.any { m -> m.name == it } }?.let {
-            ed.putString(KEY_SCALE_MODE, it)
+        if (applyScalars) {
+            if (o.has("videoSpeed")) ed.putFloat(KEY_VIDEO_SPEED, o.optDouble("videoSpeed", 1.0).toFloat().coerceIn(0.25f, 3f))
+            if (o.has("audioSpeed")) ed.putFloat(KEY_AUDIO_SPEED, o.optDouble("audioSpeed", 1.0).toFloat().coerceIn(0.5f, 2.5f))
+            if (o.has("audioPitch")) ed.putFloat(KEY_AUDIO_PITCH, o.optDouble("audioPitch", 1.0).toFloat().coerceIn(0.5f, 2f))
+            o.optString("scaleMode").takeIf { it.isNotBlank() && VideoScaleMode.entries.any { m -> m.name == it } }?.let {
+                ed.putString(KEY_SCALE_MODE, it)
+            }
+            o.optString("repeatMode").takeIf { it.isNotBlank() && AudioRepeatMode.entries.any { m -> m.name == it } }?.let {
+                ed.putString(KEY_REPEAT_MODE, it)
+            }
+            if (o.has("shuffle")) ed.putBoolean(KEY_SHUFFLE, o.optBoolean("shuffle"))
+            if (o.has("bgVideoAudio")) ed.putBoolean(KEY_BG_VIDEO_AUDIO, o.optBoolean("bgVideoAudio"))
+            if (o.has("eqEnabled")) ed.putBoolean(KEY_EQ_ENABLED, o.optBoolean("eqEnabled"))
+            o.optString("eqPreset").takeIf { it.isNotBlank() && EqPreset.entries.any { p -> p.name == it } }?.let {
+                ed.putString(KEY_EQ_PRESET, it)
+            }
+            if (o.has("eqBands")) ed.putString(KEY_EQ_BANDS, o.optString("eqBands"))
+            if (o.has("bassBoost")) ed.putInt(KEY_BASS_BOOST, o.optInt("bassBoost", 0).coerceIn(0, 1000))
+            if (o.has("videoVisibleControls")) {
+                val ids = o.optString("videoVisibleControls", "")
+                    .split(",")
+                    .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
+                ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
+            }
+            if (o.has("videoSkipAsPrevNext")) ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, o.optBoolean("videoSkipAsPrevNext"))
+            ed.putLong(KEY_UPDATED_AT, maxOf(localAt, remoteAt))
+            anyUpdated = true
         }
-        o.optString("repeatMode").takeIf { it.isNotBlank() && AudioRepeatMode.entries.any { m -> m.name == it } }?.let {
-            ed.putString(KEY_REPEAT_MODE, it)
+
+        if (anyUpdated) {
+            ed.apply()
+            runCatching { ArkAudioHub.reloadFromPrefsIfActive(ctx) }
+            runCatching { ArkVideoHub.reloadFromPrefsIfActive(ctx) }
         }
-        if (o.has("shuffle")) ed.putBoolean(KEY_SHUFFLE, o.optBoolean("shuffle"))
-        if (o.has("bgVideoAudio")) ed.putBoolean(KEY_BG_VIDEO_AUDIO, o.optBoolean("bgVideoAudio"))
-        if (o.has("eqEnabled")) ed.putBoolean(KEY_EQ_ENABLED, o.optBoolean("eqEnabled"))
-        o.optString("eqPreset").takeIf { it.isNotBlank() && EqPreset.entries.any { p -> p.name == it } }?.let {
-            ed.putString(KEY_EQ_PRESET, it)
-        }
-        if (o.has("eqBands")) ed.putString(KEY_EQ_BANDS, o.optString("eqBands"))
-        if (o.has("bassBoost")) ed.putInt(KEY_BASS_BOOST, o.optInt("bassBoost", 0).coerceIn(0, 1000))
-        if (o.has("videoVisibleControls")) {
-            val ids = o.optString("videoVisibleControls", "")
-                .split(",")
-                .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
-            ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
-        }
-        if (o.has("videoSkipAsPrevNext")) ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, o.optBoolean("videoSkipAsPrevNext"))
-        ed.putStringSet(KEY_FAVORITES, favSet)
-        ed.putLong(KEY_UPDATED_AT, maxOf(localAt, remoteAt))
-        ed.apply()
     }
 
     fun getResumePosition(ctx: Context, uri: String): Long =

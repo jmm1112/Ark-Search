@@ -50,8 +50,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.vis.ark.data.Prefs
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.arcSheetContainerColor
+import dev.vis.ark.ui.computePopupGlassContainerAlpha
+import dev.vis.ark.ui.glassOn
+import dev.vis.ark.ui.isAppDark
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -68,8 +73,8 @@ fun WavySeekSlider(
     modifier: Modifier = Modifier,
     bufferedMs: Long = 0L,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = Color.White.copy(alpha = 0.20f),
-    bufferedColor: Color = Color.White.copy(alpha = 0.34f),
+    trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
+    bufferedColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.34f),
     showFilledWave: Boolean = false,
     onScrubStateChange: (scrubbing: Boolean, previewMs: Long) -> Unit = { _, _ -> },
 ) {
@@ -320,15 +325,31 @@ fun SquirclePlayButton(
 @Composable
 fun GlassPillContainer(
     modifier: Modifier = Modifier,
-    containerColor: Color = Color(0xCC1E1A18),
-    borderColor: Color = Color.White.copy(alpha = 0.10f),
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    borderColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val glass = glassOn()
+    val base = arcSheetContainerColor(cs, dark)
+    val resolvedContainer = containerColor ?: if (glass) {
+        base.copy(alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = false))
+    } else {
+        base.copy(alpha = if (dark) 0.88f else 0.94f)
+    }
+    val resolvedContent = contentColor ?: cs.onSurface
+    val resolvedBorder = borderColor ?: if (dark) {
+        Color.White.copy(alpha = if (glass) 0.16f else 0.10f)
+    } else {
+        cs.outlineVariant.copy(alpha = if (glass) 0.45f else 0.55f)
+    }
     Surface(
         shape = CircleShape,
-        color = containerColor,
-        contentColor = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+        color = resolvedContainer,
+        contentColor = resolvedContent,
+        border = androidx.compose.foundation.BorderStroke(1.dp, resolvedBorder),
         shadowElevation = 4.dp,
         modifier = modifier,
     ) {
@@ -345,11 +366,27 @@ fun GestureHudPill(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val glass = glassOn()
+    val base = arcSheetContainerColor(cs, dark)
+    val pillColor = if (glass) {
+        base.copy(alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = false))
+    } else {
+        base.copy(alpha = if (dark) 0.88f else 0.94f)
+    }
+    val borderTint = if (dark) {
+        Color.White.copy(alpha = if (glass) 0.16f else 0.12f)
+    } else {
+        cs.outlineVariant.copy(alpha = 0.55f)
+    }
+    val trackTint = cs.onSurface.copy(alpha = if (dark) 0.24f else 0.16f)
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = Color.Black.copy(alpha = 0.78f),
-        contentColor = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        color = pillColor,
+        contentColor = cs.onSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderTint),
+        shadowElevation = 4.dp,
         modifier = modifier,
     ) {
         Row(
@@ -364,7 +401,7 @@ fun GestureHudPill(
                 text = label,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = cs.onSurface,
             )
             if (progress != null) {
                 Canvas(
@@ -373,7 +410,7 @@ fun GestureHudPill(
                 ) {
                     val mid = size.height / 2f
                     drawLine(
-                        color = Color.White.copy(alpha = 0.25f),
+                        color = trackTint,
                         start = Offset(0f, mid),
                         end = Offset(size.width, mid),
                         strokeWidth = size.height,

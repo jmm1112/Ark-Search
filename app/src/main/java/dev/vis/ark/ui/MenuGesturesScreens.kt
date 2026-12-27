@@ -81,10 +81,11 @@ object MenuLayout {
         "history", "home", "addons", "print",
         "reader", "hide", "pdf", "reopen",
         "add", "saved", "lock", "exit",
+        "local_media", "batch_playlist", "duplicate", "private",
     )
     val QUICK_TOOLS = listOf("summarize", "pin", "find", "share")
 
-    val ALL = (ROWS + GRID + QUICK_TOOLS + listOf("private", "duplicate")).distinct()
+    val ALL = (ROWS + GRID + QUICK_TOOLS).distinct()
 
     data class Partition(
         val quick: List<String>,
@@ -195,6 +196,8 @@ object MenuLayout {
         "pin" -> "Pin".t
         "find" -> "Find".t
         "share" -> "Share".t
+        "batch_playlist" -> "Link & playlist".t
+        "local_media" -> "Local media".t
         else -> id
     }
 
@@ -225,6 +228,8 @@ object MenuLayout {
         "pin" -> Sym.PushPin
         "find" -> Sym.FindInPage
         "share" -> Sym.Share
+        "batch_playlist" -> Sym.ViewList
+        "local_media" -> Sym.PlayArrow
         else -> Sym.Widgets
     }
 }
