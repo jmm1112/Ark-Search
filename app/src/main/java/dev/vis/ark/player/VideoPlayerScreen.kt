@@ -99,6 +99,7 @@ import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class ActiveGestureMode { NONE, BRIGHTNESS, VOLUME, SEEK, ZOOM }
 
@@ -473,6 +474,9 @@ fun VideoPlayerScreen(
                             var accumX = 0f
                             var accumY = 0f
                             val slop = viewConfiguration.touchSlop
+                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            var gestureVolumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
+                            var lastAppliedIntVol = PlayerUtils.computeTargetVolumeStep(gestureVolumeLevel, maxVol)
 
                             do {
                                 val event = awaitPointerEvent()
@@ -500,6 +504,8 @@ fun VideoPlayerScreen(
                                     } else if (down.position.x < boxSize.width / 2f) {
                                         ActiveGestureMode.BRIGHTNESS
                                     } else {
+                                        gestureVolumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
+                                        lastAppliedIntVol = PlayerUtils.computeTargetVolumeStep(gestureVolumeLevel, maxVol)
                                         ActiveGestureMode.VOLUME
                                     }
                                 }
@@ -525,22 +531,25 @@ fun VideoPlayerScreen(
                                     }
                                     ActiveGestureMode.VOLUME -> {
                                         change.consume()
-                                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / maxVol.toFloat()
-                                        val next = PlayerUtils.computeSwipeLevel(
-                                            curVol,
+                                        gestureVolumeLevel = PlayerUtils.computeSwipeLevel(
+                                            gestureVolumeLevel,
                                             dy,
                                             boxSize.height.toFloat().coerceAtLeast(1f),
                                         )
-                                        audioManager.setStreamVolume(
-                                            AudioManager.STREAM_MUSIC,
-                                            (next * maxVol).toInt().coerceIn(0, maxVol),
-                                            0,
-                                        )
+                                        val targetVol = PlayerUtils.computeTargetVolumeStep(gestureVolumeLevel, maxVol)
+                                        if (targetVol != lastAppliedIntVol) {
+                                            audioManager.setStreamVolume(
+                                                AudioManager.STREAM_MUSIC,
+                                                targetVol,
+                                                0,
+                                            )
+                                            lastAppliedIntVol = targetVol
+                                        }
+                                        val pct = (gestureVolumeLevel * 100).roundToInt()
                                         showHud(
-                                            if (next <= 0.01f) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
-                                            "${(next * 100).toInt()}%",
-                                            next,
+                                            if (targetVol == 0 || gestureVolumeLevel <= 0.005f) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
+                                            "$pct%",
+                                            gestureVolumeLevel,
                                         )
                                     }
                                     ActiveGestureMode.SEEK -> {

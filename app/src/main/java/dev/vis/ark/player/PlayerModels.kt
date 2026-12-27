@@ -209,6 +209,11 @@ object PlayerUtils {
         return (currentLevel + change).coerceIn(0f, 1f)
     }
 
+    fun computeTargetVolumeStep(level: Float, maxVolume: Int): Int {
+        if (maxVolume <= 0) return 0
+        return (level.coerceIn(0f, 1f) * maxVolume.toFloat()).roundToInt().coerceIn(0, maxVolume)
+    }
+
     fun computeHorizontalSeekTarget(
         startPosMs: Long,
         durationMs: Long,

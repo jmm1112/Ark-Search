@@ -67,6 +67,47 @@ class MediaPlayerUtilsTest {
     }
 
     @Test
+    fun computeTargetVolumeStepMapsContinuousLevelsSymmetricallyWithoutTruncationFlutter() {
+        val maxVol = 15
+        assertEquals(0, PlayerUtils.computeTargetVolumeStep(0f, maxVol))
+        assertEquals(0, PlayerUtils.computeTargetVolumeStep(-0.1f, maxVol))
+        assertEquals(15, PlayerUtils.computeTargetVolumeStep(1f, maxVol))
+        assertEquals(15, PlayerUtils.computeTargetVolumeStep(1.5f, maxVol))
+        assertEquals(8, PlayerUtils.computeTargetVolumeStep(0.5333f, maxVol))
+        assertEquals(8, PlayerUtils.computeTargetVolumeStep(0.50f, maxVol))
+        assertEquals(7, PlayerUtils.computeTargetVolumeStep(0.48f, maxVol))
+        assertEquals(1, PlayerUtils.computeTargetVolumeStep(0.067f, maxVol))
+        assertEquals(0, PlayerUtils.computeTargetVolumeStep(0.01f, maxVol))
+        // Verify edge case when maxVolume is 0 or negative
+        assertEquals(0, PlayerUtils.computeTargetVolumeStep(0.5f, 0))
+    }
+
+    @Test
+    fun continuousVolumeSwipeDownDecreasesPredictablyAndDoesNotDropToZeroSuddenly() {
+        val maxVol = 15
+        val screenHeight = 1000f
+        var level = 8f / maxVol.toFloat()
+        var intVol = PlayerUtils.computeTargetVolumeStep(level, maxVol)
+        assertEquals(8, intVol)
+
+        // Small swipe down (e.g. 5px total across small drag events)
+        for (i in 1..5) {
+            level = PlayerUtils.computeSwipeLevel(level, dragDeltaPx = 1f, screenHeightPx = screenHeight)
+            intVol = PlayerUtils.computeTargetVolumeStep(level, maxVol)
+        }
+        // Small 5px swipe must NOT drop volume to 0 (unlike the previous truncation bug!)
+        assertEquals(8, intVol)
+
+        // Moderate swipe down (e.g. 35px drag)
+        for (i in 1..35) {
+            level = PlayerUtils.computeSwipeLevel(level, dragDeltaPx = 1f, screenHeightPx = screenHeight)
+        }
+        intVol = PlayerUtils.computeTargetVolumeStep(level, maxVol)
+        assertEquals(7, intVol)
+        assertTrue("Volume level should decrease smoothly but remain positive", level > 0.45f)
+    }
+
+    @Test
     fun zoomRotationResolutionAndSpeedFormattingWorkCorrectly() {
         assertEquals(1f, PlayerUtils.clampZoom(0.2f), 0.001f)
         assertEquals(8f, PlayerUtils.clampZoom(15f), 0.001f)

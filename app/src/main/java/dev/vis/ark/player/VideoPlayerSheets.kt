@@ -2,6 +2,7 @@
 
 package dev.vis.ark.player
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -282,6 +284,8 @@ internal fun VideoOptionsDrawer(
             } else {
                 cs.outlineVariant.copy(alpha = if (drawerGlass) 0.45f else 0.55f)
             }
+            val configuration = LocalConfiguration.current
+            val isWideScreen = isLandscape || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             Surface(
                 shape = drawerShape,
                 color = if (drawerGlass) Color.Transparent else drawerBaseColor,
@@ -289,8 +293,8 @@ internal fun VideoOptionsDrawer(
                 border = BorderStroke(1.dp, drawerBorderTint),
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.84f)
-                    .widthIn(max = 336.dp)
+                    .fillMaxWidth(if (isWideScreen) 0.50f else 0.60f)
+                    .widthIn(min = if (isWideScreen) 0.dp else 280.dp)
                     .glassPopupBackdrop(
                         base = drawerBaseColor,
                         shape = drawerShape,
