@@ -40,7 +40,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -106,7 +108,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -3045,11 +3051,39 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
     var dragItemIndex by remember { mutableIntStateOf(-1) }
     val itemHeights = remember { mutableStateMapOf<String, Float>() }
     val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeVisible = imeBottomPx > 0
+    var lastImeBottomPx by remember { mutableIntStateOf(0) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val hasUserscripts = Engine.extensions.any { e ->
+        (e.metaData.name ?: e.id).contains("monkey", ignoreCase = true)
+    }
+    val searchFieldIndex = 1 +
+        (if (Engine.extensions.isNotEmpty()) 1 + Engine.extensions.size else 0) +
+        (if (!hasUserscripts) 1 else 0) +
+        2
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(if (query.isBlank()) 0 else 400)
         searchError = false
         found = runCatching { dev.vis.ark.browser.Addons.search(query) }.onFailure { searchError = true }.getOrNull()
+    }
+    LaunchedEffect(searchFocused, imeVisible, query, found, searchError) {
+        if (searchFocused && imeVisible) {
+            runCatching { listState.animateScrollToItem(searchFieldIndex) }
+        }
+    }
+    LaunchedEffect(searchFocused, imeBottomPx) {
+        val growing = imeBottomPx > lastImeBottomPx
+        lastImeBottomPx = imeBottomPx
+        if (searchFocused && growing && imeBottomPx > 0) {
+            // Re-align during IME open frames so shrinking the viewport never clips the search bar or results.
+            runCatching { listState.scrollToItem(searchFieldIndex) }
+        }
     }
     fun install(name: String, xpi: String) {
         busy = name
@@ -3109,7 +3143,14 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
             }
         },
     ) {
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (imeVisible) 24.dp else 40.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
             item(key = "show_addons_in_menu") {
                 ToggleRow(
                     title = "Show add-ons in menu".t,
@@ -3250,9 +3291,6 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                     }
                 }
             }
-            val hasUserscripts = Engine.extensions.any { e ->
-                (e.metaData.name ?: e.id).contains("monkey", ignoreCase = true)
-            }
             if (!hasUserscripts) {
                 item {
                     ClickRow(
@@ -3261,7 +3299,10 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                         0,
                         1,
                         modifier = Modifier.padding(top = 12.dp).testTag("extensions_userscripts_hint"),
-                    ) { query = "Violentmonkey" }
+                    ) {
+                        query = "Violentmonkey"
+                        scope.launch { runCatching { listState.animateScrollToItem(searchFieldIndex) } }
+                    }
                 }
             }
             item { SectionLabel("Get add-ons".t) }
@@ -3314,12 +3355,25 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                     }
                 }
             }
-            item {
+            item(key = "addons_search_field") {
                 OutlinedTextField(
-                    query, { query = it }, placeholder = { Text("Search addons.mozilla.org".t) }, singleLine = true, shape = CircleShape,
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search addons.mozilla.org".t) },
+                    singleLine = true,
+                    shape = CircleShape,
                     leadingIcon = { MIcon(Sym.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { MIcon(Sym.Close, "Clear".t) } },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .onFocusChanged { searchFocused = it.isFocused }
+                        .testTag("addons_search_input"),
                 )
             }
             val list = found
