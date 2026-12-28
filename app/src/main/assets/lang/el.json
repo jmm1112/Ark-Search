@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… και άλλα",
   "Seeking isn't supported for this video": "Η αναζήτηση χρονικού σημείου δεν υποστηρίζεται για αυτό το βίντεο",
-  "Seeking isn't supported for this audio": "Η αναζήτηση χρονικού σημείου δεν υποστηρίζεται για αυτόν τον ήχο"
+  "Seeking isn't supported for this audio": "Η αναζήτηση χρονικού σημείου δεν υποστηρίζεται για αυτόν τον ήχο",
+  "Optimizing video for seeking…": "Βελτιστοποίηση βίντεο για αναζήτηση…"
 }

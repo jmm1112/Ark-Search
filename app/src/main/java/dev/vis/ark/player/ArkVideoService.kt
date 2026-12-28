@@ -79,6 +79,8 @@ data class ArkVideoState(
     val seekWarningMessage: String? = null,
     val seekWarningNonce: Int = 0,
     val errorMessage: String? = null,
+    val isRepairingSeek: Boolean = false,
+    val seekRepairHintNonce: Int = 0,
     val prefsRevision: Int = 0,
     val isActive: Boolean = false,
 )
@@ -115,6 +117,10 @@ object ArkVideoHub {
     private var lastSeekForward: Boolean = true
     private var seekRecoveryAttemptedForUri: String = ""
     private var seekWarningShownForUri: String = ""
+    private var repairJob: Job? = null
+    private var repairAttemptedForUri: String = ""
+    private var pendingRepairSeekTargetMs: Long? = null
+    private var activeRepairedFileUri: String = ""
 
     internal fun attachMediaSession(service: ArkVideoService, session: MediaSession) {
         serviceRef = service
@@ -270,6 +276,13 @@ object ArkVideoHub {
                     resumedAtMs = resumedAt,
                     resumeNonce = resumeNonce,
                 )
+                if (curItem != null && !p.isCurrentMediaItemSeekable && c != null &&
+                    PlayerUtils.isRepairableLocalUri(curItem.uri) &&
+                    repairAttemptedForUri != curItem.uri &&
+                    repairJob?.isActive != true
+                ) {
+                    startAutoSeekRepair(c, curItem, requestedTargetMs = null)
+                }
                 if (curItem != null && acceptPos) {
                     handleSeekSnapBackIfNeeded(p, curItem.uri, reportedPos, now)
                 }
@@ -418,6 +431,8 @@ object ArkVideoHub {
         val ctx = appCtx
         seekCheckJob?.cancel()
         seekCheckJob = null
+        repairJob?.cancel()
+        repairJob = null
         resumeAppliedForUri = ""
         userSeekedForUri = ""
         lastSeekAtMs = 0L
@@ -425,6 +440,17 @@ object ArkVideoHub {
         lastSeekForward = true
         seekRecoveryAttemptedForUri = ""
         seekWarningShownForUri = ""
+        repairAttemptedForUri = ""
+        pendingRepairSeekTargetMs = null
+        activeRepairedFileUri = ""
+
+        val cachedRepaired = ctx?.let { VideoSeekRepair.findCachedRepairedFile(it, item.uri, item.size) }
+        val effectivePlayUri = if (cachedRepaired != null) {
+            repairAttemptedForUri = item.uri
+            Uri.fromFile(cachedRepaired).toString().also { activeRepairedFileUri = it }
+        } else {
+            null
+        }
 
         val cur = _state.value
         _state.value = cur.copy(
@@ -439,12 +465,13 @@ object ArkVideoHub {
             audioTracks = emptyList(),
             subtitleTracks = emptyList(),
             isFavorite = isItemFavorite(ctx, item.uri),
+            isRepairingSeek = false,
             errorMessage = null,
         )
         syncMediaButtonPreferences()
 
         p.setSeekParameters(SeekParameters.EXACT)
-        p.setMediaItem(item.toMediaItem())
+        p.setMediaItem(item.toMediaItem(overrideUri = effectivePlayUri))
         p.playbackParameters = PlaybackParameters(if (tempSpeedActive) 2.0f else cur.speed, 1f)
         p.repeatMode = if (cur.loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         p.volume = if (cur.isMuted) 0f else 1f
@@ -487,6 +514,93 @@ object ArkVideoHub {
         )
     }
 
+    private fun requestSeekRepairOrWarn(uri: String, requestedTargetMs: Long?) {
+        val c = appCtx
+        val curItem = _state.value.currentItem
+        if (c != null && curItem != null && curItem.uri == uri &&
+            PlayerUtils.isRepairableLocalUri(uri) &&
+            (repairJob?.isActive == true || repairAttemptedForUri != uri)
+        ) {
+            if (requestedTargetMs != null && requestedTargetMs > 0L) {
+                pendingRepairSeekTargetMs = requestedTargetMs
+            }
+            val curState = _state.value
+            _state.value = curState.copy(
+                isRepairingSeek = true,
+                seekRepairHintNonce = curState.seekRepairHintNonce + 1,
+            )
+            if (repairJob?.isActive != true) {
+                startAutoSeekRepair(c, curItem, requestedTargetMs = requestedTargetMs)
+            }
+            return
+        }
+        emitSeekWarning(uri)
+    }
+
+    private fun startAutoSeekRepair(
+        ctx: Context,
+        item: PlayerItem,
+        requestedTargetMs: Long?,
+    ) {
+        repairJob?.cancel()
+        repairAttemptedForUri = item.uri
+        _state.value = _state.value.copy(isRepairingSeek = true)
+        repairJob = scope.launch {
+            val repairedFile = VideoSeekRepair.repairVideoToCache(ctx, item) {
+                !isActive || _state.value.currentItem?.uri != item.uri
+            }
+            val p = playerRef ?: return@launch
+            val curState = _state.value
+            if (curState.currentItem?.uri != item.uri) return@launch
+            if (repairedFile == null) {
+                val hadPendingSeek = pendingRepairSeekTargetMs != null || requestedTargetMs != null
+                pendingRepairSeekTargetMs = null
+                _state.value = curState.copy(isRepairingSeek = false)
+                if (hadPendingSeek) {
+                    emitSeekWarning(item.uri)
+                }
+                return@launch
+            }
+            val repairedUri = Uri.fromFile(repairedFile).toString()
+            activeRepairedFileUri = repairedUri
+            val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: curState.durationMs
+            val targetPos = PlayerUtils.resolvePostRepairSeekPosition(
+                requestedTargetMs = pendingRepairSeekTargetMs ?: requestedTargetMs,
+                livePlayerPosMs = p.currentPosition.coerceAtLeast(0L),
+                durationMs = dur,
+            )
+            pendingRepairSeekTargetMs = null
+            val wasPlaying = p.playWhenReady
+            val existingItem = p.currentMediaItem
+            val subs = existingItem?.localConfiguration?.subtitleConfigurations.orEmpty()
+            val meta = existingItem?.mediaMetadata ?: item.toMediaItem(overrideUri = repairedUri).mediaMetadata
+            val rebuilt = MediaItem.Builder()
+                .setUri(Uri.parse(repairedUri))
+                .setMediaId(item.uri)
+                .setMediaMetadata(meta)
+                .setSubtitleConfigurations(subs)
+                .build()
+
+            seekCheckJob?.cancel()
+            seekCheckJob = null
+            seekRecoveryAttemptedForUri = ""
+            resumeAppliedForUri = item.uri
+            userSeekedForUri = item.uri
+            lastSeekTargetMs = targetPos
+            lastSeekAtMs = if (targetPos > 0L) System.currentTimeMillis() else 0L
+            lastSeekForward = true
+
+            p.setSeekParameters(SeekParameters.EXACT)
+            p.setMediaItem(rebuilt, targetPos)
+            p.prepare()
+            p.playWhenReady = wasPlaying
+            _state.value = _state.value.copy(
+                isRepairingSeek = false,
+                positionMs = targetPos,
+            )
+        }
+    }
+
     private fun handleSeekSnapBackIfNeeded(
         p: ExoPlayer,
         uri: String,
@@ -510,7 +624,7 @@ object ArkVideoHub {
         lastSeekAtMs = 0L
         seekCheckJob?.cancel()
         if (!p.isCurrentMediaItemSeekable) {
-            emitSeekWarning(uri)
+            requestSeekRepairOrWarn(uri, reqTarget)
             return
         }
         if (seekRecoveryAttemptedForUri != uri) {
@@ -524,7 +638,7 @@ object ArkVideoHub {
             _state.value = _state.value.copy(positionMs = safeTarget)
             scheduleSeekSnapBackCheck(uri)
         } else {
-            emitSeekWarning(uri)
+            requestSeekRepairOrWarn(uri, reqTarget)
         }
     }
 
@@ -575,7 +689,7 @@ object ArkVideoHub {
             curItem != null
         ) {
             _state.value = _state.value.copy(positionMs = p.currentPosition.coerceAtLeast(0L))
-            emitSeekWarning(curItem.uri)
+            requestSeekRepairOrWarn(curItem.uri, clamped)
             return
         }
         val now = System.currentTimeMillis()
@@ -700,7 +814,7 @@ object ArkVideoHub {
                 .build()
             val existingMeta = p.currentMediaItem?.mediaMetadata ?: curItem.toMediaItem().mediaMetadata
             val updated = MediaItem.Builder()
-                .setUri(Uri.parse(curItem.uri))
+                .setUri(Uri.parse(activeRepairedFileUri.ifBlank { curItem.uri }))
                 .setMediaId(curItem.uri)
                 .setMediaMetadata(existingMeta)
                 .setSubtitleConfigurations(listOf(subConfig))
@@ -739,6 +853,8 @@ object ArkVideoHub {
         metaJob?.cancel()
         seekCheckJob?.cancel()
         seekCheckJob = null
+        repairJob?.cancel()
+        repairJob = null
         tempSpeedActive = false
         resumeAppliedForUri = ""
         userSeekedForUri = ""
@@ -747,6 +863,9 @@ object ArkVideoHub {
         lastSeekForward = true
         seekRecoveryAttemptedForUri = ""
         seekWarningShownForUri = ""
+        repairAttemptedForUri = ""
+        pendingRepairSeekTargetMs = null
+        activeRepairedFileUri = ""
         p?.let {
             it.removeListener(playerListener)
             it.stop()
@@ -900,9 +1019,9 @@ object ArkVideoHub {
             }
         }
 
-    private fun PlayerItem.toMediaItem(): MediaItem =
+    private fun PlayerItem.toMediaItem(overrideUri: String? = null): MediaItem =
         MediaItem.Builder()
-            .setUri(Uri.parse(uri))
+            .setUri(Uri.parse(overrideUri ?: uri))
             .setMediaId(uri)
             .setMediaMetadata(
                 MediaMetadata.Builder()

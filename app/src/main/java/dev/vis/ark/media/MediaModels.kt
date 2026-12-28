@@ -203,6 +203,84 @@ fun buildYtdlpMergerPostprocessorArgs(isHevc: Boolean): String =
         "Merger+ffmpeg:-movflags +faststart -avoid_negative_ts make_zero"
     }
 
+data class SeekRemuxTarget(
+    val outExt: String,
+    val args: List<String>,
+)
+
+private val SEEK_INDEXED_ARTIFACT_PREFIXES = listOf(
+    "muxed.",
+    "seekable.",
+    "mse_seekable.",
+    "hls_muxed.",
+    "dash_muxed.",
+    "compat_h264.",
+    "seek_indexed",
+    "trimmed.",
+    "subbed.",
+    "meta_tagged.",
+)
+
+/** Returns true when a temporary file was already emitted by one of Ark's FFmpeg seek-indexed outputs. */
+fun isAlreadySeekIndexedArtifactName(fileName: String): Boolean {
+    val low = fileName.trim().lowercase(Locale.ROOT)
+    if (low.isBlank()) return false
+    return SEEK_INDEXED_ARTIFACT_PREFIXES.any { low.startsWith(it) }
+}
+
+/**
+ * Builds ordered pure-stream-copy FFmpeg remux targets across MP4 (`+faststart`), WebM (`Cues`),
+ * and MKV (`SeekHead` + `Cues`) so any unindexed downloaded or local video gains clean seek tables
+ * without re-encoding video frames.
+ */
+fun buildSeekableRemuxPlan(
+    inputPath: String,
+    inputExt: String,
+    mp4OutPath: String,
+    webmOutPath: String,
+    mkvOutPath: String,
+    isHevc: Boolean,
+): List<SeekRemuxTarget> {
+    val ext = inputExt.trim().trimStart('.').lowercase(Locale.ROOT)
+    val mkvAllStreams = SeekRemuxTarget(
+        outExt = "mkv",
+        args = listOf("-i", inputPath, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", mkvOutPath),
+    )
+    val mkvMediaStreams = SeekRemuxTarget(
+        outExt = "mkv",
+        args = listOf("-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-avoid_negative_ts", "make_zero", mkvOutPath),
+    )
+    val mkvVideoAudioOnly = SeekRemuxTarget(
+        outExt = "mkv",
+        args = listOf("-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-avoid_negative_ts", "make_zero", mkvOutPath),
+    )
+    return when (ext) {
+        "webm" -> listOf(
+            SeekRemuxTarget(
+                outExt = "webm",
+                args = listOf("-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-avoid_negative_ts", "make_zero", webmOutPath),
+            ),
+            mkvAllStreams,
+            mkvMediaStreams,
+            mkvVideoAudioOnly,
+        )
+        "mkv" -> listOf(
+            mkvAllStreams,
+            mkvMediaStreams,
+            mkvVideoAudioOnly,
+        )
+        else -> {
+            val mp4Targets = buildRemuxAttemptArgs(
+                videoPath = inputPath,
+                audioPath = null,
+                outPath = mp4OutPath,
+                isHevc = isHevc,
+            ).map { args -> SeekRemuxTarget(outExt = "mp4", args = args) }
+            mp4Targets + listOf(mkvMediaStreams, mkvVideoAudioOnly)
+        }
+    }
+}
+
 data class MediaOption(
     val id: String,
     val url: String,

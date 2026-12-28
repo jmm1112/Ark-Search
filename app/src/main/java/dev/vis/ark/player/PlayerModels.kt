@@ -375,6 +375,55 @@ object PlayerUtils {
             else -> "application/x-subrip"
         }
     }
+
+    data class CachedSeekRepairEntry(
+        val path: String,
+        val sizeBytes: Long,
+        val lastModifiedMs: Long,
+    )
+
+    /** Returns true for local/content/file URIs that can be remuxed locally for seeking; skips live/remote HTTP URLs. */
+    fun isRepairableLocalUri(uri: String): Boolean {
+        val trimmed = uri.trim()
+        if (trimmed.isBlank()) return false
+        val low = trimmed.lowercase()
+        return low.startsWith("content://") || low.startsWith("file://") || trimmed.startsWith("/")
+    }
+
+    /** Builds a deterministic cache key from original URI and byte size so edited/replaced files never reuse stale caches. */
+    fun buildSeekRepairCacheKey(uri: String, sizeBytes: Long): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$uri|$sizeBytes".toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Resolves which timestamp to seek to once an on-play seek-repaired file replaces the unseekable stream. */
+    fun resolvePostRepairSeekPosition(
+        requestedTargetMs: Long?,
+        livePlayerPosMs: Long,
+        durationMs: Long,
+    ): Long {
+        val raw = if (requestedTargetMs != null && requestedTargetMs > 0L) requestedTargetMs else livePlayerPosMs
+        return computeSafeSeekTarget(raw, durationMs)
+    }
+
+    /** Plans oldest-first LRU eviction for the on-play seek repair cache directory, always preserving [keepPath]. */
+    fun selectSeekRepairEvictionPaths(
+        entries: List<CachedSeekRepairEntry>,
+        keepPath: String = "",
+        maxFiles: Int = 3,
+        maxTotalBytes: Long = 600L * 1024L * 1024L,
+    ): List<String> {
+        val ordered = entries.sortedBy { it.lastModifiedMs }
+        val evict = mutableListOf<String>()
+        val remaining = ordered.toMutableList()
+        while (remaining.size > maxFiles || remaining.sumOf { it.sizeBytes.coerceAtLeast(0L) } > maxTotalBytes) {
+            val victimIdx = remaining.indexOfFirst { it.path != keepPath }
+            if (victimIdx < 0) break
+            evict += remaining.removeAt(victimIdx).path
+        }
+        return evict
+    }
 }
 
 /** Lightweight persistence for playback speed, resume positions, favorites, and equalizer state. */

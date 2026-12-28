@@ -1411,6 +1411,7 @@ object YtdlpEngine {
             add("-c:a"); add("copy")
             add("-c:s"); add(subCodec)
             add("-metadata:s:s:0"); add("language=$cleanLang")
+            add("-avoid_negative_ts"); add("make_zero")
             if (ext == "mp4" || ext == "m4v" || ext == "mov") {
                 add("-movflags"); add("+faststart")
             }
@@ -1480,6 +1481,7 @@ object YtdlpEngine {
                 if (cleanTitle.isNotBlank()) {
                     add("-metadata"); add("title=$cleanTitle")
                 }
+                add("-avoid_negative_ts"); add("make_zero")
                 if (ext == "mp4" || ext == "m4a") {
                     add("-movflags"); add("+faststart")
                 }
@@ -1495,6 +1497,7 @@ object YtdlpEngine {
             add("-map"); add("0")
             add("-c"); add("copy")
             add("-metadata"); add("title=$cleanTitle")
+            add("-avoid_negative_ts"); add("make_zero")
             if (ext == "mp4" || ext == "m4a") {
                 add("-movflags"); add("+faststart")
             }
@@ -1611,6 +1614,58 @@ object YtdlpEngine {
             outFile.delete()
         }
         return false
+    }
+
+    /**
+     * Remuxes a single downloaded or local video via pure stream-copy FFmpeg (`-c copy`) into
+     * an indexed container (`+faststart` MP4, WebM `Cues`, or MKV `SeekHead`+`Cues`) without
+     * re-encoding video frames.
+     */
+    fun remuxToSeekableVideo(
+        ctx: Context,
+        inputFile: File,
+        outDir: File,
+        outNamePrefix: String = "seek_indexed",
+        downloadId: Long = -1L,
+        isHevc: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+    ): File? {
+        if (!inputFile.isFile || inputFile.length() == 0L || isCancelled()) return null
+        outDir.mkdirs()
+        val inputExt = inputFile.extension.lowercase(Locale.ROOT)
+        val inputLen = inputFile.length()
+        val isTs = inputExt in setOf("ts", "mts", "m2ts")
+        val effectiveHevc = isHevc || isHevcVideo("", inputFile.name) || (!isTs && detectHevcTrack(inputFile))
+        val mp4Out = File(outDir, "$outNamePrefix.mp4")
+        val webmOut = File(outDir, "$outNamePrefix.webm")
+        val mkvOut = File(outDir, "$outNamePrefix.mkv")
+        val targets = buildSeekableRemuxPlan(
+            inputPath = inputFile.absolutePath,
+            inputExt = inputExt,
+            mp4OutPath = mp4Out.absolutePath,
+            webmOutPath = webmOut.absolutePath,
+            mkvOutPath = mkvOut.absolutePath,
+            isHevc = effectiveHevc,
+        )
+        for (target in targets) {
+            if (isCancelled()) return null
+            val outFile = when (target.outExt) {
+                "webm" -> webmOut
+                "mkv" -> mkvOut
+                else -> mp4Out
+            }
+            val ok = runFfmpeg(
+                ctx = ctx,
+                outFile = outFile,
+                args = target.args,
+                downloadId = downloadId,
+                minOutputBytes = 1024L,
+                isCancelled = isCancelled,
+            ) && MediaOutputValidator.isPlausibleMuxedOutput(inputLen, outFile.length())
+            if (ok) return outFile
+            outFile.delete()
+        }
+        return null
     }
 
     /** Fast local remux / split video+audio merge using Android MediaMuxer when tracks match MP4. */

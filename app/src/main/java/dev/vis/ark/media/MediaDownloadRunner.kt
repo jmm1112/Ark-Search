@@ -458,6 +458,24 @@ object MediaDownloadRunner {
                 }
 
                 var activeResult = resultFile
+                if (spec.option.kind == MediaKind.VIDEO &&
+                    !spec.option.convertToH264 &&
+                    !(d.cancel && !finalizedLive) &&
+                    MediaOutputValidator.needsVideoSeekNormalization(activeResult)
+                ) {
+                    main.post { d.statusDetail = "Optimizing video…" }
+                    val indexed = YtdlpEngine.remuxToSeekableVideo(
+                        ctx = ctx,
+                        inputFile = activeResult,
+                        outDir = tempDir,
+                        downloadId = d.id,
+                        isHevc = isHevcVideo(spec.option.videoCodec, d.name),
+                        isCancelled = { d.cancel && !finalizedLive },
+                    )
+                    if (indexed != null && MediaOutputValidator.validate(indexed, spec.option.kind).valid) {
+                        activeResult = indexed
+                    }
+                }
                 val wantsTrim = spec.option.trimStartSec > 0 || spec.option.trimEndSec > spec.option.trimStartSec
                 if (wantsTrim && !d.cancel) {
                     main.post { d.statusDetail = "Trimming clip…" }

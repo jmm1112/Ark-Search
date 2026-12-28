@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… 及更多",
   "Seeking isn't supported for this video": "此视频不支持拖动进度条",
-  "Seeking isn't supported for this audio": "此音频不支持拖动进度条"
+  "Seeking isn't supported for this audio": "此音频不支持拖动进度条",
+  "Optimizing video for seeking…": "正在优化视频以支持拖动进度…"
 }

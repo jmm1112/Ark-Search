@@ -226,6 +226,11 @@ fun VideoPlayerScreen(
             controlsVisible = true
         }
     }
+    LaunchedEffect(state.seekRepairHintNonce) {
+        if (state.seekRepairHintNonce > 0) {
+            showHud(PlayerIcons.Info, "Optimizing video for seeking…".t)
+        }
+    }
     LaunchedEffect(currentItem.uri) {
         videoZoom = 1f
     }

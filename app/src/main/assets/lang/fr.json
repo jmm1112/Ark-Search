@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… et plus",
   "Seeking isn't supported for this video": "Le déplacement dans cette vidéo n'est pas pris en charge",
-  "Seeking isn't supported for this audio": "Le déplacement dans cet audio n'est pas pris en charge"
+  "Seeking isn't supported for this audio": "Le déplacement dans cet audio n'est pas pris en charge",
+  "Optimizing video for seeking…": "Optimisation de la vidéo pour la recherche…"
 }

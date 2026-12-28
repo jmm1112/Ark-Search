@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… ଏବଂ ଅଧିକ",
   "Seeking isn't supported for this video": "ଏହି ଭିଡିଓ ପାଇଁ ଆଗକୁ-ପଛକୁ ନେବା ସମର୍ଥିତ ନୁହେଁ",
-  "Seeking isn't supported for this audio": "ଏହି ଅଡିଓ ପାଇଁ ଆଗକୁ-ପଛକୁ ନେବା ସମର୍ଥିତ ନୁହେଁ"
+  "Seeking isn't supported for this audio": "ଏହି ଅଡିଓ ପାଇଁ ଆଗକୁ-ପଛକୁ ନେବା ସମର୍ଥିତ ନୁହେଁ",
+  "Optimizing video for seeking…": "ଆଗପଛ କରିବାକୁ ଭିଡିଓ ଅପ୍ଟିମାଇଜ୍ ହେଉଛି…"
 }

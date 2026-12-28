@@ -2,7 +2,9 @@ package dev.vis.ark
 
 import dev.vis.ark.media.MediaOutputValidator
 import dev.vis.ark.media.buildRemuxAttemptArgs
+import dev.vis.ark.media.buildSeekableRemuxPlan
 import dev.vis.ark.media.buildYtdlpMergerPostprocessorArgs
+import dev.vis.ark.media.isAlreadySeekIndexedArtifactName
 import dev.vis.ark.media.isHevcVideo
 import dev.vis.ark.player.ArkAudioState
 import dev.vis.ark.player.AudioPlaybackOrigin
@@ -15,9 +17,12 @@ import dev.vis.ark.player.shouldShowMiniAudioInDownloads
 import dev.vis.ark.player.shouldShowMiniAudioInLocalMedia
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class MediaPlayerUtilsTest {
     @Test
@@ -435,5 +440,133 @@ class MediaPlayerUtilsTest {
         assertEquals("application/ttml+xml", PlayerUtils.guessSubtitleMime("caption.ttml", ""))
         assertEquals("application/x-subrip", PlayerUtils.guessSubtitleMime("subtitles.srt", ""))
         assertEquals("application/x-subrip", PlayerUtils.guessSubtitleMime("content://docs/999", ""))
+    }
+
+    @Test
+    fun seekableRemuxPlanAndContainerInspectionCoverAllContainersAndEdgeCases() {
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val total = 8 + payload.size
+            val out = ByteArray(total)
+            out[0] = ((total ushr 24) and 0xFF).toByte()
+            out[1] = ((total ushr 16) and 0xFF).toByte()
+            out[2] = ((total ushr 8) and 0xFF).toByte()
+            out[3] = (total and 0xFF).toByte()
+            type.toByteArray(Charsets.ISO_8859_1).copyInto(out, 4)
+            payload.copyInto(out, 8)
+            return out
+        }
+
+        val ftyp = box("ftyp", "isom\u0000\u0000\u0002\u0000isom".toByteArray(Charsets.ISO_8859_1))
+
+        // Faststart progressive MP4 with moov before mdat and hvc1 tag -> already optimized
+        val faststartMp4 = ftyp +
+            box("moov", box("mvhd", ByteArray(16)) + box("trak", "hvc1".toByteArray(Charsets.ISO_8859_1))) +
+            box("mdat", ByteArray(128))
+        val fastInsp = MediaOutputValidator.inspectMp4SeekabilityBytes(faststartMp4)
+        assertTrue(fastInsp.isSeekOptimizedMp4)
+        assertTrue(fastInsp.moovBeforeMdat)
+        assertFalse(fastInsp.hasHev1)
+
+        // Trailing moov (mdat before moov) -> NOT seek optimized (even for large files via RandomAccessFile!)
+        val trailingMoovMp4 = ftyp +
+            box("mdat", ByteArray(256)) +
+            box("moov", box("mvhd", ByteArray(16)))
+        val trailingInsp = MediaOutputValidator.inspectMp4SeekabilityBytes(trailingMoovMp4)
+        assertFalse(trailingInsp.isSeekOptimizedMp4)
+        assertFalse(trailingInsp.moovBeforeMdat)
+
+        // Late moof after large mdat without sidx -> NOT seek optimized
+        val lateMoofMp4 = ftyp +
+            box("moov", box("mvhd", ByteArray(16))) +
+            box("mdat", ByteArray(512)) +
+            box("moof", ByteArray(24))
+        assertFalse(MediaOutputValidator.inspectMp4SeekabilityBytes(lateMoofMp4).isSeekOptimizedMp4)
+
+        // HEVC tagged as hev1 -> NOT seek optimized
+        val hev1Mp4 = ftyp +
+            box("moov", box("mvhd", ByteArray(16)) + "hev1".toByteArray(Charsets.ISO_8859_1)) +
+            box("mdat", ByteArray(128))
+        val hev1Insp = MediaOutputValidator.inspectMp4SeekabilityBytes(hev1Mp4)
+        assertTrue(hev1Insp.hasHev1)
+        assertFalse(hev1Insp.isSeekOptimizedMp4)
+
+        // MKV/WebM Cues detection (EBML magic + 0x1C53BB6B Cues ID in head or tail)
+        val ebmlMagic = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
+        val cuesId = byteArrayOf(0x1C, 0x53, 0xBB.toByte(), 0x6B)
+        assertFalse(MediaOutputValidator.hasMkvCuesBytes(ebmlMagic + ByteArray(64)))
+        assertTrue(MediaOutputValidator.hasMkvCuesBytes(ebmlMagic + ByteArray(16) + cuesId + ByteArray(16)))
+        assertTrue(MediaOutputValidator.hasMkvCuesBytes(ebmlMagic + ByteArray(64), tailBytes = ByteArray(16) + cuesId))
+
+        // File-level needsVideoSeekNormalization + RandomAccessFile check
+        val tmpDir = Files.createTempDirectory("ark_seek_test").toFile()
+        try {
+            val goodMp4 = File(tmpDir, "good.mp4").apply { writeBytes(faststartMp4) }
+            val trailingFile = File(tmpDir, "trailing.mp4").apply { writeBytes(trailingMoovMp4) }
+            val unindexedMkv = File(tmpDir, "uncued.mkv").apply { writeBytes(ebmlMagic + ByteArray(128)) }
+            val indexedMkv = File(tmpDir, "cued.mkv").apply { writeBytes(ebmlMagic + ByteArray(64) + cuesId + ByteArray(64)) }
+            val flvFile = File(tmpDir, "clip.flv").apply { writeBytes(ByteArray(128)) }
+            val alreadyMuxed = File(tmpDir, "muxed.mp4").apply { writeBytes(trailingMoovMp4) }
+
+            assertFalse(MediaOutputValidator.needsVideoSeekNormalization(goodMp4))
+            assertTrue(MediaOutputValidator.needsVideoSeekNormalization(trailingFile))
+            assertTrue(MediaOutputValidator.needsVideoSeekNormalization(unindexedMkv))
+            assertFalse(MediaOutputValidator.needsVideoSeekNormalization(indexedMkv))
+            assertTrue(MediaOutputValidator.needsVideoSeekNormalization(flvFile))
+            assertFalse(MediaOutputValidator.needsVideoSeekNormalization(alreadyMuxed))
+            assertTrue(isAlreadySeekIndexedArtifactName("seek_indexed.mkv"))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+
+        // buildSeekableRemuxPlan keeps MKV as MKV, WebM as WebM->MKV, and MP4/TS/FLV as MP4->MKV fallback
+        val mp4Plan = buildSeekableRemuxPlan("/in.mp4", "mp4", "/out.mp4", "/out.webm", "/out.mkv", isHevc = true)
+        assertEquals("mp4", mp4Plan.first().outExt)
+        assertEquals("mkv", mp4Plan.last().outExt)
+        assertTrue(mp4Plan.first().args.contains("hvc1"))
+
+        val webmPlan = buildSeekableRemuxPlan("/in.webm", "webm", "/out.mp4", "/out.webm", "/out.mkv", isHevc = false)
+        assertEquals("webm", webmPlan.first().outExt)
+        assertTrue(webmPlan.any { it.outExt == "mkv" })
+
+        val mkvPlan = buildSeekableRemuxPlan("/in.mkv", "mkv", "/out.mp4", "/out.webm", "/out.mkv", isHevc = false)
+        assertTrue(mkvPlan.all { it.outExt == "mkv" })
+    }
+
+    @Test
+    fun onPlaySeekRepairUriKeyAndLruEvictionBehavePredictably() {
+        assertTrue(PlayerUtils.isRepairableLocalUri("content://media/external/video/media/42"))
+        assertTrue(PlayerUtils.isRepairableLocalUri("file:///storage/emulated/0/Movies/clip.mp4"))
+        assertFalse(PlayerUtils.isRepairableLocalUri("https://example.com/stream.m3u8"))
+        assertFalse(PlayerUtils.isRepairableLocalUri("http://127.0.0.1:8080/live.ts"))
+        assertFalse(PlayerUtils.isRepairableLocalUri(""))
+
+        val k1 = PlayerUtils.buildSeekRepairCacheKey("content://v/1", 1024L)
+        val k2 = PlayerUtils.buildSeekRepairCacheKey("content://v/1", 2048L)
+        assertEquals(24, k1.length)
+        assertNotEquals(k1, k2)
+
+        assertEquals(
+            45_000L,
+            PlayerUtils.resolvePostRepairSeekPosition(requestedTargetMs = 45_000L, livePlayerPosMs = 2_000L, durationMs = 120_000L),
+        )
+        assertEquals(
+            12_000L,
+            PlayerUtils.resolvePostRepairSeekPosition(requestedTargetMs = null, livePlayerPosMs = 12_000L, durationMs = 120_000L),
+        )
+
+        val entries = listOf(
+            PlayerUtils.CachedSeekRepairEntry("/cache/old1.mp4", 250_000_000L, 100L),
+            PlayerUtils.CachedSeekRepairEntry("/cache/old2.mp4", 250_000_000L, 200L),
+            PlayerUtils.CachedSeekRepairEntry("/cache/old3.mp4", 200_000_000L, 300L),
+            PlayerUtils.CachedSeekRepairEntry("/cache/newest.mp4", 200_000_000L, 400L),
+        )
+        val victims = PlayerUtils.selectSeekRepairEvictionPaths(
+            entries = entries,
+            keepPath = "/cache/newest.mp4",
+            maxFiles = 3,
+            maxTotalBytes = 600_000_000L,
+        )
+        assertEquals(listOf("/cache/old1.mp4", "/cache/old2.mp4"), victims)
+        assertFalse("/cache/newest.mp4" in victims)
     }
 }

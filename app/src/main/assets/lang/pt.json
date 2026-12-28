@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… e mais",
   "Seeking isn't supported for this video": "Não é possível avançar ou retroceder neste vídeo",
-  "Seeking isn't supported for this audio": "Não é possível avançar ou retroceder neste áudio"
+  "Seeking isn't supported for this audio": "Não é possível avançar ou retroceder neste áudio",
+  "Optimizing video for seeking…": "Otimizando vídeo para avançar/voltar…"
 }

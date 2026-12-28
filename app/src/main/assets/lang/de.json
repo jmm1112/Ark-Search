@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… und mehr",
   "Seeking isn't supported for this video": "Vorspulen wird für dieses Video nicht unterstützt",
-  "Seeking isn't supported for this audio": "Vorspulen wird für diese Audiodatei nicht unterstützt"
+  "Seeking isn't supported for this audio": "Vorspulen wird für diese Audiodatei nicht unterstützt",
+  "Optimizing video for seeking…": "Video für Spulen optimieren…"
 }

@@ -2408,5 +2408,6 @@
   "· %s/%s": "· %s/%s",
   "… and more": "… ほか",
   "Seeking isn't supported for this video": "この動画ではシーク操作に対応していません",
-  "Seeking isn't supported for this audio": "この音声ではシーク操作に対応していません"
+  "Seeking isn't supported for this audio": "この音声ではシーク操作に対応していません",
+  "Optimizing video for seeking…": "シーク用に動画を最適化しています…"
 }
