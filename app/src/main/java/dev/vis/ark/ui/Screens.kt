@@ -413,7 +413,7 @@ fun SettingsScreen(
                         "downloads_open", "downloads_settings_content",
                     )
                     SettingsCategory.DATA_SYNC -> listOf(
-                        "sec_stuff", "data_saved", "data_passwords", "data_history", "data_downloads", "data_addons", "data_webapps",
+                        "sec_stuff", "data_saved", "data_passwords", "data_history", "data_addons", "data_webapps",
                         "sec_sync", "data_sync", "sec_backup", "data_backup",
                     )
                     SettingsCategory.ADVANCED_ABOUT -> listOf(
@@ -1020,7 +1020,7 @@ fun SettingsScreen(
                                     if (bm == 0 && rl == 0) "Save pages, organise folders, or import bookmarks.html".t
                                     else "$bm ${"bookmarks".t} · $rl ${"reading list".t}",
                                     0,
-                                    6,
+                                    5,
                                     modifier = Modifier.testTag("settings_saved_row"),
                                 ) { onOpen(Screen.Saved) }
                             }
@@ -1034,21 +1034,20 @@ fun SettingsScreen(
                                         else -> "%s saved passwords · passkeys · cards · addresses".t(n)
                                     },
                                     1,
-                                    6,
+                                    5,
                                 ) { onOpen(Screen.Passwords) }
                             }
                             item(key = "data_history") {
                                 var pages by remember { mutableStateOf<Int?>(null) }
                                 val hv = HistoryStore.version.intValue
                                 LaunchedEffect(hv) { pages = withContext(Dispatchers.IO) { runCatching { HistoryStore.count() }.getOrDefault(0) } }
-                                ClickRow("History".t, pages?.let { "%s pages".t(it) } ?: "Pages you've visited".t, 2, 6) { onOpen(Screen.History) }
+                                ClickRow("History".t, pages?.let { "%s pages".t(it) } ?: "Pages you've visited".t, 2, 5) { onOpen(Screen.History) }
                             }
-                            item(key = "data_downloads") { ClickRow("Downloads".t, "%s files".t(Downloads.all().size), 3, 6) { onOpen(Screen.Downloads) } }
-                            item(key = "data_addons") { ClickRow("Add-ons".t, "%s installed · uBlock Origin, Dark Reader…".t(Engine.extensions.size), 4, 6) { onOpen(Screen.Extensions) } }
+                            item(key = "data_addons") { ClickRow("Add-ons".t, "%s installed · uBlock Origin, Dark Reader…".t(Engine.extensions.size), 3, 5) { onOpen(Screen.Extensions) } }
                             item(key = "data_webapps") {
                                 dev.vis.ark.browser.WebApps.load()
                                 val n = dev.vis.ark.browser.WebApps.apps.size
-                                ClickRow("Installed web apps".t, if (n == 0) "Install a site from the menu when it offers an app".t else "%s installed".t(n), 5, 6, modifier = Modifier.settingsPulseHighlight("data_webapps")) { appsDialog = true }
+                                ClickRow("Installed web apps".t, if (n == 0) "Install a site from the menu when it offers an app".t else "%s installed".t(n), 4, 5, modifier = Modifier.settingsPulseHighlight("data_webapps")) { appsDialog = true }
                             }
 
                             item(key = "sec_sync") { SectionLabel("Sync & Transfer".t) }

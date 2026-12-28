@@ -9,6 +9,7 @@ import dev.vis.ark.media.isHevcVideo
 import dev.vis.ark.player.ArkAudioState
 import dev.vis.ark.player.AudioPlaybackOrigin
 import dev.vis.ark.player.AudioRepeatMode
+import dev.vis.ark.player.EqPreset
 import dev.vis.ark.player.MediaViewerKind
 import dev.vis.ark.player.PlayerItem
 import dev.vis.ark.player.PlayerUtils
@@ -568,5 +569,42 @@ class MediaPlayerUtilsTest {
         )
         assertEquals(listOf("/cache/old1.mp4", "/cache/old2.mp4"), victims)
         assertFalse("/cache/newest.mp4" in victims)
+    }
+
+    @Test
+    fun equalizerFaderHelpersMapFractionsSnapStepsAndFormatCompactDb() {
+        assertEquals(0f, PlayerUtils.eqLevelToFraction(-1500, -1500, 1500), 0.001f)
+        assertEquals(0.5f, PlayerUtils.eqLevelToFraction(0, -1500, 1500), 0.001f)
+        assertEquals(1f, PlayerUtils.eqLevelToFraction(1500, -1500, 1500), 0.001f)
+
+        assertEquals(0, PlayerUtils.fractionToEqLevel(0.5f, -1500, 1500))
+        assertEquals(-1500, PlayerUtils.fractionToEqLevel(-0.2f, -1500, 1500))
+        assertEquals(1500, PlayerUtils.fractionToEqLevel(1.4f, -1500, 1500))
+        assertEquals(350, PlayerUtils.fractionToEqLevel((348f + 1500f) / 3000f, -1500, 1500))
+
+        assertEquals("0", PlayerUtils.formatEqDbCompact(0))
+        assertEquals("+3.5", PlayerUtils.formatEqDbCompact(350))
+        assertEquals("−2.0", PlayerUtils.formatEqDbCompact(-200))
+    }
+
+    @Test
+    fun resolveEqBandsFallsBackToPresetWhenSavedBandsMissingOrMismatched() {
+        assertEquals(
+            listOf(100, 200, 0, -100, 50),
+            PlayerUtils.resolveEqBands("100,200,0,-100,50", EqPreset.ROCK, 5),
+        )
+        assertEquals(
+            EqPreset.BASS_BOOST.bandsMb.toList(),
+            PlayerUtils.resolveEqBands("", EqPreset.BASS_BOOST, 5),
+        )
+        assertEquals(
+            EqPreset.VOCAL.bandsMb.toList(),
+            PlayerUtils.resolveEqBands("100,200", EqPreset.VOCAL, 5),
+        )
+        assertEquals(
+            listOf(0, 0, 0, 0, 0),
+            PlayerUtils.resolveEqBands(null, EqPreset.CUSTOM, 5),
+        )
+        assertEquals(emptyList<Int>(), PlayerUtils.resolveEqBands("1,2,3", EqPreset.ROCK, 0))
     }
 }

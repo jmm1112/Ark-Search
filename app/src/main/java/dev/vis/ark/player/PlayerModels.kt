@@ -346,6 +346,46 @@ object PlayerUtils {
         return if (frac == 0) "$whole kHz" else "$whole.$frac kHz"
     }
 
+    /** Normalizes an equalizer band millibel level into 0f..1f for vertical fader rendering. */
+    fun eqLevelToFraction(levelMb: Int, minMb: Int, maxMb: Int): Float {
+        if (maxMb <= minMb) return 0.5f
+        return ((levelMb - minMb).toFloat() / (maxMb - minMb).toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** Converts a 0f..1f fader fraction back into a clamped equalizer millibel level snapped to 0.5 dB steps. */
+    fun fractionToEqLevel(fraction: Float, minMb: Int, maxMb: Int): Int {
+        if (maxMb <= minMb) return minMb
+        val raw = minMb + fraction.coerceIn(0f, 1f) * (maxMb - minMb)
+        val stepped = if (maxMb - minMb >= 200) (raw / 50f).roundToInt() * 50 else raw.roundToInt()
+        return stepped.coerceIn(minMb, maxMb)
+    }
+
+    /** Formats a compact signed dB readout above vertical EQ faders (e.g. "0", "+3.5", "-2.0"). */
+    fun formatEqDbCompact(levelMb: Int): String {
+        val tenths = (levelMb / 10f).roundToInt()
+        if (tenths == 0) return "0"
+        val sign = if (tenths > 0) "+" else "−"
+        val absTenths = abs(tenths)
+        return "$sign${absTenths / 10}.${absTenths % 10}"
+    }
+
+    /**
+     * Resolves hardware EQ band levels from saved raw CSV values, falling back to [preset]'s curve
+     * when saved bands are blank or mismatched in length (e.g. synced/restored from another device).
+     */
+    fun resolveEqBands(savedBandsRaw: String?, preset: EqPreset, count: Int): List<Int> {
+        if (count <= 0) return emptyList()
+        val parsed = savedBandsRaw
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+        if (parsed != null && parsed.size == count) return parsed
+        return if (preset != EqPreset.CUSTOM) {
+            List(count) { i -> preset.bandsMb.getOrElse(i) { 0 } }
+        } else {
+            List(count) { 0 }
+        }
+    }
+
     /**
      * Resolves whether a seek is moving forward relative to the active pending seek target
      * (when inside the rapid-skip window) instead of a stale pre-seek decoder position.
@@ -643,11 +683,8 @@ object PlayerPrefs {
         touchScalarAndNotify(ctx, SCALAR_EQ_PRESET)
     }
 
-    fun getEqBands(ctx: Context, count: Int): List<Int> {
-        val raw = prefs(ctx).getString(KEY_EQ_BANDS, null)?.split(",")?.mapNotNull { it.toIntOrNull() }
-        if (raw != null && raw.size == count) return raw
-        return List(count) { 0 }
-    }
+    fun getEqBands(ctx: Context, count: Int): List<Int> =
+        PlayerUtils.resolveEqBands(prefs(ctx).getString(KEY_EQ_BANDS, null), getEqPreset(ctx), count)
 
     fun setEqBands(ctx: Context, bands: List<Int>) {
         prefs(ctx).edit().putString(KEY_EQ_BANDS, bands.joinToString(",")).apply()
@@ -869,7 +906,12 @@ object PlayerPrefs {
     }
 
     /** Applies merged media player preferences received from Local Sync or Encrypted Backup. */
-    fun importSyncJson(ctx: Context, o: org.json.JSONObject, forceReplace: Boolean = false) {
+    fun importSyncJson(
+        ctx: Context,
+        o: org.json.JSONObject,
+        forceReplace: Boolean = false,
+        stampRestoredKeysAt: Long = 0L,
+    ) {
         val localAt = getUpdatedAt(ctx)
         val remoteAt = o.optLong("updatedAt", 0L)
         val applyLegacyFavs = forceReplace || remoteAt >= localAt
@@ -958,6 +1000,7 @@ object PlayerPrefs {
         var anyUpdated = false
         if (forceReplace) {
             val replacedStates = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
+            val stampTs = stampRestoredKeysAt.takeIf { it > 0L }
             val remoteStatesObj = o.optJSONObject("favoriteStates")
             if (remoteStatesObj != null) {
                 remoteStatesObj.keys().forEach { uri ->
@@ -965,11 +1008,11 @@ object PlayerPrefs {
                     val entry = remoteStatesObj.optJSONObject(uri) ?: return@forEach
                     replacedStates[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(
                         liked = entry.optBoolean("liked", false),
-                        updatedAt = entry.optLong("at", remoteAt.coerceAtLeast(1L)).coerceAtLeast(1L),
+                        updatedAt = stampTs ?: entry.optLong("at", remoteAt.coerceAtLeast(1L)).coerceAtLeast(1L),
                     )
                 }
             } else {
-                val ts = remoteAt.coerceAtLeast(System.currentTimeMillis())
+                val ts = stampTs ?: remoteAt.coerceAtLeast(System.currentTimeMillis())
                 o.optJSONArray("favorites")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val u = arr.optString(i)
@@ -1047,11 +1090,19 @@ object PlayerPrefs {
                     SCALAR_LM_AUDIO_SECTION -> ed.putString(KEY_LM_AUDIO_SECTION, v as String)
                 }
             }
-            ed.putString(KEY_SCALAR_META, encodeScalarTimestamps(mergedScalars.timestamps))
+            val finalTimestamps = if (forceReplace && stampRestoredKeysAt > 0L) {
+                val ts = stampRestoredKeysAt.coerceAtLeast(1L)
+                LinkedHashMap<String, Long>().apply {
+                    mergedScalars.values.keys.forEach { put(it, ts) }
+                }
+            } else {
+                mergedScalars.timestamps
+            }
+            ed.putString(KEY_SCALAR_META, encodeScalarTimestamps(finalTimestamps))
             val nextUpdatedAt = maxOf(
                 localAt,
-                mergedScalars.timestamps.values.maxOrNull() ?: 0L,
-                if (forceReplace) remoteAt else 0L,
+                finalTimestamps.values.maxOrNull() ?: 0L,
+                if (forceReplace) maxOf(remoteAt, stampRestoredKeysAt) else 0L,
             )
             ed.putLong(KEY_UPDATED_AT, nextUpdatedAt)
             anyUpdated = true
@@ -1060,7 +1111,13 @@ object PlayerPrefs {
         o.optJSONArray("localMediaPlaylists")?.let { arr ->
             val remotePlaylists = LocalMediaUtils.decodePlaylists(arr.toString())
             if (forceReplace) {
-                ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(remotePlaylists))
+                val toStore = if (stampRestoredKeysAt > 0L) {
+                    val ts = stampRestoredKeysAt.coerceAtLeast(1L)
+                    remotePlaylists.map { it.copy(updatedAt = ts) }
+                } else {
+                    remotePlaylists
+                }
+                ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(toStore))
                 anyUpdated = true
             } else {
                 val localPlaylists = readAllPlaylists(ctx)

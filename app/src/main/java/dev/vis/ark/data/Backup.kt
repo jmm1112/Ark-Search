@@ -186,7 +186,14 @@ object Backup {
             if (!pp.has("scalarTimestamps") && pp.optLong("updatedAt", 0L) <= 0L) {
                 pp.put("updatedAt", backupCreatedAt.takeIf { it > 0L } ?: restoredAtMs)
             }
-            onMain { dev.vis.ark.player.PlayerPrefs.importSyncJson(ctx, pp, forceReplace = true) }
+            onMain {
+                dev.vis.ark.player.PlayerPrefs.importSyncJson(
+                    ctx,
+                    pp,
+                    forceReplace = true,
+                    stampRestoredKeysAt = restoredAtMs,
+                )
+            }
         }
         Profiles.load()
         // Saved passwords are read on the main thread while pages autofill; change them there too.

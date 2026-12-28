@@ -30,6 +30,7 @@ class SettingsHubTest {
         for (cat in categories) {
             assertTrue("Missing search entries for $cat", cat in indexedCategories)
         }
+        assertEquals("Download settings", SettingsCategory.DOWNLOADS.titleKey)
     }
 
     @Test

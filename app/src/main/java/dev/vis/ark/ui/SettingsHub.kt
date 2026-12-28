@@ -72,7 +72,7 @@ enum class SettingsCategory(
     AI("ai", "AI", Sym.Bolt),
     PRIVACY_SECURITY("privacy_security", "Privacy & security", Sym.Lock),
     TABS_SITES("tabs_sites", "Tabs & sites", Sym.Tab),
-    DOWNLOADS("downloads", "Downloads", Sym.Download),
+    DOWNLOADS("downloads", "Download settings", Sym.Download),
     DATA_SYNC("data_sync", "Data & sync", Sym.Sync),
     ADVANCED_ABOUT("advanced_about", "Advanced & about", Sym.Settings),
 }
@@ -129,17 +129,17 @@ internal fun settingsCategorySubtitle(
     SettingsCategory.DOWNLOADS -> {
         val count = Downloads.all().size
         if (count > 0) {
-            "%s files".t(count) + " · " + "Download settings".t
+            "%s files".t(count) + " · " + "Speed & connections".t
         } else {
             "Speed & connections".t + " · " + "Media & extractors".t
         }
     }
     SettingsCategory.DATA_SYNC -> {
         val peers = LocalSync.pairedDevices.size
-        when {
-            peers > 0 -> "$savedCount " + "saved".t + " · " + "%d synced devices".t(peers)
-            Downloads.all().isNotEmpty() -> "$savedCount " + "saved".t + " · " + "%s downloads".t(Downloads.all().size)
-            else -> "Bookmarks, history, sync & backup".t
+        if (peers > 0) {
+            "$savedCount " + "saved".t + " · " + "%d synced devices".t(peers)
+        } else {
+            "Bookmarks, history, sync & backup".t
         }
     }
     SettingsCategory.ADVANCED_ABOUT -> "Ark %s · Tools & updates".t(BuildConfig.VERSION_NAME)

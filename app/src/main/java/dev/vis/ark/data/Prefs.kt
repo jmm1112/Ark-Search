@@ -254,7 +254,7 @@ object Prefs {
     var translateTarget by Pref("translateTarget", "") // remembered target language for Translate page ("" = system locale)
     var remoteDebugging by Pref("remoteDebugging", false)
     var uaArk by Pref("uaArk", true)                // append "Ark/<version>" to the user agent
-    var autoHideBar by Pref("autoHideBar", false)  // slide the bottom bar away while scrolling down a page
+    var autoHideBar by Pref("autoHideBar", true)   // slide the bottom bar away while scrolling down a page
     var aiHidden by Pref("aiHidden", false)        // hide all AI controls, summaries, Browse for me, and pinch-to-summarize
     var aiSummary by Pref("aiSummary", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AI_SUMMARY) // 0 ask, 1 use AI, 2 on-device only
     var summaryDepth by Pref("summaryDepth", 1)     // 0 Quick, 1 Balanced, 2 Deep
@@ -279,7 +279,7 @@ object Prefs {
     var downloadSpeedLimitKbps by Pref("downloadSpeedLimitKbps", 0)    // 0 = unlimited; otherwise global KB/s cap
     var downloadMaxConnections by Pref("downloadMaxConnections", 8)    // 2, 4, 6, or 8 parallel connections per file
     var downloadMaxConcurrent by Pref("downloadMaxConcurrent", 2)      // 1..4 simultaneous active downloads
-    var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", false) // automatically suffix duplicate filenames
+    var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", true) // automatically suffix duplicate filenames
     var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
     var downloadShowLocalMediaIcon by Pref("downloadShowLocalMediaIcon", false) // show Local media shortcut icon in Downloads top bar
     var downloadShowLinkPlaylistIcon by Pref("downloadShowLinkPlaylistIcon", false) // show Link & playlist shortcut icon in Downloads top bar

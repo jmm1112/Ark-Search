@@ -101,7 +101,7 @@ import kotlin.math.abs
  * Respects Ark's opaque/OLED surfaces by default and Frosted/Gradient glass when enabled.
  */
 @Composable
-private fun AdaptivePlayerPopup(
+internal fun AdaptivePlayerPopup(
     onDismiss: () -> Unit,
     content: @Composable (isCompactHeight: Boolean) -> Unit,
 ) {

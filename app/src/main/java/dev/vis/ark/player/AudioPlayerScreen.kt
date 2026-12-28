@@ -169,11 +169,19 @@ fun AudioPlayerScreen(
     BackHandler(onBack = onCollapse)
 
     val screenBg = if (dark && Prefs.oled) Color.Black else cs.background
-    val topBtnBg = if (dark) Color.Black.copy(alpha = 0.55f) else cs.surfaceContainerHigh.copy(alpha = 0.90f)
-    val topBtnBorder = if (dark) {
-        BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+    val playerGlass = glassOn()
+    val topBtnBase = if (dark && Prefs.oled) Color(0xE60D0C0B) else arcSheetContainerColor(cs, dark)
+    val topBtnBg = if (playerGlass) {
+        topBtnBase.copy(alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = false))
+    } else if (dark) {
+        Color.Black.copy(alpha = 0.55f)
     } else {
-        BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
+        cs.surfaceContainerHigh.copy(alpha = 0.90f)
+    }
+    val topBtnBorder = if (dark) {
+        BorderStroke(1.dp, Color.White.copy(alpha = if (playerGlass) 0.16f else 0.10f))
+    } else {
+        BorderStroke(1.dp, cs.outlineVariant.copy(alpha = if (playerGlass) 0.45f else 0.55f))
     }
     val topBtnTint = if (dark) Color.White else cs.onSurface
 
@@ -656,11 +664,27 @@ fun MiniAudioPlayerBar(
     val currentOnPrev by rememberUpdatedState { ArkAudioHub.previous() }
     val currentOnClose by rememberUpdatedState { ArkAudioHub.stopAndClear() }
 
+    val dark = isAppDark()
+    val glass = glassOn()
+    val miniBase = if (dark && Prefs.oled) Color(0xF20D0C0B) else arcSheetContainerColor(cs, dark)
+    val miniColor = if (glass) {
+        miniBase.copy(alpha = computePopupGlassContainerAlpha(Prefs.glassStrength, Prefs.glassFade, blurActive = false))
+    } else {
+        if (dark && Prefs.oled) miniBase else cs.surfaceContainerHighest
+    }
+    val miniBorder = if (dark) {
+        BorderStroke(1.dp, Color.White.copy(alpha = if (glass) 0.16f else 0.08f))
+    } else {
+        BorderStroke(1.dp, cs.outlineVariant.copy(alpha = if (glass) 0.45f else 0.35f))
+    }
+
     Surface(
         onClick = { if (!isDismissing) onExpand() },
         shape = RoundedCornerShape(24.dp),
-        color = cs.surfaceContainerHighest,
-        shadowElevation = 8.dp,
+        color = miniColor,
+        contentColor = cs.onSurface,
+        border = miniBorder,
+        shadowElevation = if (glass) 4.dp else 8.dp,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {

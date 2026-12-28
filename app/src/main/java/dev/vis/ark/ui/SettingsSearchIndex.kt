@@ -657,12 +657,12 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         directScreen = Screen.History, englishTitle = "History",
     ))
     add(SettingsSearchEntry(
-        title = "Downloads".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
+        title = "Downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "files saved downloads external download manager chooser open",
         directScreen = Screen.Downloads, englishTitle = "Downloads",
     ))
     add(SettingsSearchEntry(
-        title = "Download settings".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
+        title = "Download settings".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads speed limit connections extractor turbo wifi",
         directScreen = Screen.DownloadSettings, englishTitle = "Download settings",
     ))
@@ -796,12 +796,12 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         status = { if (Prefs.mediaYtdlpNightly) "Nightly".t else "Stable".t },
     ))
     add(SettingsSearchEntry(
-        title = "Link & playlist".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
+        title = "Link & playlist".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "batch download paste url playlist links quality",
         directScreen = Screen.BatchDownload, englishTitle = "Link & playlist",
     ))
     add(SettingsSearchEntry(
-        title = "Local media".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
+        title = "Local media".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "videos audio music photos gallery playlists folders player",
         directScreen = Screen.LocalMedia, englishTitle = "Local media",
     ))

@@ -723,6 +723,8 @@ object ArkAudioHub {
             }
             PlayerPrefs.setEqBands(ctx, applied)
             refreshEqBands()
+        } else if (preset != EqPreset.CUSTOM) {
+            PlayerPrefs.setEqBands(ctx, preset.bandsMb.toList())
         }
         _state.value = _state.value.copy(eqPreset = preset)
     }

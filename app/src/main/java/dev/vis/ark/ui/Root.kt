@@ -1790,11 +1790,9 @@ fun ArkRoot(activity: MainActivity) {
                 dlPrompt == null &&
                 dev.vis.ark.player.ArkMediaViewer.current == null
             stateHolder.SaveableStateProvider(sc) {
-                if (isCurrentScreen) {
-                    BackHandler {
-                        if (sc == Screen.Summary) dev.vis.ark.browser.SummaryChat.pendingDocumentSession = null
-                        popScreen()
-                    }
+                BackHandler(enabled = isCurrentScreen) {
+                    if (sc == Screen.Summary) dev.vis.ark.browser.SummaryChat.pendingDocumentSession = null
+                    popScreen()
                 }
                 when (sc) {
                     Screen.None -> Box(Modifier)
@@ -1826,7 +1824,7 @@ fun ArkRoot(activity: MainActivity) {
                     )
                     Screen.DownloadSettings -> DownloadSettingsScreen(onBack = ::popScreen)
                     Screen.BatchDownload -> BatchDownloadScreen(onBack = ::popScreen)
-                    Screen.LocalMedia -> dev.vis.ark.player.OpenLocalMediaScreen(onBack = ::popScreen)
+                    Screen.LocalMedia -> dev.vis.ark.player.OpenLocalMediaScreen(onBack = ::popScreen, isActive = isCurrentScreen)
                     Screen.Extensions -> ExtensionsScreen(onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Passwords -> PasswordsScreen(activity, onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Ai -> AiProviderScreen(onBack = ::popScreen)

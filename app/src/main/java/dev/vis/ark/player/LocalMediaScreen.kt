@@ -89,6 +89,7 @@ import dev.vis.ark.ui.segmentShape
 @Composable
 fun OpenLocalMediaScreen(
     onBack: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -171,27 +172,6 @@ fun OpenLocalMediaScreen(
         }
     }
 
-    fun navigateBackInsideCategory() {
-        when {
-            searchOpen -> {
-                searchOpen = false
-                searchQuery = ""
-            }
-            openCategory == LocalMediaTab.VIDEOS && selectedVideoFolder != null -> selectedVideoFolder = null
-            openCategory == LocalMediaTab.AUDIO && selectedAudioFolder != null -> selectedAudioFolder = null
-            openCategory == LocalMediaTab.AUDIO && selectedPlaylistId != null -> selectedPlaylistId = null
-            openCategory != null -> {
-                openCategory = null
-                searchOpen = false
-                searchQuery = ""
-            }
-        }
-    }
-
-    BackHandler(enabled = openCategory != null && ArkMediaViewer.current == null) {
-        navigateBackInsideCategory()
-    }
-
     val filteredVideos = remember(snapshot.videos, searchQuery, sort) {
         LocalMediaUtils.filterAndSort(snapshot.videos, searchQuery, sort)
     }
@@ -201,6 +181,38 @@ fun OpenLocalMediaScreen(
     val filteredPhotos = remember(snapshot.photos, searchQuery, sort) {
         LocalMediaUtils.filterAndSort(snapshot.photos, searchQuery, sort)
     }
+
+    fun navigateBackInsideCategory() {
+        val hasActiveVideoFolder = selectedVideoFolder != null &&
+            LocalMediaUtils.groupByFolder(filteredVideos).any { it.key == selectedVideoFolder }
+        val hasActiveAudioFolder = selectedAudioFolder != null &&
+            LocalMediaUtils.groupByFolder(filteredAudio).any { it.key == selectedAudioFolder }
+        val hasActivePlaylist = selectedPlaylistId != null &&
+            playlists.any { it.id == selectedPlaylistId }
+        when {
+            searchOpen -> {
+                searchOpen = false
+                searchQuery = ""
+            }
+            openCategory == LocalMediaTab.VIDEOS && hasActiveVideoFolder -> selectedVideoFolder = null
+            openCategory == LocalMediaTab.AUDIO && hasActiveAudioFolder -> selectedAudioFolder = null
+            openCategory == LocalMediaTab.AUDIO && hasActivePlaylist -> selectedPlaylistId = null
+            openCategory != null -> {
+                selectedVideoFolder = null
+                selectedAudioFolder = null
+                selectedPlaylistId = null
+                openCategory = null
+                searchOpen = false
+                searchQuery = ""
+            }
+        }
+    }
+
+    BackHandler(enabled = isActive && openCategory != null && ArkMediaViewer.current == null) {
+        navigateBackInsideCategory()
+    }
+
+
     val showMiniAudio = shouldShowMiniAudioInLocalMedia(audioState)
     val contentBottomPadding = PaddingValues(
         start = 16.dp,
