@@ -1547,8 +1547,172 @@
         document.addEventListener(listening + "r", (e) => { if (typeof e.detail === "string" && e.detail.length <= 8000) port.postMessage({ type: "measured", roles: e.detail }); });
       }
       if (!m.listen) browser.runtime.sendMessage(m).catch(() => {});
+    } else if (m.type === "mediaControlQuery") {
+      probeMediaControls(true);
+    } else if (m.type === "mediaControl") {
+      runMediaControl(m.op);
     }
   });
+
+  // ---------------------------------------------------------------- media notification controls (Prev / Next / Like)
+
+  const mediaHost = (() => {
+    try { return (location.hostname || "").toLowerCase().replace(/^www\./, ""); } catch (_) { return ""; }
+  })();
+  const isMediaPlayerHost = /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$|(^|\.)spotify\.com$|(^|\.)soundcloud\.com$|(^|\.)music\.apple\.com$|(^|\.)deezer\.com$/.test(mediaHost);
+  const isUsableCtrl = (el) => {
+    if (!el || !el.isConnected) return false;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") return false;
+    try {
+      if (getComputedStyle(el).display === "none") return false;
+    } catch (_) {}
+    return true;
+  };
+  const firstUsable = (selectors, filter) => {
+    for (const sel of selectors) {
+      let nodes;
+      try { nodes = document.querySelectorAll(sel); } catch (_) { continue; }
+      for (const el of nodes) {
+        if (!isUsableCtrl(el)) continue;
+        if (filter && !filter(el)) continue;
+        return el;
+      }
+    }
+    return null;
+  };
+  const notDislike = (el) => {
+    if (el.closest && el.closest("dislike-button-view-model, #dislike-button, [class*='dislike' i]")) return false;
+    const lbl = ((el.getAttribute("aria-label") || "") + " " + (el.getAttribute("title") || "")).toLowerCase();
+    return !lbl.includes("dislike");
+  };
+  const isLikedElement = (el) => {
+    if (!el) return false;
+    if (el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-checked") === "true") return true;
+    if (el.classList && el.classList.contains("sc-button-selected")) return true;
+    const lbl = (el.getAttribute("aria-label") || "").toLowerCase();
+    return /unlike|remove like|remove from your library|remove from favorites|undo favorite/.test(lbl);
+  };
+  const findSiteMediaControls = () => {
+    if (mediaHost === "music.youtube.com") {
+      return {
+        prev: firstUsable(["ytmusic-player-bar .previous-button", "ytmusic-player-bar [class*='previous-button'] button"]),
+        next: firstUsable(["ytmusic-player-bar .next-button", "ytmusic-player-bar [class*='next-button'] button"]),
+        like: firstUsable([
+          "ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button",
+          "ytmusic-player-bar ytmusic-like-button-renderer .like",
+          "ytmusic-like-button-renderer #button-shape-like button",
+          "ytmusic-like-button-renderer button.like",
+        ], notDislike),
+      };
+    }
+    if (/(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$/.test(mediaHost)) {
+      return {
+        prev: firstUsable([
+          ".ytp-prev-button",
+          "button[aria-label*='Previous video' i]",
+          ".player-controls-middle button[aria-label*='previous' i]",
+          "button[aria-label='Previous' i]",
+        ]),
+        next: firstUsable([
+          ".ytp-next-button",
+          "button[aria-label*='Next video' i]",
+          ".player-controls-middle button[aria-label*='next' i]",
+          "button[aria-label='Next' i]",
+        ]),
+        like: firstUsable([
+          "ytd-watch-metadata like-button-view-model button",
+          "ytm-slim-video-action-bar-renderer like-button-view-model button",
+          "ytd-segmented-like-dislike-button-renderer like-button-view-model button",
+          "ytm-segmented-like-dislike-button-renderer like-button-view-model button",
+          "like-button-view-model button",
+          "#top-level-buttons-computed toggle-button-view-model button[aria-pressed]",
+          "#actions button[aria-label*='like this' i]",
+          "button[aria-label*='like this video' i]",
+        ], notDislike),
+      };
+    }
+    if (/(^|\.)spotify\.com$/.test(mediaHost)) {
+      return {
+        prev: firstUsable(["button[data-testid='control-button-skip-back']"]),
+        next: firstUsable(["button[data-testid='control-button-skip-forward']"]),
+        like: firstUsable([
+          "[data-testid='now-playing-widget'] button[data-testid='add-button']",
+          "footer button[data-testid='add-button']",
+          "button[data-testid='heart-button']",
+          "[data-testid='now-playing-widget'] button[aria-label*='Your Library' i]",
+        ]),
+      };
+    }
+    if (/(^|\.)soundcloud\.com$/.test(mediaHost)) {
+      return {
+        prev: firstUsable([".playControls__prev", "button.skipControl__previous"]),
+        next: firstUsable([".playControls__next", "button.skipControl__next"]),
+        like: firstUsable([
+          ".playControls button.playbackSoundBadge__like",
+          ".playControls button.sc-button-like",
+          ".listenEngagement__footer button.sc-button-like",
+          "button.sc-button-like",
+        ]),
+      };
+    }
+    if (mediaHost === "music.apple.com") {
+      return {
+        prev: firstUsable(["[data-testid='previous-button']"]),
+        next: firstUsable(["[data-testid='next-button']"]),
+        like: firstUsable(["[data-testid='favorite-button']"]),
+      };
+    }
+    if (/(^|\.)deezer\.com$/.test(mediaHost)) {
+      return {
+        prev: firstUsable(["[data-testid='previous_track_button']"]),
+        next: firstUsable(["[data-testid='next_track_button']"]),
+        like: firstUsable(["[data-testid='add_to_favorites_button']"]),
+      };
+    }
+    return { prev: null, next: null, like: null };
+  };
+
+  let lastMediaCtrlSig = "";
+  const probeMediaControls = (force) => {
+    if (!isMediaPlayerHost && !document.querySelector("video, audio")) return;
+    const ctrls = findSiteMediaControls();
+    const canPrev = !!ctrls.prev;
+    const canNext = !!ctrls.next;
+    const canLike = !!ctrls.like;
+    const liked = canLike && isLikedElement(ctrls.like);
+    const sig = (canPrev ? 1 : 0) + "|" + (canNext ? 1 : 0) + "|" + (canLike ? 1 : 0) + "|" + (liked ? 1 : 0);
+    if (!force && sig === lastMediaCtrlSig) return;
+    lastMediaCtrlSig = sig;
+    try { port.postMessage({ type: "mediaControls", canPrev, canNext, canLike, liked }); } catch (_) {}
+  };
+  let mediaCtrlTimer = 0;
+  const probeMediaControlsSoon = (ms) => {
+    clearTimeout(mediaCtrlTimer);
+    mediaCtrlTimer = setTimeout(() => probeMediaControls(false), ms);
+  };
+  const runMediaControl = (op) => {
+    const ctrls = findSiteMediaControls();
+    const target = op === "prev" ? ctrls.prev : op === "next" ? ctrls.next : op === "like" ? ctrls.like : null;
+    if (target) {
+      try { target.click(); } catch (_) {}
+    }
+    setTimeout(() => probeMediaControls(true), 120);
+    setTimeout(() => probeMediaControls(true), 450);
+    setTimeout(() => probeMediaControls(true), 950);
+  };
+  if (isMediaPlayerHost) {
+    document.addEventListener("play", () => probeMediaControlsSoon(150), { capture: true, passive: true });
+    document.addEventListener("playing", () => probeMediaControlsSoon(150), { capture: true, passive: true });
+    document.addEventListener("click", () => {
+      setTimeout(() => probeMediaControls(false), 120);
+      setTimeout(() => probeMediaControls(false), 450);
+    }, { capture: true, passive: true });
+    try {
+      const mediaMo = new MutationObserver(() => probeMediaControlsSoon(400));
+      const rootNode = document.body || document.documentElement;
+      if (rootNode) mediaMo.observe(rootNode, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-pressed", "aria-checked", "aria-disabled", "class"] });
+    } catch (_) {}
+  }
 
   // ---------------------------------------------------------------- sign-in detection for fire mode
   //

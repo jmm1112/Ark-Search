@@ -238,6 +238,7 @@ object Prefs {
     var javascript by Pref("javascript", true)
     var forceZoom by Pref("forceZoom", true)
     var autoplay by Pref("autoplay", 0)            // 0 allow all, 1 block audible, 2 block all
+    var backgroundPlay by Pref("backgroundPlay", true) // keep audio and video playing in background tabs, locked screen, or other apps
     var desktopDefault by Pref("desktopDefault", false)
     var fontScale by Pref("fontScale", 1f)
     /** Size of Ark's own interface (bars, menus, settings, tab cards), independent of the system's display size. Web pages are not affected. */
@@ -640,6 +641,7 @@ object Prefs {
         val oldAutoUpdate = autoUpdate
         val oldDownloadSpeedLimit = downloadSpeedLimitKbps
         val oldDownloadMaxConcurrent = downloadMaxConcurrent
+        val oldBackgroundPlay = backgroundPlay
 
         importingSettings = true
         try {
@@ -674,6 +676,7 @@ object Prefs {
             autoUpdateEnabled = autoUpdate && !oldAutoUpdate,
             downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
             downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
+            backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
         )
     }
 
@@ -707,6 +710,7 @@ object Prefs {
         autoUpdateEnabled: Boolean = false,
         downloadSpeedChanged: Boolean = false,
         downloadConcurrentChanged: Boolean = false,
+        backgroundPlayChanged: Boolean = false,
     ) {
         if (::appCtx.isInitialized) {
             if (language != oldLanguage) runCatching { dev.vis.ark.Lang.apply(appCtx) }
@@ -738,6 +742,9 @@ object Prefs {
                 if (restyleChanged) dev.vis.ark.browser.Restyler.changed()
                 dev.vis.ark.browser.Engine.applySettings()
                 dev.vis.ark.browser.Engine.pushMediaConfig()
+            }
+            if (backgroundPlayChanged) {
+                runCatching { dev.vis.ark.browser.Browser.applyBackgroundPlay() }
             }
             if (preReleaseChanged) {
                 runCatching { dev.vis.ark.update.Updater.onPreReleaseChannelChanged(updateIncludePreRelease) }

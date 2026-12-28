@@ -243,23 +243,21 @@ class PwaActivity : ComponentActivity(), Host {
                                             v,
                                             dev.vis.ark.security.WindowSecurityPolicy.shouldSecureSurfaces(),
                                         )
-                                        val desired = if (glass) GeckoView.BACKEND_TEXTURE_VIEW else GeckoView.BACKEND_SURFACE_VIEW
+                                        val desired = GeckoView.BACKEND_TEXTURE_VIEW
                                         if (pwaBackend != desired) {
                                             pwaBackend = desired
                                             v.setViewBackend(desired)
-                                            if (desired == GeckoView.BACKEND_TEXTURE_VIEW) {
-                                                for (i in 0 until v.childCount) {
-                                                    val tv = v.getChildAt(i) as? android.view.TextureView ?: continue
-                                                    val own = tv.surfaceTextureListener ?: continue
-                                                    tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                                                        override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
-                                                            own.onSurfaceTextureAvailable(s, w, h)
-                                                        override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
-                                                            own.onSurfaceTextureSizeChanged(s, w, h)
-                                                        override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean =
-                                                            own.onSurfaceTextureDestroyed(s)
-                                                        override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) = Unit
-                                                    }
+                                            for (i in 0 until v.childCount) {
+                                                val tv = v.getChildAt(i) as? android.view.TextureView ?: continue
+                                                val own = tv.surfaceTextureListener ?: continue
+                                                tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                                    override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
+                                                        own.onSurfaceTextureAvailable(s, w, h)
+                                                    override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) =
+                                                        own.onSurfaceTextureSizeChanged(s, w, h)
+                                                    override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean =
+                                                        own.onSurfaceTextureDestroyed(s)
+                                                    override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) = Unit
                                                 }
                                             }
                                         }
@@ -323,6 +321,12 @@ class PwaActivity : ComponentActivity(), Host {
         if (!isChangingConfigurations && !authBusy && ownSheetCount == 0) authCancelled = false
         dev.vis.ark.security.AppLockController.onActivityStopped(isChangingConfigurations)
         applyWindowSecurity()
+        if (!isChangingConfigurations && ownSheetCount == 0 && !authBusy && Prefs.isReady && !Prefs.backgroundPlay) {
+            tab?.let { t ->
+                dev.vis.ark.browser.Media.pauseTab(t)
+                t.session?.setActive(false)
+            }
+        }
     }
 
     private fun unlock() {
@@ -371,7 +375,18 @@ class PwaActivity : ComponentActivity(), Host {
         credCb = cb; beginOwnSheet()
         runCatching { credLauncher.launch(i) }.onFailure { setAuthActive(false); endOwnSheet(); credCb = null; cb(false) }
     }
-    override fun onPause() { super.onPause(); tab?.session?.setActive(false) }
+    override fun onPause() {
+        super.onPause()
+        val t = tab ?: return
+        val bgPlay = !Prefs.isReady || Prefs.backgroundPlay
+        val keepPlaying = bgPlay && !dev.vis.ark.security.AppLockController.locked && dev.vis.ark.browser.Media.playsIn(t)
+        if (!keepPlaying) {
+            if (!bgPlay && dev.vis.ark.browser.Media.playsIn(t)) {
+                dev.vis.ark.browser.Media.pauseTab(t)
+            }
+            t.session?.setActive(false)
+        }
+    }
 
     override fun onDestroy() {
         repeat(ownSheetCount) { dev.vis.ark.security.AppLockController.endExternalFlow() }

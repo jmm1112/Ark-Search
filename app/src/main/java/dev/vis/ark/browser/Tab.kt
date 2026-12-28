@@ -221,6 +221,16 @@ class Tab(
             dev.vis.ark.media.MediaRegistry.onInlineMedia(id, private, o)
             return
         }
+        if (msgType == "mediaControls") {
+            Media.onSiteControls(
+                tab = this,
+                canPrev = o.optBoolean("canPrev", false),
+                canNext = o.optBoolean("canNext", false),
+                canLike = o.optBoolean("canLike", false),
+                liked = o.optBoolean("liked", false),
+            )
+            return
+        }
         val reqId = o.optString("reqId")
         if (reqId.isNotBlank()) {
             pendingRequests.remove(reqId)?.complete(o)

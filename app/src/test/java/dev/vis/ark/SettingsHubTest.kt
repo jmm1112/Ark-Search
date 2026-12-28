@@ -1,9 +1,11 @@
 package dev.vis.ark
 
 import androidx.compose.ui.graphics.Color
+import dev.vis.ark.data.Prefs
 import dev.vis.ark.ui.Screen
 import dev.vis.ark.ui.SettingsCategory
 import dev.vis.ark.ui.buildSettingsSearchIndex
+import dev.vis.ark.ui.computeChoiceButtonWeights
 import dev.vis.ark.ui.damerauLevenshtein
 import dev.vis.ark.ui.filterSettingsSearch
 import dev.vis.ark.ui.highlightSearchText
@@ -116,5 +118,107 @@ class SettingsHubTest {
         // Exiting SettingsScreen must never steal Back while a sub-screen is active or animating in.
         assertFalse(shouldSettingsHandleBack(isActive = false, hasActiveCategory = true, hasSearchQuery = false))
         assertFalse(shouldSettingsHandleBack(isActive = false, hasActiveCategory = false, hasSearchQuery = true))
+    }
+
+    @Test
+    fun choiceButtonWeightsShowFullLabelsOrFallBackOnTinyScreens() {
+        assertTrue(computeChoiceButtonWeights(emptyList(), 300f, 14f, 2f).isEmpty())
+        assertEquals(listOf(1f, 1f, 1f), computeChoiceButtonWeights(listOf(30f, 30f, 30f), 300f, 14f, 2f))
+
+        // On a standard phone where content width is 308: "2 hours" (78 + 14 = 92) exceeds equal width (75.5),
+        // while "5 min" (62) and "Never" (64) have spare room. Total required width (292) fits in 302, so
+        // weights redistribute proportionally to let "2 hours" display in full without vertical wrapping.
+        val weights = computeChoiceButtonWeights(
+            optionWidthsPx = listOf(48f, 60f, 78f, 50f),
+            availableWidthPx = 308f,
+            horizontalPaddingPx = 14f,
+            spacingPx = 2f,
+        )
+        assertEquals(4, weights.size)
+        assertTrue("Longer '2 hours' should get more weight than '5 min'", weights[2] > weights[0])
+
+        // On a genuinely narrow screen where even redistributed widths cannot fit all 4 labels,
+        // weights fall back to equal 1f so single-line ellipsis renders cleanly.
+        val tiny = computeChoiceButtonWeights(
+            optionWidthsPx = listOf(60f, 70f, 95f, 65f),
+            availableWidthPx = 200f,
+            horizontalPaddingPx = 14f,
+            spacingPx = 2f,
+        )
+        assertEquals(listOf(1f, 1f, 1f, 1f), tiny)
+    }
+
+    @Test
+    fun backgroundPlaySettingIsPortableSearchableAndTranslated() {
+        assertFalse(Prefs.isNonPortableKey("backgroundPlay"))
+        assertTrue(dev.vis.ark.browser.Media.shouldAllowBackgroundPlayback(prefsReady = false, backgroundPlayPref = false))
+        assertTrue(dev.vis.ark.browser.Media.shouldAllowBackgroundPlayback(prefsReady = true, backgroundPlayPref = true))
+        assertFalse(dev.vis.ark.browser.Media.shouldAllowBackgroundPlayback(prefsReady = true, backgroundPlayPref = false))
+
+        val index = buildSettingsSearchIndex()
+        val hits = filterSettingsSearch(index, "background playback")
+        assertTrue(hits.isNotEmpty())
+        val entry = hits.first { it.englishTitle == "Background playback" }
+        assertEquals(SettingsCategory.TABS_SITES, entry.category)
+        assertEquals("sites_background_play", entry.targetKey)
+        assertTrue(entry.toggle != null && entry.onToggle != null)
+
+        val langDir = java.io.File("src/main/assets/lang").takeIf { it.isDirectory }
+            ?: java.io.File("app/src/main/assets/lang")
+        assertTrue("lang directory should exist", langDir.isDirectory)
+        val nonEnglishCodes = Lang.NAMES.keys.filter { it != "en" }
+        for (code in nonEnglishCodes) {
+            val f = java.io.File(langDir, "$code.json")
+            assertTrue("Missing $code.json", f.isFile)
+            val json = org.json.JSONObject(f.readText())
+            assertTrue("$code.json missing Background playback", json.optString("Background playback").isNotBlank())
+            assertTrue(
+                "$code.json missing Background playback subtitle",
+                json.optString("Keep video and audio playing when switching tabs, locking the screen, or leaving Ark").isNotBlank(),
+            )
+        }
+    }
+
+    @Test
+    fun newSpaceDefaultsToOrangeColor() {
+        val color = dev.vis.ark.ui.defaultNewSpaceColor()
+        assertEquals(0xFFEF6C00.toInt(), color)
+        assertTrue(color in dev.vis.ark.data.Spaces.COLORS)
+    }
+
+    @Test
+    fun webMediaControlsResolvePrevNextAndLikeActions() {
+        val siteOnly = dev.vis.ark.browser.resolveMediaCapabilities(
+            geckoFeatures = 0L,
+            siteControls = dev.vis.ark.browser.SiteMediaControls(
+                canPrev = false,
+                canNext = true,
+                canLike = true,
+                liked = true,
+            ),
+        )
+        assertFalse(siteOnly.showPrev)
+        assertTrue(siteOnly.showNext)
+        assertTrue(siteOnly.showLike)
+        assertTrue(siteOnly.liked)
+
+        val actions = dev.vis.ark.browser.buildMediaPlaybackActions(
+            geckoFeatures = 0L,
+            caps = siteOnly,
+            durationMs = 120_000L,
+        )
+        assertTrue((actions and android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT) != 0L)
+        assertFalse((actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L)
+        assertTrue((actions and android.media.session.PlaybackState.ACTION_SEEK_TO) != 0L)
+
+        val geckoBoth = dev.vis.ark.browser.resolveMediaCapabilities(
+            geckoFeatures = org.mozilla.geckoview.MediaSession.Feature.PREVIOUS_TRACK or
+                org.mozilla.geckoview.MediaSession.Feature.NEXT_TRACK,
+            siteControls = dev.vis.ark.browser.SiteMediaControls(canLike = true, liked = false),
+        )
+        assertTrue(geckoBoth.showPrev)
+        assertTrue(geckoBoth.showNext)
+        assertTrue(geckoBoth.showLike)
+        assertFalse(geckoBoth.liked)
     }
 }

@@ -21,6 +21,7 @@ object Spaces {
     )
 
     const val MAX = 5
+    const val DEFAULT_COLOR = 0xFFEF6C00.toInt()
     val COLORS = listOf(0xFF8E3F63, 0xFF3F6FD8, 0xFF00897B, 0xFF43A047, 0xFFF9A825, 0xFFEF6C00, 0xFFE53935, 0xFF8E24AA).map { it.toInt() }
     val list = mutableStateListOf<Space>()
     private var loaded = false

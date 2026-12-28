@@ -1078,6 +1078,7 @@ fun ArkRoot(activity: MainActivity) {
                     factory = { ctx ->
                         PullGeckoView(ctx).also {
                             it.coverUntilFirstPaint(coverColor)
+                            it.useBackend(org.mozilla.geckoview.GeckoView.BACKEND_TEXTURE_VIEW)
                             it.onPull = { d -> pull = d }
                             it.onRelease = { d ->
                                 pull = 0f
@@ -1102,8 +1103,10 @@ fun ArkRoot(activity: MainActivity) {
                             dev.vis.ark.security.WindowSecurityPolicy.shouldSecureSurfaces(),
                         )
                         if (v.autofillEnabled != Prefs.systemAutofill) v.autofillEnabled = Prefs.systemAutofill
-                        // Only a TextureView's picture can be drawn a second time, blurred. Use it only while glass is on.
-                        val backend = if (glass) org.mozilla.geckoview.GeckoView.BACKEND_TEXTURE_VIEW else org.mozilla.geckoview.GeckoView.BACKEND_SURFACE_VIEW
+                        // Always use TextureView (with PullGeckoView's quiet listener wrapper) so GeckoView
+                        // composites inside MainActivity's window instead of punching a SurfaceView hole that
+                        // shows black before first paint and exposes the wallpaper during Predictive Back.
+                        val backend = org.mozilla.geckoview.GeckoView.BACKEND_TEXTURE_VIEW
                         if (v.backend != backend) v.useBackend(backend)
                         val curTab = Browser.current
                         v.pinchToSummarizeEnabled = dev.vis.ark.security.AiSettingsPolicy.canUsePinchToSummarize(Prefs.aiSummary, Prefs.pinchToSummarize, Prefs.aiHidden) &&
@@ -1125,8 +1128,8 @@ fun ArkRoot(activity: MainActivity) {
                         }
                         val s = curTab?.session
                         if (s != null && s.isOpen && !coverUp) {
+                            if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
                             if (v.session !== s) { if (v.session != null) v.releaseSession(); v.setSession(s) }
-                            v.visibility = View.VISIBLE
                         } else {
                             if (v.session != null && (s == null || !s.isOpen || v.session !== s)) v.releaseSession()
                             v.visibility = View.INVISIBLE

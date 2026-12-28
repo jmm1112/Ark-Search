@@ -27,6 +27,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -120,6 +122,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -403,8 +406,8 @@ fun SettingsScreen(
                         add("app_lock_group")
                     }
                     SettingsCategory.TABS_SITES -> listOf(
-                        "sec_tabs", "tabs_sleep", "tabs_sleep_info", "tabs_close_after", "tabs_preconnect", "tabs_keep_position",
-                        "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_desktop", "sites_restore",
+                        "sec_tabs", "tabs_sleep", "tabs_sleep_info", "tabs_close_after", "tabs_preconnect", "tabs_keep_position", "tabs_recent_first",
+                        "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore",
                     )
                     SettingsCategory.DATA_SYNC -> listOf(
                         "sec_stuff", "data_saved", "data_passwords", "data_history", "data_downloads", "data_addons", "data_webapps",
@@ -965,13 +968,23 @@ fun SettingsScreen(
                             }
 
                             item(key = "sec_sites") { SectionLabel("Sites".t) }
-                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, 0, 5, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
-                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, 1, 5, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
-                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = 2, count = 5, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
-                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, 3, 5, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
+                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, 0, 6, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
+                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, 1, 6, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
+                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = 2, count = 6, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
+                            item(key = "sites_background_play") {
+                                ToggleRow(
+                                    title = "Background playback".t,
+                                    checked = Prefs.backgroundPlay,
+                                    index = 3,
+                                    count = 6,
+                                    subtitle = "Keep video and audio playing when switching tabs, locking the screen, or leaving Ark".t,
+                                    modifier = Modifier.testTag("settings_background_play_toggle").settingsPulseHighlight("sites_background_play"),
+                                ) { Prefs.backgroundPlay = it; Browser.applyBackgroundPlay() }
+                            }
+                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, 4, 6, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
                             item(key = "sites_restore") {
                                 ToggleRow(
-                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, 4, 5,
+                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, 5, 6,
                                     if (Prefs.forget) "Off while Forget everything when closed is on".t else null, enabled = !Prefs.forget,
                                     modifier = Modifier.settingsPulseHighlight("sites_restore"),
                                 ) { Prefs.restoreTabs = it }
@@ -1486,6 +1499,25 @@ internal fun SettingBlock(title: String, index: Int, count: Int, modifier: Modif
     }
 }
 
+internal fun computeChoiceButtonWeights(
+    optionWidthsPx: List<Float>,
+    availableWidthPx: Float,
+    horizontalPaddingPx: Float,
+    spacingPx: Float,
+): List<Float> {
+    if (optionWidthsPx.isEmpty()) return emptyList()
+    val n = optionWidthsPx.size
+    if (availableWidthPx <= 0f) return List(n) { 1f }
+    val totalContentWidth = (availableWidthPx - spacingPx * (n - 1).coerceAtLeast(0)).coerceAtLeast(1f)
+    val requiredWidths = optionWidthsPx.map { it.coerceAtLeast(0f) + horizontalPaddingPx }
+    val equalWidth = totalContentWidth / n
+    if (requiredWidths.all { it <= equalWidth }) return List(n) { 1f }
+    val totalRequired = requiredWidths.sum()
+    if (totalRequired > totalContentWidth) return List(n) { 1f }
+    val extraPerButton = (totalContentWidth - totalRequired) / n
+    return requiredWidths.map { ((it + extraPerButton) / totalContentWidth).coerceAtLeast(0.01f) }
+}
+
 @Composable
 internal fun ChoiceGroup(
     title: String,
@@ -1498,19 +1530,58 @@ internal fun ChoiceGroup(
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
 ) {
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     SettingBlock(title, index, count, modifier = modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            options.forEachIndexed { i, o ->
-                ToggleButton(
-                    checked = i == selected, onCheckedChange = { onSelect(i) }, enabled = enabled,
-                    colors = arkGlassToggleButtonColors(),
-                    shapes = when (i) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    modifier = if (optionTagPrefix != null) Modifier.weight(1f).testTag("${optionTagPrefix}_$i") else Modifier.weight(1f),
-                ) { Text(o, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val horizontalPad = 6.dp
+            val weights = remember(options, constraints.maxWidth, labelStyle, density) {
+                val measuredWidths = options.map { option ->
+                    textMeasurer.measure(
+                        text = option,
+                        style = labelStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    ).size.width.toFloat()
+                }
+                val padAndSlackPx = with(density) { (horizontalPad * 2 + 2.dp).toPx() }
+                val spacingPx = with(density) { ButtonGroupDefaults.ConnectedSpaceBetween.toPx() }
+                computeChoiceButtonWeights(
+                    optionWidthsPx = measuredWidths,
+                    availableWidthPx = constraints.maxWidth.toFloat(),
+                    horizontalPaddingPx = padAndSlackPx,
+                    spacingPx = spacingPx,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                options.forEachIndexed { i, o ->
+                    val w = weights.getOrElse(i) { 1f }
+                    ToggleButton(
+                        checked = i == selected,
+                        onCheckedChange = { onSelect(i) },
+                        enabled = enabled,
+                        colors = arkGlassToggleButtonColors(),
+                        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        modifier = if (optionTagPrefix != null) Modifier.weight(w).testTag("${optionTagPrefix}_$i") else Modifier.weight(w),
+                    ) {
+                        Text(
+                            text = o,
+                            style = labelStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }

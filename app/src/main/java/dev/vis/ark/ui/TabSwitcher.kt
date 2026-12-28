@@ -1928,6 +1928,8 @@ private fun SpaceActionsSheetContent(
     }
 }
 
+internal fun defaultNewSpaceColor(): Int = dev.vis.ark.data.Spaces.DEFAULT_COLOR
+
 /** New space ([sp] null) or edit one inside an Ark bottom sheet with live preview and quick-pick emojis. */
 @Composable
 private fun SpaceEditorSheetContent(sp: dev.vis.ark.data.Spaces.Space?, onDone: () -> Unit) {
@@ -1936,7 +1938,7 @@ private fun SpaceEditorSheetContent(sp: dev.vis.ark.data.Spaces.Space?, onDone: 
     var name by remember(sp?.id) { mutableStateOf(sp?.name ?: "") }
     var emoji by remember(sp?.id) { mutableStateOf(sp?.emoji ?: "") }
     var color by remember(sp?.id) {
-        mutableStateOf(sp?.color ?: SPACE_COLORS[(dev.vis.ark.data.Spaces.list.size + 1) % SPACE_COLORS.size])
+        mutableStateOf(sp?.color ?: defaultNewSpaceColor())
     }
     val previewColor = Color(color)
     val previewName = name.trim().ifBlank { "Space".t }

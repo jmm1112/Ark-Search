@@ -397,7 +397,11 @@ object Browser {
             BrowseForMe.sessionFor(q, t.private, t.browseEngineId)
             if (t === current) {
                 t.session?.takeIf { it.isOpen }?.let {
-                    if (!Media.playsIn(t)) it.setActive(false)
+                    val keepPlaying = bgPlayEnabled() && Media.playsIn(t)
+                    if (!keepPlaying) {
+                        if (Media.playsIn(t)) Media.pauseTab(t)
+                        it.setActive(false)
+                    }
                     it.setFocused(false)
                     it.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
                 }
@@ -503,7 +507,8 @@ object Browser {
     /** A background tab's audio paused or stopped: if it's still not the front tab after a moment, let it go inactive. */
     fun mediaIdle(t: Tab) {
         main.postDelayed({
-            if (t !== current && !Media.playsIn(t)) t.session?.takeIf { it.isOpen }?.setActive(false)
+            val keepActive = (t === current && foreground) || (bgPlayEnabled() && Media.playsIn(t))
+            if (!keepActive) t.session?.takeIf { it.isOpen }?.setActive(false)
         }, 1_500)
     }
 
@@ -511,7 +516,11 @@ object Browser {
         val old = current
         if (handover && t !== old && old in tabs) return
         if (old != null && old !== t) old.session?.takeIf { it.isOpen }?.let {
-            if (!Media.playsIn(old)) it.setActive(false)
+            val keepPlaying = bgPlayEnabled() && Media.playsIn(old)
+            if (!keepPlaying) {
+                if (Media.playsIn(old)) Media.pauseTab(old)
+                it.setActive(false)
+            }
             it.setFocused(false); it.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
             Engine.runtime.webExtensionController.setTabActive(it, false)
         }
@@ -985,11 +994,30 @@ object Browser {
     /** The page that was in front when Ark went to the background, told it is no longer visible. */
     private var dimmed: GeckoSession? = null
     private var foreground = true
+    internal val isForeground: Boolean get() = foreground
+
+    private fun bgPlayEnabled(): Boolean = !Prefs.isReady || Prefs.backgroundPlay
+
+    /** Applies updated [Prefs.backgroundPlay] to all open sessions, background media, and the helper extension. */
+    fun applyBackgroundPlay() {
+        val enabled = bgPlayEnabled()
+        tabs.forEach { t ->
+            t.session?.settings?.setSuspendMediaWhenInactive(!enabled)
+            if (!enabled && t !== current) {
+                Media.pauseTab(t)
+                t.session?.takeIf { it.isOpen }?.setActive(false)
+            }
+        }
+        if (!enabled && !foreground) {
+            Media.pauseAll()
+        }
+        Engine.pushMediaConfig()
+    }
 
     /**
      * Ark left the screen. The page in front is told it's hidden, so its timers, animations and rendering
-     * stop costing battery, unless it's playing, on a call or in full screen, or [keepActive] says a system
-     * sheet that the page itself asked for (a file picker, a passkey prompt) is what covered it.
+     * stop costing battery, unless it's playing (with Background playback enabled), on a call or in full screen,
+     * or [keepActive] says a system sheet that the page itself asked for (a file picker, a passkey prompt) is what covered it.
      */
     fun onBackground(keepActive: Boolean) {
         if (!initialized) return
@@ -999,9 +1027,13 @@ object Browser {
         main.removeCallbacks(sleeper)
         main.removeCallbacks(backgroundSleeper)
         main.postDelayed(backgroundSleeper, 5 * MINUTE + 5_000)
-        val t = current ?: return
+        val t = current
+        if (!bgPlayEnabled() && !keepActive && t?.mediaRecording != true) {
+            Media.pauseAll()
+        }
+        if (t == null) return
         val s = t.session ?: return
-        if (keepActive || !s.isOpen || t.fullscreen || t.mediaRecording || Media.holds(t, false)) return
+        if (keepActive || !s.isOpen || t.fullscreen || t.mediaRecording || (bgPlayEnabled() && Media.holds(t, false))) return
         s.setActive(false)
         dimmed = s
     }
@@ -1179,7 +1211,7 @@ object Browser {
             .usePrivateMode(t.private)
             .contextId(if (t.private) null else dev.vis.ark.data.Profiles.contextId())
             .useTrackingProtection(Prefs.etp != 0)
-            .suspendMediaWhenInactive(false)
+            .suspendMediaWhenInactive(!bgPlayEnabled())
             .userAgentMode(if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .userAgentOverride(Engine.userAgent(t.desktop))

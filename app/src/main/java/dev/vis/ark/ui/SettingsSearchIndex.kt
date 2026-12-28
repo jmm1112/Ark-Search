@@ -615,6 +615,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         status = { when (Prefs.autoplay) { 0 -> "Allow".t; 2 -> "Block".t; else -> "No sound".t } },
     ))
     add(SettingsSearchEntry(
+        title = "Background playback".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "background play playback audio video youtube music screen lock switch tabs",
+        targetKey = "sites_background_play", englishTitle = "Background playback",
+        toggle = { Prefs.backgroundPlay },
+        onToggle = { on, _ -> Prefs.backgroundPlay = on; Browser.applyBackgroundPlay() },
+    ))
+    add(SettingsSearchEntry(
         title = "Desktop site by default".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
         keywords = "user agent desktop mode pc",
         targetKey = "sites_desktop", englishTitle = "Desktop site by default",

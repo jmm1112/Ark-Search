@@ -190,6 +190,8 @@
   let snifferEnabled = true;
   let mseEnabled = true;
   let mseReg = null;
+  let bgPlayEnabled = true;
+  let bgPlayReg = null;
   const tabMetaCache = new Map(); // tabId -> { url, incognito, ts }
   const reqReferers = new Map();  // requestId -> { referer, origin }
   const recentSent = new Map();   // "tabId|url" -> ts
@@ -211,6 +213,58 @@
       try { await mseReg.unregister(); } catch (e) {}
       mseReg = null;
     }
+  };
+
+  const SET_BGPLAY = function (enabled) {
+    window.__arkBgPlayInitial = enabled;
+    if (!window.__arkBgPlayInstalled) return enabled ? "missing" : "ok";
+    try { window.dispatchEvent(new CustomEvent("ark-bgplay-config", { detail: { enabled } })); } catch (e) {}
+    return "ok";
+  };
+
+  const syncBgPlayScript = async (broadcast) => {
+    if (bgPlayEnabled && !bgPlayReg) {
+      try {
+        bgPlayReg = await browser.contentScripts.register({
+          matches: ["<all_urls>"],
+          js: [{ file: "/bgplay.js" }],
+          allFrames: true,
+          matchAboutBlank: false,
+          runAt: "document_start",
+          world: "MAIN",
+        });
+      } catch (e) {}
+    } else if (!bgPlayEnabled && bgPlayReg) {
+      try { await bgPlayReg.unregister(); } catch (e) {}
+      bgPlayReg = null;
+    }
+    if (!broadcast || !browser.tabs || !browser.scripting) return;
+    try {
+      const tabs = await browser.tabs.query({});
+      for (const t of tabs) {
+        if (!t || t.id == null || !/^https?:/.test(t.url || "")) continue;
+        try {
+          const res = await browser.scripting.executeScript({
+            target: { tabId: t.id, allFrames: true },
+            world: "MAIN",
+            injectImmediately: true,
+            func: SET_BGPLAY,
+            args: [bgPlayEnabled],
+          });
+          if (bgPlayEnabled) {
+            const missingFrames = (res || []).filter(r => r && r.result === "missing").map(r => r.frameId);
+            if (missingFrames.length) {
+              await browser.scripting.executeScript({
+                target: { tabId: t.id, frameIds: missingFrames },
+                world: "MAIN",
+                injectImmediately: true,
+                files: ["/bgplay.js"],
+              });
+            }
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
   };
 
   const getTabInfo = async (tabId) => {
@@ -433,6 +487,7 @@
     try { port = browser.runtime.connectNative("arkbg"); } catch (e) { retry(); return; }
     bgPort = port;
     syncMseScript();
+    syncBgPlayScript(false);
     port.onMessage.addListener(async (m) => {
       if (!m) return;
       if (m.type === "curtain") { curtain(m.rules); return; }
@@ -441,7 +496,11 @@
       if (m.type === "mediaConfig") {
         snifferEnabled = m.sniffer !== false;
         mseEnabled = m.mse !== false;
+        const nextBgPlay = m.backgroundPlay !== false;
+        const bgChanged = nextBgPlay !== bgPlayEnabled;
+        bgPlayEnabled = nextBgPlay;
         syncMseScript();
+        syncBgPlayScript(bgChanged);
         return;
       }
       if (m.type === "exportCookies") { exportCookiesFor(port, m); return; }
@@ -464,5 +523,6 @@
   // The app registers its side of the port a moment after the extension starts, so keep trying.
   const retry = () => { if (++tries < 60) setTimeout(connect, 1000); };
   syncMseScript();
+  syncBgPlayScript(false);
   connect();
 })();

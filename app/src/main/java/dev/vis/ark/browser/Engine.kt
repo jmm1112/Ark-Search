@@ -800,7 +800,7 @@ object Engine {
         Fire.post(org.json.JSONObject().put("type", "curtain").put("rules", rules))
     }
 
-    /** Pushes Media Downloader sniffer & MSE capture toggles to the helper extension's background script. */
+    /** Pushes Media Downloader sniffer, MSE capture, and background playback toggles to the helper extension's background script. */
     fun pushMediaConfig() {
         if (!Prefs.isReady) return
         Fire.post(
@@ -808,6 +808,7 @@ object Engine {
                 .put("type", "mediaConfig")
                 .put("sniffer", Prefs.mediaSnifferEnabled)
                 .put("mse", Prefs.mediaMseCaptureEnabled)
+                .put("backgroundPlay", Prefs.backgroundPlay)
         )
     }
 
