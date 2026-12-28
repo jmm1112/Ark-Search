@@ -3,6 +3,9 @@ package dev.vis.ark.player
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -450,15 +453,98 @@ object PlayerPrefs {
     private const val KEY_LM_AUDIO_SECTION = "local_media_audio_section"
     private const val KEY_LM_PLAYLISTS = "local_media_playlists"
     private const val KEY_UPDATED_AT = "sync_updated_at"
+    private const val KEY_SCALAR_META = "sync_scalar_meta"
     private const val KEY_RESUME_PREFIX = "resume_"
     private const val KEY_RESUME_ORDER = "resume_keys"
     private const val MAX_RESUME_ENTRIES = 120
 
+    private const val SCALAR_VIDEO_SPEED = "videoSpeed"
+    private const val SCALAR_AUDIO_SPEED = "audioSpeed"
+    private const val SCALAR_AUDIO_PITCH = "audioPitch"
+    private const val SCALAR_SCALE_MODE = "scaleMode"
+    private const val SCALAR_REPEAT_MODE = "repeatMode"
+    private const val SCALAR_SHUFFLE = "shuffle"
+    private const val SCALAR_BG_VIDEO_AUDIO = "bgVideoAudio"
+    private const val SCALAR_EQ_ENABLED = "eqEnabled"
+    private const val SCALAR_EQ_PRESET = "eqPreset"
+    private const val SCALAR_EQ_BANDS = "eqBands"
+    private const val SCALAR_BASS_BOOST = "bassBoost"
+    private const val SCALAR_VISIBLE_CONTROLS = "videoVisibleControls"
+    private const val SCALAR_PREV_NEXT_AS_SKIP = "videoPrevNextAsSkip"
+    private const val SCALAR_LM_VIDEO_VIEW = "localMediaVideoView"
+    private const val SCALAR_LM_SORT = "localMediaSort"
+    private const val SCALAR_LM_AUDIO_SECTION = "localMediaAudioSection"
+
+    private val SCALAR_TO_SP_KEY = mapOf(
+        SCALAR_VIDEO_SPEED to KEY_VIDEO_SPEED,
+        SCALAR_AUDIO_SPEED to KEY_AUDIO_SPEED,
+        SCALAR_AUDIO_PITCH to KEY_AUDIO_PITCH,
+        SCALAR_SCALE_MODE to KEY_SCALE_MODE,
+        SCALAR_REPEAT_MODE to KEY_REPEAT_MODE,
+        SCALAR_SHUFFLE to KEY_SHUFFLE,
+        SCALAR_BG_VIDEO_AUDIO to KEY_BG_VIDEO_AUDIO,
+        SCALAR_EQ_ENABLED to KEY_EQ_ENABLED,
+        SCALAR_EQ_PRESET to KEY_EQ_PRESET,
+        SCALAR_EQ_BANDS to KEY_EQ_BANDS,
+        SCALAR_BASS_BOOST to KEY_BASS_BOOST,
+        SCALAR_VISIBLE_CONTROLS to KEY_VISIBLE_CONTROLS,
+        SCALAR_PREV_NEXT_AS_SKIP to KEY_PREV_NEXT_AS_SKIP,
+        SCALAR_LM_VIDEO_VIEW to KEY_LM_VIDEO_VIEW,
+        SCALAR_LM_SORT to KEY_LM_SORT,
+        SCALAR_LM_AUDIO_SECTION to KEY_LM_AUDIO_SECTION,
+    )
+
+    private val _syncRevision = MutableStateFlow(0)
+    val syncRevision: StateFlow<Int> = _syncRevision.asStateFlow()
+
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    private fun touchAndNotify(ctx: Context) {
-        prefs(ctx).edit().putLong(KEY_UPDATED_AT, System.currentTimeMillis()).apply()
+    private fun readScalarTimestamps(ctx: Context): LinkedHashMap<String, Long> {
+        val p = prefs(ctx)
+        val out = LinkedHashMap<String, Long>()
+        val raw = p.getString(KEY_SCALAR_META, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val obj = org.json.JSONObject(raw)
+                obj.keys().forEach { k ->
+                    if (k in SCALAR_TO_SP_KEY) {
+                        val ts = obj.optLong(k, 0L)
+                        if (ts > 0L) out[k] = ts
+                    }
+                }
+            }
+        }
+        val legacyAt = p.getLong(KEY_UPDATED_AT, 0L)
+        if (legacyAt > 0L) {
+            SCALAR_TO_SP_KEY.forEach { (scalarKey, spKey) ->
+                if (scalarKey !in out && p.contains(spKey)) {
+                    out[scalarKey] = legacyAt
+                }
+            }
+        }
+        return out
+    }
+
+    private fun encodeScalarTimestamps(map: Map<String, Long>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (k, ts) ->
+            if (k in SCALAR_TO_SP_KEY && ts > 0L) obj.put(k, ts)
+        }
+        return obj.toString()
+    }
+
+    private fun touchScalarAndNotify(ctx: Context, scalarKey: String) {
+        val p = prefs(ctx)
+        val meta = readScalarTimestamps(ctx)
+        val now = System.currentTimeMillis()
+        val next = maxOf(now, (meta[scalarKey] ?: 0L) + 1L)
+        meta[scalarKey] = next
+        val maxAt = maxOf(p.getLong(KEY_UPDATED_AT, 0L), next)
+        p.edit()
+            .putString(KEY_SCALAR_META, encodeScalarTimestamps(meta))
+            .putLong(KEY_UPDATED_AT, maxAt)
+            .apply()
         runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
     }
 
@@ -467,19 +553,19 @@ object PlayerPrefs {
     fun getVideoSpeed(ctx: Context): Float = prefs(ctx).getFloat(KEY_VIDEO_SPEED, 1f).coerceIn(0.25f, 3f)
     fun setVideoSpeed(ctx: Context, speed: Float) {
         prefs(ctx).edit().putFloat(KEY_VIDEO_SPEED, speed.coerceIn(0.25f, 3f)).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_VIDEO_SPEED)
     }
 
     fun getAudioSpeed(ctx: Context): Float = prefs(ctx).getFloat(KEY_AUDIO_SPEED, 1f).coerceIn(0.5f, 2.5f)
     fun setAudioSpeed(ctx: Context, speed: Float) {
         prefs(ctx).edit().putFloat(KEY_AUDIO_SPEED, speed.coerceIn(0.5f, 2.5f)).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_AUDIO_SPEED)
     }
 
     fun getAudioPitch(ctx: Context): Float = prefs(ctx).getFloat(KEY_AUDIO_PITCH, 1f).coerceIn(0.5f, 2f)
     fun setAudioPitch(ctx: Context, pitch: Float) {
         prefs(ctx).edit().putFloat(KEY_AUDIO_PITCH, pitch.coerceIn(0.5f, 2f)).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_AUDIO_PITCH)
     }
 
     fun getScaleMode(ctx: Context): VideoScaleMode {
@@ -489,7 +575,7 @@ object PlayerPrefs {
 
     fun setScaleMode(ctx: Context, mode: VideoScaleMode) {
         prefs(ctx).edit().putString(KEY_SCALE_MODE, mode.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_SCALE_MODE)
     }
 
     fun getRepeatMode(ctx: Context): AudioRepeatMode {
@@ -499,19 +585,19 @@ object PlayerPrefs {
 
     fun setRepeatMode(ctx: Context, mode: AudioRepeatMode) {
         prefs(ctx).edit().putString(KEY_REPEAT_MODE, mode.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_REPEAT_MODE)
     }
 
     fun getShuffle(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SHUFFLE, false)
     fun setShuffle(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_SHUFFLE, enabled).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_SHUFFLE)
     }
 
     fun getBackgroundVideoAudio(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_BG_VIDEO_AUDIO, false)
     fun setBackgroundVideoAudio(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_BG_VIDEO_AUDIO, enabled).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_BG_VIDEO_AUDIO)
     }
 
     fun getVisibleVideoControls(ctx: Context): Set<VideoPlayerControl> {
@@ -523,7 +609,7 @@ object PlayerPrefs {
 
     fun setVisibleVideoControls(ctx: Context, controls: Set<VideoPlayerControl>) {
         prefs(ctx).edit().putString(KEY_VISIBLE_CONTROLS, controls.joinToString(",") { it.id }).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_VISIBLE_CONTROLS)
     }
 
     fun getVideoPrevNextAsSkip(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_PREV_NEXT_AS_SKIP, false)
@@ -532,7 +618,7 @@ object PlayerPrefs {
             .putBoolean(KEY_PREV_NEXT_AS_SKIP, enabled)
             .putBoolean(KEY_SKIP_AS_PREV_NEXT, !enabled)
             .apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_PREV_NEXT_AS_SKIP)
         runCatching { ArkVideoHub.reloadFromPrefsIfActive(ctx) }
     }
 
@@ -544,7 +630,7 @@ object PlayerPrefs {
     fun getEqEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_EQ_ENABLED, false)
     fun setEqEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_EQ_ENABLED, enabled).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_EQ_ENABLED)
     }
 
     fun getEqPreset(ctx: Context): EqPreset {
@@ -554,7 +640,7 @@ object PlayerPrefs {
 
     fun setEqPreset(ctx: Context, preset: EqPreset) {
         prefs(ctx).edit().putString(KEY_EQ_PRESET, preset.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_EQ_PRESET)
     }
 
     fun getEqBands(ctx: Context, count: Int): List<Int> {
@@ -565,13 +651,13 @@ object PlayerPrefs {
 
     fun setEqBands(ctx: Context, bands: List<Int>) {
         prefs(ctx).edit().putString(KEY_EQ_BANDS, bands.joinToString(",")).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_EQ_BANDS)
     }
 
     fun getBassBoost(ctx: Context): Int = prefs(ctx).getInt(KEY_BASS_BOOST, 0).coerceIn(0, 1000)
     fun setBassBoost(ctx: Context, strength: Int) {
         prefs(ctx).edit().putInt(KEY_BASS_BOOST, strength.coerceIn(0, 1000)).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_BASS_BOOST)
     }
 
     fun getLocalMediaVideoView(ctx: Context): LocalMediaVideoView {
@@ -580,7 +666,7 @@ object PlayerPrefs {
     }
     fun setLocalMediaVideoView(ctx: Context, view: LocalMediaVideoView) {
         prefs(ctx).edit().putString(KEY_LM_VIDEO_VIEW, view.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_LM_VIDEO_VIEW)
     }
 
     fun getLocalMediaSort(ctx: Context): LocalMediaSort {
@@ -589,7 +675,7 @@ object PlayerPrefs {
     }
     fun setLocalMediaSort(ctx: Context, sort: LocalMediaSort) {
         prefs(ctx).edit().putString(KEY_LM_SORT, sort.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_LM_SORT)
     }
 
     fun getLocalMediaAudioSection(ctx: Context): LocalMediaAudioSection {
@@ -598,7 +684,7 @@ object PlayerPrefs {
     }
     fun setLocalMediaAudioSection(ctx: Context, section: LocalMediaAudioSection) {
         prefs(ctx).edit().putString(KEY_LM_AUDIO_SECTION, section.name).apply()
-        touchAndNotify(ctx)
+        touchScalarAndNotify(ctx, SCALAR_LM_AUDIO_SECTION)
     }
 
     private fun readAllPlaylists(ctx: Context): List<LocalMediaPlaylist> =
@@ -608,10 +694,8 @@ object PlayerPrefs {
         readAllPlaylists(ctx).filterNot { it.deleted }.sortedBy { it.name.lowercase() }
 
     private fun saveAllPlaylists(ctx: Context, playlists: List<LocalMediaPlaylist>) {
-        val now = System.currentTimeMillis()
         prefs(ctx).edit()
             .putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(playlists))
-            .putLong(KEY_UPDATED_AT, now)
             .apply()
         runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
     }
@@ -734,7 +818,6 @@ object PlayerPrefs {
         prefs(ctx).edit()
             .putStringSet(KEY_FAVORITES, active)
             .putString(KEY_FAV_META, encodeFavoriteStates(states))
-            .putLong(KEY_UPDATED_AT, now)
             .apply()
         runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
         return added
@@ -755,26 +838,31 @@ object PlayerPrefs {
                     .put("at", entry.updatedAt),
             )
         }
+        val scalarMeta = readScalarTimestamps(ctx)
+        val scalarMetaObj = org.json.JSONObject()
+        scalarMeta.forEach { (k, ts) -> scalarMetaObj.put(k, ts) }
+        val maxScalarAt = maxOf(p.getLong(KEY_UPDATED_AT, 0L), scalarMeta.values.maxOrNull() ?: 0L)
         val bandsRaw = p.getString(KEY_EQ_BANDS, "").orEmpty()
         return org.json.JSONObject()
-            .put("updatedAt", p.getLong(KEY_UPDATED_AT, 0L))
-            .put("videoSpeed", getVideoSpeed(ctx).toDouble())
-            .put("audioSpeed", getAudioSpeed(ctx).toDouble())
-            .put("audioPitch", getAudioPitch(ctx).toDouble())
-            .put("scaleMode", getScaleMode(ctx).name)
-            .put("repeatMode", getRepeatMode(ctx).name)
-            .put("shuffle", getShuffle(ctx))
-            .put("bgVideoAudio", getBackgroundVideoAudio(ctx))
-            .put("eqEnabled", getEqEnabled(ctx))
-            .put("eqPreset", getEqPreset(ctx).name)
-            .put("eqBands", bandsRaw)
-            .put("bassBoost", getBassBoost(ctx))
-            .put("videoVisibleControls", getVisibleVideoControls(ctx).joinToString(",") { it.id })
+            .put("updatedAt", maxScalarAt)
+            .put("scalarTimestamps", scalarMetaObj)
+            .put(SCALAR_VIDEO_SPEED, getVideoSpeed(ctx).toDouble())
+            .put(SCALAR_AUDIO_SPEED, getAudioSpeed(ctx).toDouble())
+            .put(SCALAR_AUDIO_PITCH, getAudioPitch(ctx).toDouble())
+            .put(SCALAR_SCALE_MODE, getScaleMode(ctx).name)
+            .put(SCALAR_REPEAT_MODE, getRepeatMode(ctx).name)
+            .put(SCALAR_SHUFFLE, getShuffle(ctx))
+            .put(SCALAR_BG_VIDEO_AUDIO, getBackgroundVideoAudio(ctx))
+            .put(SCALAR_EQ_ENABLED, getEqEnabled(ctx))
+            .put(SCALAR_EQ_PRESET, getEqPreset(ctx).name)
+            .put(SCALAR_EQ_BANDS, bandsRaw)
+            .put(SCALAR_BASS_BOOST, getBassBoost(ctx))
+            .put(SCALAR_VISIBLE_CONTROLS, getVisibleVideoControls(ctx).joinToString(",") { it.id })
             .put("videoSkipAsPrevNext", getVideoSkipAsPrevNext(ctx))
-            .put("videoPrevNextAsSkip", getVideoPrevNextAsSkip(ctx))
-            .put("localMediaVideoView", getLocalMediaVideoView(ctx).name)
-            .put("localMediaSort", getLocalMediaSort(ctx).name)
-            .put("localMediaAudioSection", getLocalMediaAudioSection(ctx).name)
+            .put(SCALAR_PREV_NEXT_AS_SKIP, getVideoPrevNextAsSkip(ctx))
+            .put(SCALAR_LM_VIDEO_VIEW, getLocalMediaVideoView(ctx).name)
+            .put(SCALAR_LM_SORT, getLocalMediaSort(ctx).name)
+            .put(SCALAR_LM_AUDIO_SECTION, getLocalMediaAudioSection(ctx).name)
             .put("localMediaPlaylists", org.json.JSONArray(LocalMediaUtils.encodePlaylists(readAllPlaylists(ctx))))
             .put("favorites", favs)
             .put("favoriteStates", favStatesObj)
@@ -784,10 +872,90 @@ object PlayerPrefs {
     fun importSyncJson(ctx: Context, o: org.json.JSONObject, forceReplace: Boolean = false) {
         val localAt = getUpdatedAt(ctx)
         val remoteAt = o.optLong("updatedAt", 0L)
-        val applyScalars = forceReplace || remoteAt >= localAt
-        var anyUpdated = false
+        val applyLegacyFavs = forceReplace || remoteAt >= localAt
+        val p = prefs(ctx)
+        val localScalarValues = LinkedHashMap<String, Any>().apply {
+            put(SCALAR_VIDEO_SPEED, getVideoSpeed(ctx))
+            put(SCALAR_AUDIO_SPEED, getAudioSpeed(ctx))
+            put(SCALAR_AUDIO_PITCH, getAudioPitch(ctx))
+            put(SCALAR_SCALE_MODE, getScaleMode(ctx).name)
+            put(SCALAR_REPEAT_MODE, getRepeatMode(ctx).name)
+            put(SCALAR_SHUFFLE, getShuffle(ctx))
+            put(SCALAR_BG_VIDEO_AUDIO, getBackgroundVideoAudio(ctx))
+            put(SCALAR_EQ_ENABLED, getEqEnabled(ctx))
+            put(SCALAR_EQ_PRESET, getEqPreset(ctx).name)
+            put(SCALAR_EQ_BANDS, p.getString(KEY_EQ_BANDS, "").orEmpty())
+            put(SCALAR_BASS_BOOST, getBassBoost(ctx))
+            put(SCALAR_VISIBLE_CONTROLS, getVisibleVideoControls(ctx).joinToString(",") { it.id })
+            put(SCALAR_PREV_NEXT_AS_SKIP, getVideoPrevNextAsSkip(ctx))
+            put(SCALAR_LM_VIDEO_VIEW, getLocalMediaVideoView(ctx).name)
+            put(SCALAR_LM_SORT, getLocalMediaSort(ctx).name)
+            put(SCALAR_LM_AUDIO_SECTION, getLocalMediaAudioSection(ctx).name)
+        }
+        val localScalarTs = readScalarTimestamps(ctx)
 
-        val ed = prefs(ctx).edit()
+        val remoteScalarValues = LinkedHashMap<String, Any>()
+        if (o.has(SCALAR_VIDEO_SPEED)) remoteScalarValues[SCALAR_VIDEO_SPEED] = o.optDouble(SCALAR_VIDEO_SPEED, 1.0).toFloat().coerceIn(0.25f, 3f)
+        if (o.has(SCALAR_AUDIO_SPEED)) remoteScalarValues[SCALAR_AUDIO_SPEED] = o.optDouble(SCALAR_AUDIO_SPEED, 1.0).toFloat().coerceIn(0.5f, 2.5f)
+        if (o.has(SCALAR_AUDIO_PITCH)) remoteScalarValues[SCALAR_AUDIO_PITCH] = o.optDouble(SCALAR_AUDIO_PITCH, 1.0).toFloat().coerceIn(0.5f, 2f)
+        o.optString(SCALAR_SCALE_MODE).takeIf { it.isNotBlank() && VideoScaleMode.entries.any { m -> m.name == it } }?.let {
+            remoteScalarValues[SCALAR_SCALE_MODE] = it
+        }
+        o.optString(SCALAR_REPEAT_MODE).takeIf { it.isNotBlank() && AudioRepeatMode.entries.any { m -> m.name == it } }?.let {
+            remoteScalarValues[SCALAR_REPEAT_MODE] = it
+        }
+        if (o.has(SCALAR_SHUFFLE)) remoteScalarValues[SCALAR_SHUFFLE] = o.optBoolean(SCALAR_SHUFFLE)
+        if (o.has(SCALAR_BG_VIDEO_AUDIO)) remoteScalarValues[SCALAR_BG_VIDEO_AUDIO] = o.optBoolean(SCALAR_BG_VIDEO_AUDIO)
+        if (o.has(SCALAR_EQ_ENABLED)) remoteScalarValues[SCALAR_EQ_ENABLED] = o.optBoolean(SCALAR_EQ_ENABLED)
+        o.optString(SCALAR_EQ_PRESET).takeIf { it.isNotBlank() && EqPreset.entries.any { pr -> pr.name == it } }?.let {
+            remoteScalarValues[SCALAR_EQ_PRESET] = it
+        }
+        if (o.has(SCALAR_EQ_BANDS)) remoteScalarValues[SCALAR_EQ_BANDS] = o.optString(SCALAR_EQ_BANDS)
+        if (o.has(SCALAR_BASS_BOOST)) remoteScalarValues[SCALAR_BASS_BOOST] = o.optInt(SCALAR_BASS_BOOST, 0).coerceIn(0, 1000)
+        if (o.has(SCALAR_VISIBLE_CONTROLS)) {
+            val ids = o.optString(SCALAR_VISIBLE_CONTROLS, "")
+                .split(",")
+                .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
+            remoteScalarValues[SCALAR_VISIBLE_CONTROLS] = ids.joinToString(",")
+        }
+        if (o.has(SCALAR_PREV_NEXT_AS_SKIP)) {
+            remoteScalarValues[SCALAR_PREV_NEXT_AS_SKIP] = o.optBoolean(SCALAR_PREV_NEXT_AS_SKIP)
+        } else if (o.has("videoSkipAsPrevNext")) {
+            remoteScalarValues[SCALAR_PREV_NEXT_AS_SKIP] = !o.optBoolean("videoSkipAsPrevNext")
+        }
+        o.optString(SCALAR_LM_VIDEO_VIEW).takeIf { v -> LocalMediaVideoView.entries.any { it.name == v } }?.let {
+            remoteScalarValues[SCALAR_LM_VIDEO_VIEW] = it
+        }
+        o.optString(SCALAR_LM_SORT).takeIf { v -> LocalMediaSort.entries.any { it.name == v } }?.let {
+            remoteScalarValues[SCALAR_LM_SORT] = it
+        }
+        o.optString(SCALAR_LM_AUDIO_SECTION).takeIf { v -> LocalMediaAudioSection.entries.any { it.name == v } }?.let {
+            remoteScalarValues[SCALAR_LM_AUDIO_SECTION] = it
+        }
+
+        val remoteTsObj = o.optJSONObject("scalarTimestamps")
+        val remoteScalarTs = LinkedHashMap<String, Long>()
+        remoteScalarValues.keys.forEach { k ->
+            val ts = when {
+                remoteTsObj == null -> remoteAt.coerceAtLeast(0L)
+                remoteTsObj.has(k) -> remoteTsObj.optLong(k, 0L)
+                k == SCALAR_PREV_NEXT_AS_SKIP && remoteTsObj.has("videoSkipAsPrevNext") ->
+                    remoteTsObj.optLong("videoSkipAsPrevNext", 0L)
+                else -> 0L
+            }
+            if (ts > 0L) remoteScalarTs[k] = ts
+        }
+
+        val mergedScalars = dev.vis.ark.sync.LocalSyncMerge.mergePlayerScalars(
+            localValues = localScalarValues,
+            localTimestamps = localScalarTs,
+            remoteValues = remoteScalarValues,
+            remoteTimestamps = remoteScalarTs,
+            forceReplace = forceReplace,
+        )
+
+        val ed = p.edit()
+        var anyUpdated = false
         if (forceReplace) {
             val replacedStates = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
             val remoteStatesObj = o.optJSONObject("favoriteStates")
@@ -833,7 +1001,7 @@ object PlayerPrefs {
                     ed.putString(KEY_FAV_META, encodeFavoriteStates(merged))
                     anyUpdated = true
                 }
-            } else if (applyScalars && o.has("favorites")) {
+            } else if (applyLegacyFavs && o.has("favorites")) {
                 val legacyRemote = LinkedHashMap<String, dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry>()
                 val ts = remoteAt.coerceAtLeast(1L)
                 o.optJSONArray("favorites")?.let { arr ->
@@ -853,49 +1021,39 @@ object PlayerPrefs {
             }
         }
 
-        if (applyScalars) {
-            if (o.has("videoSpeed")) ed.putFloat(KEY_VIDEO_SPEED, o.optDouble("videoSpeed", 1.0).toFloat().coerceIn(0.25f, 3f))
-            if (o.has("audioSpeed")) ed.putFloat(KEY_AUDIO_SPEED, o.optDouble("audioSpeed", 1.0).toFloat().coerceIn(0.5f, 2.5f))
-            if (o.has("audioPitch")) ed.putFloat(KEY_AUDIO_PITCH, o.optDouble("audioPitch", 1.0).toFloat().coerceIn(0.5f, 2f))
-            o.optString("scaleMode").takeIf { it.isNotBlank() && VideoScaleMode.entries.any { m -> m.name == it } }?.let {
-                ed.putString(KEY_SCALE_MODE, it)
+        if (forceReplace || mergedScalars.values != localScalarValues || mergedScalars.timestamps != localScalarTs) {
+            mergedScalars.values.forEach { (k, v) ->
+                if (!forceReplace && localScalarValues[k] == v) return@forEach
+                when (k) {
+                    SCALAR_VIDEO_SPEED -> ed.putFloat(KEY_VIDEO_SPEED, (v as Number).toFloat())
+                    SCALAR_AUDIO_SPEED -> ed.putFloat(KEY_AUDIO_SPEED, (v as Number).toFloat())
+                    SCALAR_AUDIO_PITCH -> ed.putFloat(KEY_AUDIO_PITCH, (v as Number).toFloat())
+                    SCALAR_SCALE_MODE -> ed.putString(KEY_SCALE_MODE, v as String)
+                    SCALAR_REPEAT_MODE -> ed.putString(KEY_REPEAT_MODE, v as String)
+                    SCALAR_SHUFFLE -> ed.putBoolean(KEY_SHUFFLE, v as Boolean)
+                    SCALAR_BG_VIDEO_AUDIO -> ed.putBoolean(KEY_BG_VIDEO_AUDIO, v as Boolean)
+                    SCALAR_EQ_ENABLED -> ed.putBoolean(KEY_EQ_ENABLED, v as Boolean)
+                    SCALAR_EQ_PRESET -> ed.putString(KEY_EQ_PRESET, v as String)
+                    SCALAR_EQ_BANDS -> ed.putString(KEY_EQ_BANDS, v as String)
+                    SCALAR_BASS_BOOST -> ed.putInt(KEY_BASS_BOOST, (v as Number).toInt())
+                    SCALAR_VISIBLE_CONTROLS -> ed.putString(KEY_VISIBLE_CONTROLS, v as String)
+                    SCALAR_PREV_NEXT_AS_SKIP -> {
+                        val skipMode = v as Boolean
+                        ed.putBoolean(KEY_PREV_NEXT_AS_SKIP, skipMode)
+                        ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, !skipMode)
+                    }
+                    SCALAR_LM_VIDEO_VIEW -> ed.putString(KEY_LM_VIDEO_VIEW, v as String)
+                    SCALAR_LM_SORT -> ed.putString(KEY_LM_SORT, v as String)
+                    SCALAR_LM_AUDIO_SECTION -> ed.putString(KEY_LM_AUDIO_SECTION, v as String)
+                }
             }
-            o.optString("repeatMode").takeIf { it.isNotBlank() && AudioRepeatMode.entries.any { m -> m.name == it } }?.let {
-                ed.putString(KEY_REPEAT_MODE, it)
-            }
-            if (o.has("shuffle")) ed.putBoolean(KEY_SHUFFLE, o.optBoolean("shuffle"))
-            if (o.has("bgVideoAudio")) ed.putBoolean(KEY_BG_VIDEO_AUDIO, o.optBoolean("bgVideoAudio"))
-            if (o.has("eqEnabled")) ed.putBoolean(KEY_EQ_ENABLED, o.optBoolean("eqEnabled"))
-            o.optString("eqPreset").takeIf { it.isNotBlank() && EqPreset.entries.any { p -> p.name == it } }?.let {
-                ed.putString(KEY_EQ_PRESET, it)
-            }
-            if (o.has("eqBands")) ed.putString(KEY_EQ_BANDS, o.optString("eqBands"))
-            if (o.has("bassBoost")) ed.putInt(KEY_BASS_BOOST, o.optInt("bassBoost", 0).coerceIn(0, 1000))
-            if (o.has("videoVisibleControls")) {
-                val ids = o.optString("videoVisibleControls", "")
-                    .split(",")
-                    .filter { id -> VideoPlayerControl.entries.any { it.id == id } }
-                ed.putString(KEY_VISIBLE_CONTROLS, ids.joinToString(","))
-            }
-            if (o.has("videoPrevNextAsSkip")) {
-                val skipMode = o.optBoolean("videoPrevNextAsSkip")
-                ed.putBoolean(KEY_PREV_NEXT_AS_SKIP, skipMode)
-                ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, !skipMode)
-            } else if (o.has("videoSkipAsPrevNext")) {
-                val prevNext = o.optBoolean("videoSkipAsPrevNext")
-                ed.putBoolean(KEY_SKIP_AS_PREV_NEXT, prevNext)
-                ed.putBoolean(KEY_PREV_NEXT_AS_SKIP, !prevNext)
-            }
-            o.optString("localMediaVideoView").takeIf { v -> LocalMediaVideoView.entries.any { it.name == v } }?.let {
-                ed.putString(KEY_LM_VIDEO_VIEW, it)
-            }
-            o.optString("localMediaSort").takeIf { v -> LocalMediaSort.entries.any { it.name == v } }?.let {
-                ed.putString(KEY_LM_SORT, it)
-            }
-            o.optString("localMediaAudioSection").takeIf { v -> LocalMediaAudioSection.entries.any { it.name == v } }?.let {
-                ed.putString(KEY_LM_AUDIO_SECTION, it)
-            }
-            ed.putLong(KEY_UPDATED_AT, maxOf(localAt, remoteAt))
+            ed.putString(KEY_SCALAR_META, encodeScalarTimestamps(mergedScalars.timestamps))
+            val nextUpdatedAt = maxOf(
+                localAt,
+                mergedScalars.timestamps.values.maxOrNull() ?: 0L,
+                if (forceReplace) remoteAt else 0L,
+            )
+            ed.putLong(KEY_UPDATED_AT, nextUpdatedAt)
             anyUpdated = true
         }
 
@@ -916,6 +1074,7 @@ object PlayerPrefs {
 
         if (anyUpdated) {
             ed.apply()
+            _syncRevision.value += 1
             runCatching { ArkAudioHub.reloadFromPrefsIfActive(ctx) }
             runCatching { ArkVideoHub.reloadFromPrefsIfActive(ctx) }
         }
@@ -942,5 +1101,61 @@ object PlayerPrefs {
             }
         }
         editor.putString(KEY_RESUME_ORDER, order.joinToString("|")).apply()
+    }
+
+    /** Updates persisted favorites, playlists, and resume offset when a local file URI changes after rename. */
+    fun remapMediaUri(ctx: Context, oldUri: String, newUri: String) {
+        if (oldUri.isBlank() || newUri.isBlank() || oldUri == newUri) return
+        val p = prefs(ctx)
+        val ed = p.edit()
+        val now = System.currentTimeMillis()
+        var syncChanged = false
+
+        val states = readFavoriteStates(ctx)
+        val oldState = states.remove(oldUri)
+        if (oldState != null) {
+            states[newUri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = oldState.liked, updatedAt = now)
+            ed.putStringSet(KEY_FAVORITES, states.filterValues { it.liked }.keys.toSet())
+            ed.putString(KEY_FAV_META, encodeFavoriteStates(states))
+            syncChanged = true
+        }
+
+        val playlists = readAllPlaylists(ctx)
+        var playlistsChanged = false
+        val updatedPlaylists = playlists.map { pl ->
+            if (oldUri in pl.uris) {
+                playlistsChanged = true
+                pl.copy(
+                    uris = pl.uris.map { u -> if (u == oldUri) newUri else u }.distinct(),
+                    updatedAt = now,
+                )
+            } else {
+                pl
+            }
+        }
+        if (playlistsChanged) {
+            ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(updatedPlaylists))
+            syncChanged = true
+        }
+
+        val oldResumeKey = KEY_RESUME_PREFIX + oldUri.hashCode()
+        val newResumeKey = KEY_RESUME_PREFIX + newUri.hashCode()
+        if (p.contains(oldResumeKey) && oldResumeKey != newResumeKey) {
+            val pos = p.getLong(oldResumeKey, 0L)
+            ed.remove(oldResumeKey)
+            if (pos > 0L) ed.putLong(newResumeKey, pos)
+            val order = (p.getString(KEY_RESUME_ORDER, "") ?: "")
+                .split("|")
+                .map { if (it == oldResumeKey) newResumeKey else it }
+                .filter { it.isNotBlank() }
+                .distinct()
+            ed.putString(KEY_RESUME_ORDER, order.joinToString("|"))
+        }
+
+        ed.apply()
+        if (syncChanged) {
+            _syncRevision.value += 1
+            runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
+        }
     }
 }

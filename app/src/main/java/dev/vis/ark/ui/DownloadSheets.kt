@@ -221,10 +221,11 @@ fun DownloadConfirmSheet(
         )
 
         if (prompt.duplicateOnDisk) {
+            val hi = updateHighlightColors(cs)
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = cs.secondaryContainer,
-                contentColor = cs.onSecondaryContainer,
+                color = hi.cardBg,
+                contentColor = hi.cardFg,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             ) {
                 Column(Modifier.padding(14.dp)) {
@@ -233,6 +234,7 @@ fun DownloadConfirmSheet(
                         else "Renamed to avoid overwriting an existing file.".t,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
+                        color = hi.cardFg,
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,6 +244,10 @@ fun DownloadConfirmSheet(
                         if (duplicateExistsNow) {
                             FilledTonalButton(
                                 onClick = { filename = prompt.suggestedName },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = hi.badgeBg,
+                                    contentColor = hi.badgeFg,
+                                ),
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("download_prompt_use_suggested_button"),
                             ) {
                                 Text("Use %s".t(prompt.suggestedName), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -255,6 +261,7 @@ fun DownloadConfirmSheet(
                                         Downloads.open(ctx, existing)
                                     }
                                 },
+                                colors = ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("download_prompt_open_existing_button"),
                             ) {
                                 Text("Open existing".t)
@@ -673,6 +680,22 @@ fun DownloadItemDetailsDialog(
 
 @Composable
 fun DownloadSettingsScreen(onBack: () -> Unit) {
+    FullScreen("Download settings".t, onBack) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 36.dp),
+        ) {
+            DownloadSettingsContent()
+        }
+    }
+}
+
+@Composable
+internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -692,16 +715,8 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
     val connChoices = remember { listOf(2, 4, 6, 8) }
     val concurrentChoices = remember { listOf(1, 2, 3, 4) }
 
-    FullScreen("Download settings".t, onBack) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 36.dp),
-        ) {
-            SectionLabel("General".t)
+    Column(modifier = modifier.fillMaxWidth()) {
+        SectionLabel("General".t)
             ToggleRow(
                 title = "Ask before downloading".t,
                 checked = Prefs.downloadAskBefore,
@@ -1065,7 +1080,6 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
-}
 
 @Composable
 fun EditLinkDialog(
@@ -2254,16 +2268,17 @@ private fun BatchFormatOptionRow(
                 .heightIn(min = 56.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
+            val (idleBadgeBg, idleBadgeFg) = primaryBadgeColors(cs)
             Surface(
                 shape = iconShape,
-                color = if (selected) cs.primary else cs.secondaryContainer,
+                color = if (selected) cs.primary else idleBadgeBg,
                 modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isAudio) PlayerIcons.MusicNote else PlayerIcons.Movie,
                         contentDescription = null,
-                        tint = if (selected) cs.onPrimary else cs.onSecondaryContainer,
+                        tint = if (selected) cs.onPrimary else idleBadgeFg,
                         modifier = Modifier.size(18.dp),
                     )
                 }

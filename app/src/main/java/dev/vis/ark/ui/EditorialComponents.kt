@@ -817,15 +817,16 @@ fun EditorialSectionCard(
     val hlBg = editorialHighlightBg()
     val hlFg = editorialHighlightFg()
     val sym = remember(section.icon) { sectionSymbol(section.icon) }
+    val (secBadgeBg, secBadgeFg) = primaryBadgeColors(cs)
     val badgeBg = when (section.icon.lowercase()) {
         "cons", "warning" -> cs.errorContainer
         "takeaway", "verdict" -> cs.tertiaryContainer
-        else -> cs.secondaryContainer
+        else -> secBadgeBg
     }
     val badgeFg = when (section.icon.lowercase()) {
         "cons", "warning" -> cs.onErrorContainer
         "takeaway", "verdict" -> cs.onTertiaryContainer
-        else -> cs.onSecondaryContainer
+        else -> secBadgeFg
     }
 
     Surface(
@@ -1369,17 +1370,18 @@ fun EditorialTopicsRow(
             color = cs.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
+        val (chipBg, chipFg) = primaryBadgeColors(cs)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             topics.forEach { topic ->
                 Surface(
                     shape = CircleShape,
-                    color = cs.secondaryContainer,
+                    color = chipBg,
                     onClick = { onTopicClick(topic) },
                 ) {
                     Text(
                         topic,
                         style = MaterialTheme.typography.labelLarge,
-                        color = cs.onSecondaryContainer,
+                        color = chipFg,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }

@@ -72,6 +72,7 @@ enum class SettingsCategory(
     AI("ai", "AI", Sym.Bolt),
     PRIVACY_SECURITY("privacy_security", "Privacy & security", Sym.Lock),
     TABS_SITES("tabs_sites", "Tabs & sites", Sym.Tab),
+    DOWNLOADS("downloads", "Downloads", Sym.Download),
     DATA_SYNC("data_sync", "Data & sync", Sym.Sync),
     ADVANCED_ABOUT("advanced_about", "Advanced & about", Sym.Settings),
 }
@@ -84,6 +85,7 @@ internal fun SettingsCategory.badgeShape(): RoundedPolygon = when (this) {
     SettingsCategory.AI -> MaterialShapes.Circle
     SettingsCategory.PRIVACY_SECURITY -> MaterialShapes.Square
     SettingsCategory.TABS_SITES -> MaterialShapes.Cookie6Sided
+    SettingsCategory.DOWNLOADS -> MaterialShapes.Cookie12Sided
     SettingsCategory.DATA_SYNC -> MaterialShapes.Clover8Leaf
     SettingsCategory.ADVANCED_ABOUT -> MaterialShapes.SoftBurst
 }
@@ -123,6 +125,14 @@ internal fun settingsCategorySubtitle(
             else -> "No sleep".t
         }
         "$sleep · " + "Site & tab controls".t
+    }
+    SettingsCategory.DOWNLOADS -> {
+        val count = Downloads.all().size
+        if (count > 0) {
+            "%s files".t(count) + " · " + "Download settings".t
+        } else {
+            "Speed & connections".t + " · " + "Media & extractors".t
+        }
     }
     SettingsCategory.DATA_SYNC -> {
         val peers = LocalSync.pairedDevices.size

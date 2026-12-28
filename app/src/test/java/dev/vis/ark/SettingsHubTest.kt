@@ -22,7 +22,7 @@ class SettingsHubTest {
     @Test
     fun allCategoriesHaveUniqueIdsAndAreIndexed() {
         val categories = SettingsCategory.entries
-        assertEquals(9, categories.size)
+        assertEquals(10, categories.size)
         assertEquals(categories.size, categories.map { it.id }.toSet().size)
 
         val index = buildSettingsSearchIndex()

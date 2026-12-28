@@ -276,7 +276,8 @@ fun LoginBar(req: Req.LoginSelect, modifier: Modifier = Modifier) {
                 LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(req.p.options.toList()) { o ->
                         val generated = o.hint and Autocomplete.SelectOption.Hint.GENERATED != 0
-                        Surface(onClick = { Browser.pickLogin(o) }, shape = CircleShape, color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
+                        val (pillBg, pillFg) = primaryBadgeColors(cs)
+                        Surface(onClick = { Browser.pickLogin(o) }, shape = CircleShape, color = pillBg, contentColor = pillFg) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 Text(
                                     if (generated) "Use a strong password".t else o.value.username?.takeIf { it.isNotBlank() } ?: "(no username)".t,

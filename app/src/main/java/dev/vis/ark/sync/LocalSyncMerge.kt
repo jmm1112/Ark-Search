@@ -697,4 +697,43 @@ object LocalSyncMerge {
         }
         return merged
     }
+
+    data class PlayerScalarMergeResult(
+        val values: Map<String, Any>,
+        val timestamps: Map<String, Long>,
+    )
+
+    /**
+     * Two-way per-key last-write-wins merge for media player & Local Media scalar settings.
+     * Each setting key tracks its own timestamp so editing playback speed, favorites, or playlists
+     * on one device never overwrites or drops newer player control or view changes on another.
+     */
+    fun mergePlayerScalars(
+        localValues: Map<String, Any>,
+        localTimestamps: Map<String, Long>,
+        remoteValues: Map<String, Any>,
+        remoteTimestamps: Map<String, Long>,
+        forceReplace: Boolean = false,
+    ): PlayerScalarMergeResult {
+        if (forceReplace) {
+            val outValues = LinkedHashMap<String, Any>(remoteValues)
+            val outTs = LinkedHashMap<String, Long>()
+            remoteValues.keys.forEach { k ->
+                outTs[k] = (remoteTimestamps[k] ?: 0L).coerceAtLeast(0L)
+            }
+            return PlayerScalarMergeResult(outValues, outTs)
+        }
+        val outValues = LinkedHashMap<String, Any>(localValues)
+        val outTs = LinkedHashMap<String, Long>(localTimestamps)
+        remoteValues.forEach { (k, remoteVal) ->
+            val rTs = (remoteTimestamps[k] ?: 0L).coerceAtLeast(0L)
+            val lTs = (outTs[k] ?: 0L).coerceAtLeast(0L)
+            if (rTs > lTs || (k !in outValues && rTs > 0L)) {
+                outValues[k] = remoteVal
+                outTs[k] = rTs
+            }
+        }
+        return PlayerScalarMergeResult(outValues, outTs)
+    }
 }
+

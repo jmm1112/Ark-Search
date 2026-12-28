@@ -619,9 +619,10 @@ private fun TranslateLanguageRow(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            val (onDeviceBg, onDeviceFg) = primaryBadgeColors(cs)
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (lang.isOnDevice) cs.secondaryContainer else cs.surfaceContainerHighest.glassy,
+                color = if (lang.isOnDevice) onDeviceBg else cs.surfaceContainerHighest.glassy,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -631,13 +632,13 @@ private fun TranslateLanguageRow(
                         if (lang.isOnDevice) Sym.Shield else Sym.Public,
                         null,
                         Modifier.size(13.dp),
-                        tint = if (lang.isOnDevice) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                        tint = if (lang.isOnDevice) onDeviceFg else cs.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         if (lang.isOnDevice) "On-device".t else "Web".t,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (lang.isOnDevice) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                        color = if (lang.isOnDevice) onDeviceFg else cs.onSurfaceVariant,
                     )
                 }
             }

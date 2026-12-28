@@ -170,17 +170,22 @@ object Backup {
         val o = JSONObject(GZIPInputStream(ByteArrayInputStream(plain)).use { String(it.readBytes(), Charsets.UTF_8) })
         val backupCreatedAt = o.optLong("created", 0L)
 
+        val restoredAtMs = System.currentTimeMillis()
         // This phone's profiles stay as they are; the backup's are matched to them by name (or added).
         o.optJSONObject("prefs")?.let { p ->
             p.remove("profiles")
             p.remove("profile")
-            Prefs.importAll(p)
             onMain {
+                Prefs.importAll(p, stampRestoredKeysAt = restoredAtMs)
                 Saved.reload()
                 Spaces.reload()
+                runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps) }
             }
         }
         o.optJSONObject("playerPrefs")?.let { pp ->
+            if (!pp.has("scalarTimestamps") && pp.optLong("updatedAt", 0L) <= 0L) {
+                pp.put("updatedAt", backupCreatedAt.takeIf { it > 0L } ?: restoredAtMs)
+            }
             onMain { dev.vis.ark.player.PlayerPrefs.importSyncJson(ctx, pp, forceReplace = true) }
         }
         Profiles.load()

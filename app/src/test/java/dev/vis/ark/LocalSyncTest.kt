@@ -492,6 +492,79 @@ class LocalSyncTest {
         assertFalse(mergedFavs["file:///song-b.mp3"]!!.liked)
         assertTrue(mergedFavs["file:///song-c.mp3"]!!.liked)
     }
+
+    @Test
+    fun mergePlayerScalarsRespectsPerKeyLwwAndDownloadSettingsArePortable() {
+        val merged = LocalSyncMerge.mergePlayerScalars(
+            localValues = mapOf(
+                "videoSpeed" to 1.5f,
+                "videoVisibleControls" to "speed,subtitles",
+                "videoPrevNextAsSkip" to false,
+                "scaleMode" to "FIT",
+            ),
+            localTimestamps = mapOf(
+                "videoSpeed" to 500L,
+                "videoVisibleControls" to 200L,
+                "videoPrevNextAsSkip" to 600L,
+                "scaleMode" to 100L,
+            ),
+            remoteValues = mapOf(
+                "videoSpeed" to 1.25f,
+                "videoVisibleControls" to "speed,subtitles,pip",
+                "videoPrevNextAsSkip" to true,
+                "scaleMode" to "ZOOM",
+                "bgVideoAudio" to true,
+            ),
+            remoteTimestamps = mapOf(
+                "videoSpeed" to 300L,
+                "videoVisibleControls" to 450L,
+                "videoPrevNextAsSkip" to 250L,
+                "scaleMode" to 400L,
+                "bgVideoAudio" to 350L,
+            ),
+        )
+        assertEquals(1.5f, merged.values["videoSpeed"])
+        assertEquals("speed,subtitles,pip", merged.values["videoVisibleControls"])
+        assertEquals(false, merged.values["videoPrevNextAsSkip"])
+        assertEquals("ZOOM", merged.values["scaleMode"])
+        assertEquals(true, merged.values["bgVideoAudio"])
+        assertEquals(500L, merged.timestamps["videoSpeed"])
+        assertEquals(450L, merged.timestamps["videoVisibleControls"])
+        assertEquals(600L, merged.timestamps["videoPrevNextAsSkip"])
+
+        val replaced = LocalSyncMerge.mergePlayerScalars(
+            localValues = mapOf("videoSpeed" to 2.0f),
+            localTimestamps = mapOf("videoSpeed" to 999L),
+            remoteValues = mapOf("videoSpeed" to 1.0f),
+            remoteTimestamps = mapOf("videoSpeed" to 100L),
+            forceReplace = true,
+        )
+        assertEquals(1.0f, replaced.values["videoSpeed"])
+        assertEquals(100L, replaced.timestamps["videoSpeed"])
+
+        val downloadPrefKeys = listOf(
+            "downloadAskBefore",
+            "downloadAutoRenameDupes",
+            "downloadWifiOnlyLarge",
+            "downloadTurbo",
+            "downloadExternalByDefault",
+            "downloadShowLocalMediaIcon",
+            "downloadShowLinkPlaylistIcon",
+            "mediaSnifferEnabled",
+            "mediaYtdlpEnabled",
+            "mediaYtdlpNightly",
+            "mediaMseCaptureEnabled",
+            "mediaForceH264",
+            "mediaEmbedSubtitles",
+            "mediaEmbedMetadata",
+            "downloadSpeedLimitKbps",
+            "downloadMaxConnections",
+            "downloadMaxConcurrent",
+            "mediaDefaultAudioFormat",
+            "mediaDefaultVideoQuality",
+        )
+        for (key in downloadPrefKeys) {
+            assertFalse("Expected $key to be portable for Local Sync", dev.vis.ark.data.Prefs.isNonPortableKey(key))
+        }
+    }
 }
-
-

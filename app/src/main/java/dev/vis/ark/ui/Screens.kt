@@ -409,6 +409,9 @@ fun SettingsScreen(
                         "sec_tabs", "tabs_sleep", "tabs_sleep_info", "tabs_close_after", "tabs_preconnect", "tabs_keep_position", "tabs_recent_first",
                         "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore",
                     )
+                    SettingsCategory.DOWNLOADS -> listOf(
+                        "downloads_open", "downloads_settings_content",
+                    )
                     SettingsCategory.DATA_SYNC -> listOf(
                         "sec_stuff", "data_saved", "data_passwords", "data_history", "data_downloads", "data_addons", "data_webapps",
                         "sec_sync", "data_sync", "sec_backup", "data_backup",
@@ -988,6 +991,21 @@ fun SettingsScreen(
                                     if (Prefs.forget) "Off while Forget everything when closed is on".t else null, enabled = !Prefs.forget,
                                     modifier = Modifier.settingsPulseHighlight("sites_restore"),
                                 ) { Prefs.restoreTabs = it }
+                            }
+                        }
+
+                        SettingsCategory.DOWNLOADS -> {
+                            item(key = "downloads_open") {
+                                ClickRow(
+                                    "Downloads".t,
+                                    "%s files".t(Downloads.all().size),
+                                    0,
+                                    1,
+                                    modifier = Modifier.testTag("settings_downloads_open_row"),
+                                ) { onOpen(Screen.Downloads) }
+                            }
+                            item(key = "downloads_settings_content") {
+                                DownloadSettingsContent()
                             }
                         }
 

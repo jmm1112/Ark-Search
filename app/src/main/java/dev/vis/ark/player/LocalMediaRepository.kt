@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.util.LruCache
 import android.util.Size
+import android.webkit.MimeTypeMap
 import dev.vis.ark.browser.Downloads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -154,6 +155,60 @@ object LocalMediaUtils {
     fun shouldSkipDocumentName(name: String): Boolean =
         name.isBlank() || name.startsWith('.')
 
+    /**
+     * Resolves a safe renamed filename, sanitizing invalid path characters and preserving the
+     * original (or MIME-derived) extension whenever the caller omits one.
+     */
+    fun resolveRenamedFileName(
+        rawNewName: String,
+        originalName: String,
+        mime: String = "",
+        extensionForMime: (String) -> String? = { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) },
+    ): String {
+        val leaf = rawNewName.trim().substringAfterLast('/').substringAfterLast('\\').trim()
+        var clean = leaf.replace(Regex("""[\p{Cntrl}\\/:*?"<>|]"""), "_")
+            .trimStart('.', ' ')
+            .trimEnd(' ', '.')
+            .trim()
+        if (clean.isEmpty() || clean == "." || clean == "..") return ""
+        val dotIdx = clean.lastIndexOf('.')
+        val hasExplicitExt = dotIdx > 0 && dotIdx < clean.lastIndex && (clean.length - dotIdx - 1) <= 10
+        if (!hasExplicitExt) {
+            val origExt = originalName.substringAfterLast('.', "")
+                .takeIf { originalName.contains('.') && it.isNotBlank() && it.length <= 10 }
+                ?.replace(Regex("""[\p{Cntrl}\\/:*?"<>|.]"""), "")
+                ?.takeIf { it.isNotBlank() }
+            val fallbackExt = origExt ?: extensionForMime(mime)
+                ?.replace(Regex("""[\p{Cntrl}\\/:*?"<>|.]"""), "")
+                ?.takeIf { it.isNotBlank() }
+            if (fallbackExt != null) {
+                clean = "$clean.$fallbackExt"
+            }
+        }
+        return clean
+    }
+
+    /** Updates an entry's URI and display name immediately inside an in-memory [LocalMediaSnapshot]. */
+    fun replaceSnapshotEntryUri(
+        snapshot: LocalMediaSnapshot,
+        oldUri: String,
+        newUri: String,
+        newName: String,
+    ): LocalMediaSnapshot {
+        fun updateList(list: List<LocalMediaEntry>): List<LocalMediaEntry> = list.map { e ->
+            if (e.item.uri == oldUri) {
+                e.copy(item = e.item.copy(uri = newUri, name = newName))
+            } else {
+                e
+            }
+        }
+        return snapshot.copy(
+            videos = updateList(snapshot.videos),
+            audio = updateList(snapshot.audio),
+            photos = updateList(snapshot.photos),
+        )
+    }
+
     fun encodePlaylists(playlists: List<LocalMediaPlaylist>): String {
         val arr = JSONArray()
         playlists.forEach { pl ->
@@ -268,11 +323,16 @@ object LocalMediaStore {
     }
 
     fun addFolder(ctx: Context, treeUri: Uri): Boolean {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val persistedOk = runCatching {
-            ctx.contentResolver.takePersistableUriPermission(treeUri, flags)
+            ctx.contentResolver.takePersistableUriPermission(treeUri, rwFlags)
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }.getOrDefault(false)
+        }
         if (!persistedOk) return false
         val uriStr = treeUri.toString()
         val existing = getLinkedFolders(ctx).toMutableList()
@@ -427,6 +487,61 @@ object LocalMediaScanner {
     }
 }
 
+/** Result of renaming a video, audio track, or photo in Local media. */
+sealed interface LocalMediaRenameResult {
+    data class Renamed(val oldUri: String, val newUri: String, val newName: String) : LocalMediaRenameResult
+    data object NoChange : LocalMediaRenameResult
+    data object Failed : LocalMediaRenameResult
+}
+
+/** File operations (rename) across Ark Downloads and SAF-linked media folders. */
+object LocalMediaActions {
+    suspend fun renameEntry(
+        ctx: Context,
+        entry: LocalMediaEntry,
+        rawNewName: String,
+    ): LocalMediaRenameResult {
+        val targetName = LocalMediaUtils.resolveRenamedFileName(
+            rawNewName = rawNewName,
+            originalName = entry.item.name,
+            mime = entry.item.mime,
+        )
+        if (targetName.isBlank()) return LocalMediaRenameResult.Failed
+        if (targetName == entry.item.name) return LocalMediaRenameResult.NoChange
+
+        val oldUri = entry.item.uri
+        if (entry.isDownload) {
+            val renamedUri = withContext(Dispatchers.Main.immediate) {
+                val dl = Downloads.all().firstOrNull {
+                    (entry.item.downloadId != null && it.id == entry.item.downloadId) || it.uri == oldUri
+                } ?: return@withContext null
+                val ok = Downloads.renameItem(ctx, dl, targetName)
+                if (!ok) return@withContext null
+                Downloads.all().firstOrNull { it.id == dl.id }?.uri ?: oldUri
+            } ?: return LocalMediaRenameResult.Failed
+            val actualName = withContext(Dispatchers.Main.immediate) {
+                Downloads.all().firstOrNull { it.uri == renamedUri || it.id == entry.item.downloadId }?.name ?: targetName
+            }
+            LocalMediaThumbnails.remap(oldUri, renamedUri)
+            PlayerPrefs.remapMediaUri(ctx, oldUri, renamedUri)
+            return LocalMediaRenameResult.Renamed(oldUri = oldUri, newUri = renamedUri, newName = actualName)
+        }
+
+        val newUriStr = withContext(Dispatchers.IO) {
+            val uri = runCatching { Uri.parse(oldUri) }.getOrNull() ?: return@withContext null
+            if (!DocumentsContract.isDocumentUri(ctx, uri)) return@withContext null
+            val renamed = runCatching {
+                DocumentsContract.renameDocument(ctx.contentResolver, uri, targetName)
+            }.getOrNull() ?: return@withContext null
+            renamed.toString()
+        } ?: return LocalMediaRenameResult.Failed
+
+        LocalMediaThumbnails.remap(oldUri, newUriStr)
+        PlayerPrefs.remapMediaUri(ctx, oldUri, newUriStr)
+        return LocalMediaRenameResult.Renamed(oldUri = oldUri, newUri = newUriStr, newName = targetName)
+    }
+}
+
 /** Shared memory cache for lazy video/photo/audio thumbnails loaded off the main thread. */
 object LocalMediaThumbnails {
     private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
@@ -434,6 +549,12 @@ object LocalMediaThumbnails {
     }
 
     fun get(uri: String): Bitmap? = cache.get(uri)
+
+    fun remap(oldUri: String, newUri: String) {
+        if (oldUri == newUri) return
+        val existing = cache.remove(oldUri)
+        if (existing != null) cache.put(newUri, existing)
+    }
 
     suspend fun load(ctx: Context, uriString: String, kind: MediaViewerKind): Bitmap? =
         withContext(Dispatchers.IO) {

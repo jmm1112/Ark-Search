@@ -7,9 +7,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,9 +58,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +95,7 @@ internal fun VideosTabContent(
     onOpenQuickPicker: () -> Unit,
     onOpenAddFolder: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onRename: (LocalMediaEntry) -> Unit,
     onPlayVideo: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -203,6 +211,7 @@ internal fun VideosTabContent(
                             shape = segmentShape(i, listToShow.size),
                             onPlay = { onPlayVideo(listToShow, i) },
                             onToggleFavorite = { onToggleFavorite(entry.item.uri) },
+                            onRename = { onRename(entry) },
                             onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                             onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                         )
@@ -237,6 +246,7 @@ internal fun AudioTabContent(
     onRemoveFromPlaylist: (String, String) -> Unit,
     onRequestAddToPlaylist: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onRename: (LocalMediaEntry) -> Unit,
     onPlayQueue: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -365,6 +375,7 @@ internal fun AudioTabContent(
                                         onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                         onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
                                         onRemoveFromPlaylist = { onRemoveFromPlaylist(currentPlaylist.id, entry.item.uri) },
+                                        onRename = { onRename(entry) },
                                         onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                         onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                     )
@@ -454,6 +465,7 @@ internal fun AudioTabContent(
                                     onPlay = { onPlayQueue(currentFolder.entries, i) },
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
+                                    onRename = { onRename(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -482,6 +494,7 @@ internal fun AudioTabContent(
                                     onPlay = { onPlayQueue(favoriteEntries, i) },
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
+                                    onRename = { onRename(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -509,6 +522,7 @@ internal fun AudioTabContent(
                                     onPlay = { onPlayQueue(entries, i) },
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
+                                    onRename = { onRename(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -530,6 +544,7 @@ internal fun PhotosTabContent(
     onSelectSort: (LocalMediaSort) -> Unit,
     onOpenQuickPicker: () -> Unit,
     onOpenAddFolder: () -> Unit,
+    onRename: (LocalMediaEntry) -> Unit,
     onOpenPhoto: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -606,6 +621,7 @@ internal fun PhotosTabContent(
                                 val idx = indexByUri[entry.item.uri] ?: 0
                                 onOpenPhoto(entries, idx)
                             },
+                            onRename = onRename,
                         )
                         Spacer(Modifier.height(6.dp))
                     }
@@ -620,6 +636,7 @@ internal fun PhotosTabContent(
                             val idx = indexByUri[entry.item.uri] ?: 0
                             onOpenPhoto(entries, idx)
                         },
+                        onRename = onRename,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
@@ -633,6 +650,7 @@ private fun PhotoGridRow(
     rowItems: List<LocalMediaEntry>,
     columns: Int,
     onTap: (LocalMediaEntry) -> Unit,
+    onRename: (LocalMediaEntry) -> Unit,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -643,6 +661,7 @@ private fun PhotoGridRow(
                 entry = entry,
                 modifier = Modifier.weight(1f),
                 onClick = { onTap(entry) },
+                onRename = { onRename(entry) },
             )
         }
         repeat((columns - rowItems.size).coerceAtLeast(0)) {
@@ -651,21 +670,40 @@ private fun PhotoGridRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoGridTile(
     entry: LocalMediaEntry,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onRename: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val thumb = rememberLocalThumbnail(entry.item.uri, MediaViewerKind.IMAGE)
+    var menuExpanded by remember { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(rd(14.dp)))
             .background(cs.surfaceContainerHighest)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuExpanded = true
+                },
+            )
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Rename".t) {
+                        onRename()
+                        true
+                    },
+                )
+            },
     ) {
         if (thumb != null) {
             Image(
@@ -677,6 +715,43 @@ private fun PhotoGridTile(
         } else {
             MIcon(Sym.Image, entry.item.name, Modifier.size(26.dp), tint = cs.onSurfaceVariant)
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(48.dp)
+                .clickable { menuExpanded = true }
+                .testTag("photo_more_${entry.item.uri.hashCode()}"),
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.48f),
+                modifier = Modifier.padding(top = 6.dp, end = 6.dp).size(24.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    MIcon(Sym.MoreVert, "More options".t, Modifier.size(15.dp), tint = Color.White)
+                }
+            }
+            ArkDropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                properties = arkPopupProperties(),
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Rename".t) },
+                    onClick = { menuExpanded = false; onRename() },
+                    modifier = Modifier.testTag("photo_rename_menu_item"),
+                )
+                DropdownMenuItem(
+                    text = { Text("Share".t) },
+                    onClick = { menuExpanded = false; ArkMediaViewer.shareItem(ctx, entry.item) },
+                )
+                DropdownMenuItem(
+                    text = { Text("Open externally".t) },
+                    onClick = { menuExpanded = false; ArkMediaViewer.openExternally(ctx, entry.item) },
+                )
+            }
+        }
     }
 }
 
@@ -687,6 +762,7 @@ private fun VideoEntryRow(
     shape: Shape,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onRename: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
 ) {
@@ -770,6 +846,11 @@ private fun VideoEntryRow(
                         onClick = { menuExpanded = false; onToggleFavorite() },
                     )
                     DropdownMenuItem(
+                        text = { Text("Rename".t) },
+                        onClick = { menuExpanded = false; onRename() },
+                        modifier = Modifier.testTag("video_rename_menu_item"),
+                    )
+                    DropdownMenuItem(
                         text = { Text("Share".t) },
                         onClick = { menuExpanded = false; onShare() },
                     )
@@ -794,6 +875,7 @@ private fun AudioEntryRow(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onRemoveFromPlaylist: () -> Unit = {},
+    onRename: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
 ) {
@@ -886,6 +968,11 @@ private fun AudioEntryRow(
                             onClick = { menuExpanded = false; onRemoveFromPlaylist() },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Rename".t) },
+                        onClick = { menuExpanded = false; onRename() },
+                        modifier = Modifier.testTag("audio_rename_menu_item"),
+                    )
                     DropdownMenuItem(
                         text = { Text("Share".t) },
                         onClick = { menuExpanded = false; onShare() },

@@ -761,36 +761,56 @@ object Prefs {
     }
 
     /** Writes settings from a backup (Ark restarts afterwards, so every screen reads them fresh). */
-    fun importAll(o: JSONObject) {
-        sp.edit(commit = true) {
-            // A backup from 1.14 / 2.0.2 or older has its colour as "accent" and "dynamicColor".
-            if (!o.has("colorSource") && (o.has("accent") || o.has("dynamicColor"))) {
-                val accent = o.optJSONObject("accent")?.optInt("v") ?: 0
-                val dyn = o.optJSONObject("dynamicColor")?.optBoolean("v", false) == true
-                when {
-                    accent != 0 && accent != 0xFFEF6C00.toInt() -> {
-                        putInt("colorSource", 2)
-                        putInt("customSeed", accent or 0xFF000000.toInt())
+    fun importAll(o: JSONObject, stampRestoredKeysAt: Long = 0L) {
+        val prevImporting = importingSettings
+        importingSettings = true
+        try {
+            sp.edit(commit = true) {
+                // A backup from 1.14 / 2.0.2 or older has its colour as "accent" and "dynamicColor".
+                if (!o.has("colorSource") && (o.has("accent") || o.has("dynamicColor"))) {
+                    val accent = o.optJSONObject("accent")?.optInt("v") ?: 0
+                    val dyn = o.optJSONObject("dynamicColor")?.optBoolean("v", false) == true
+                    when {
+                        accent != 0 && accent != 0xFFEF6C00.toInt() -> {
+                            putInt("colorSource", 2)
+                            putInt("customSeed", accent or 0xFF000000.toInt())
+                        }
+                        accent == 0 && dyn -> putInt("colorSource", 1)
+                        else -> putInt("colorSource", 0)
                     }
-                    accent == 0 && dyn -> putInt("colorSource", 1)
-                    else -> putInt("colorSource", 0)
+                }
+                o.keys().forEach { k ->
+                    if (k == "accent" || k == "dynamicColor" || k == "fineTuneDisplay" || k == "splashStyle" || k.startsWith("webapp.adaptive.")) return@forEach
+                    val e = o.optJSONObject(k) ?: return@forEach
+                    when (e.optString("t")) {
+                        "b" -> putBoolean(k, e.optBoolean("v")); "i" -> putInt(k, e.optInt("v")); "l" -> putLong(k, e.optLong("v"))
+                        "f" -> putFloat(k, e.optDouble("v").toFloat()); "s" -> putString(k, e.optString("v"))
+                    }
+                }
+                if (!o.has("uiTextScale")) {
+                    o.optJSONObject("uiScale")?.takeIf { it.optString("t") == "f" }?.let {
+                        putFloat("uiTextScale", it.optDouble("v", 1.0).toFloat())
+                    }
                 }
             }
-            o.keys().forEach { k ->
-                if (k == "accent" || k == "dynamicColor" || k == "fineTuneDisplay" || k == "splashStyle" || k.startsWith("webapp.adaptive.")) return@forEach
-                val e = o.optJSONObject(k) ?: return@forEach
-                when (e.optString("t")) {
-                    "b" -> putBoolean(k, e.optBoolean("v")); "i" -> putInt(k, e.optInt("v")); "l" -> putLong(k, e.optLong("v"))
-                    "f" -> putFloat(k, e.optDouble("v").toFloat()); "s" -> putString(k, e.optString("v"))
+            if (stampRestoredKeysAt > 0L) {
+                val ts = stampRestoredKeysAt.coerceAtLeast(1L)
+                keyTimestamps.clear()
+                sp.all.keys.forEach { k ->
+                    if (!isNonPortableKey(k) && k !in STRUCTURED_SYNC_EXCLUDED) {
+                        keyTimestamps[k] = ts
+                    }
+                }
+                saveKeyTimestamps()
+                if (ts > syncSettingsUpdatedAt) {
+                    syncSettingsUpdatedAt = ts
                 }
             }
-            if (!o.has("uiTextScale")) {
-                o.optJSONObject("uiScale")?.takeIf { it.optString("t") == "f" }?.let {
-                    putFloat("uiTextScale", it.optDouble("v", 1.0).toFloat())
-                }
-            }
+            reloadDerivedStateFromSync()
+            DomainRules.version.intValue++
+        } finally {
+            importingSettings = prevImporting
         }
-        reloadDerivedStateFromSync()
     }
 
     // Raw storage helpers

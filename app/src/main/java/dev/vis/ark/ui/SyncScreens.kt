@@ -393,7 +393,7 @@ fun SyncScreen(
                         checked = "settings" in active,
                         index = 4,
                         count = totalRows,
-                        subtitle = "Theme, layout, search engines, site rules, and media player".t,
+                        subtitle = "Theme, layout, search engines, site rules, downloads, and media player".t,
                         modifier = Modifier.testTag("sync_engine_settings_toggle"),
                     ) { setEngine("settings", it) }
                     ToggleRow(

@@ -2,6 +2,8 @@ package dev.vis.ark.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import dev.vis.ark.media.MediaKind
 import dev.vis.ark.media.MediaOutputValidator
@@ -26,6 +28,45 @@ object VideoSeekRepair {
 
     private fun cacheDir(ctx: Context): File =
         File(ctx.applicationContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+
+    /**
+     * Resolves a directly readable local filesystem [File] for `file://` and accessible `content://`
+     * URIs (MediaStore `_data` / SAF `primary:` storage), avoiding a slow full-file temp copy before
+     * running FFmpeg `-c copy`. Returns null when scoped storage requires streaming via [ContentResolver].
+     */
+    private fun tryResolveReadableFile(ctx: Context, uri: Uri): File? {
+        if (uri.scheme.equals("file", ignoreCase = true) || uri.scheme.isNullOrBlank()) {
+            val path = uri.path
+            if (!path.isNullOrBlank()) {
+                val f = File(path)
+                if (f.isFile && f.canRead()) return f
+            }
+            return null
+        }
+        if (uri.authority == "com.android.externalstorage.documents") {
+            val docId = uri.lastPathSegment.orEmpty()
+            val colon = docId.indexOf(':')
+            if (colon > 0) {
+                val vol = docId.substring(0, colon)
+                val rel = docId.substring(colon + 1).trimStart('/')
+                if (vol.equals("primary", ignoreCase = true) && rel.isNotBlank()) {
+                    val candidate = File(Environment.getExternalStorageDirectory(), rel)
+                    if (candidate.isFile && candidate.canRead()) return candidate
+                }
+            }
+        }
+        val mediaDataPath = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                val col = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                if (col >= 0 && c.moveToFirst() && !c.isNull(col)) c.getString(col) else null
+            }
+        }.getOrNull()
+        if (!mediaDataPath.isNullOrBlank()) {
+            val candidate = File(mediaDataPath)
+            if (candidate.isFile && candidate.canRead()) return candidate
+        }
+        return null
+    }
 
     private fun resolveUriSizeBytes(ctx: Context, uri: Uri, hintSize: Long): Long {
         if (uri.scheme.equals("file", ignoreCase = true) || uri.scheme.isNullOrBlank()) {
@@ -125,15 +166,12 @@ object VideoSeekRepair {
         // Clear older repaired entries first so usableSpace reflects reclaimable cache room
         pruneCache(dir, keepPath = "")
 
-        val directFile = if (parsed.scheme.equals("file", ignoreCase = true) || parsed.scheme.isNullOrBlank()) {
-            parsed.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
-        } else {
-            null
-        }
+        val directFile = tryResolveReadableFile(appCtx, parsed)
+        val effectiveSize = directFile?.length()?.takeIf { it > 0L } ?: sizeBytes
         val usable = dir.usableSpace
-        val requiredFree = if (sizeBytes > 0L) {
+        val requiredFree = if (effectiveSize > 0L) {
             val multiplier = if (directFile != null) 1L else 2L
-            sizeBytes * multiplier + MIN_FREE_MARGIN_BYTES
+            effectiveSize * multiplier + MIN_FREE_MARGIN_BYTES
         } else {
             FALLBACK_MIN_FREE_BYTES
         }
@@ -144,6 +182,7 @@ object VideoSeekRepair {
         var tempCopy: File? = null
         try {
             val srcExt = item.name.substringAfterLast('.', "")
+                .ifBlank { directFile?.extension.orEmpty() }
                 .ifBlank { item.extension.lowercase() }
                 .ifBlank { "mp4" }
             val inputFile = if (directFile != null) {

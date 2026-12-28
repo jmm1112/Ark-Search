@@ -139,32 +139,36 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                 .padding(bottom = 36.dp),
         ) {
             if (showReminder) {
+                val hi = updateHighlightColors(cs)
                 Surface(
                     shape = RoundedCornerShape(rd(24.dp)),
-                    color = cs.secondaryContainer,
-                    contentColor = cs.onSecondaryContainer,
+                    color = hi.cardBg,
+                    contentColor = hi.cardFg,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("backup_reminder_card"),
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
                             if (Prefs.lastBackupAt <= 0L) "No backup exported yet".t else "Changes waiting for backup".t,
                             style = MaterialTheme.typography.titleMedium,
+                            color = hi.cardFg,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "Protect your bookmarks, passwords and spaces in a password-locked .arkbackup file.".t,
                             style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSecondaryContainer.copy(alpha = 0.85f),
+                            color = hi.cardFg.copy(alpha = 0.85f),
                         )
                         Spacer(Modifier.height(10.dp))
                         Row {
                             if (!saving) {
                                 androidx.compose.material3.TextButton(
                                     onClick = { mode = 0; error = null },
+                                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
                                 ) { Text("Create backup".t) }
                             }
                             androidx.compose.material3.TextButton(
                                 onClick = { Prefs.backupReminderDismissedAt = System.currentTimeMillis() },
+                                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
                                 modifier = Modifier.testTag("backup_reminder_dismiss_button"),
                             ) { Text("Remind later".t) }
                         }

@@ -915,10 +915,15 @@ fun SearchSheetContent(
                                     Box(Modifier.fillMaxSize()) {
                                         Column(
                                             Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Favicon(Net.faviconFor(host), host, 28.dp, container = cs.surfaceContainerLow)
-                                            FitText(pin.title, style = MaterialTheme.typography.labelLarge)
+                                            FitText(
+                                                pin.title,
+                                                style = MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                         }
                                         if (editingPins) {
                                             Box(

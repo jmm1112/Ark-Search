@@ -149,15 +149,16 @@ fun ThemeRestartPromptCard(
             .testTag("theme_restart_prompt_card"),
     ) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+            val (dialogBadgeBg, dialogBadgeFg) = primaryBadgeColors(cs)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(44.dp)
                         .clip(MaterialShapes.Cookie9Sided.toShape())
-                        .background(cs.primaryContainer),
+                        .background(dialogBadgeBg),
                     contentAlignment = Alignment.Center,
                 ) {
-                    MIcon(Sym.Palette, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+                    MIcon(Sym.Palette, null, Modifier.size(22.dp), tint = dialogBadgeFg)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -206,10 +207,11 @@ fun ThemeRestartReminderCard(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val hi = updateHighlightColors(cs)
     Surface(
         shape = RoundedCornerShape(rd(28.dp)),
-        color = cs.secondaryContainer,
-        contentColor = cs.onSecondaryContainer,
+        color = hi.cardBg,
+        contentColor = hi.cardFg,
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_theme_restart_card"),
@@ -222,27 +224,31 @@ fun ThemeRestartReminderCard(
                 Modifier
                     .size(44.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(cs.secondary),
+                    .background(hi.badgeBg),
                 contentAlignment = Alignment.Center,
             ) {
-                MIcon(Sym.Palette, null, Modifier.size(22.dp), tint = cs.onSecondary)
+                MIcon(Sym.Palette, null, Modifier.size(22.dp), tint = hi.badgeFg)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     "Restart required".t,
                     style = MaterialTheme.typography.titleMedium,
-                    color = cs.onSecondaryContainer,
+                    color = hi.cardFg,
                 )
                 Text(
                     "Restart Ark to apply the new theme to the app icon and launch screen.".t,
                     style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSecondaryContainer.copy(alpha = 0.85f),
+                    color = hi.cardFg.copy(alpha = 0.85f),
                 )
             }
             Spacer(Modifier.width(10.dp))
             Button(
                 onClick = onRestart,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = hi.badgeBg,
+                    contentColor = hi.badgeFg,
+                ),
                 modifier = Modifier.testTag("settings_theme_restart_button"),
             ) {
                 Text("Restart".t)

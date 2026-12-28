@@ -657,31 +657,31 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         directScreen = Screen.History, englishTitle = "History",
     ))
     add(SettingsSearchEntry(
-        title = "Downloads".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        title = "Downloads".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
         keywords = "files saved downloads external download manager chooser open",
         directScreen = Screen.Downloads, englishTitle = "Downloads",
     ))
     add(SettingsSearchEntry(
-        title = "Download settings".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        title = "Download settings".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads speed limit connections extractor turbo wifi",
         directScreen = Screen.DownloadSettings, englishTitle = "Download settings",
     ))
     add(SettingsSearchEntry(
-        title = "Enable Local media icon".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Enable Local media icon".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads local media icon shortcut toggle",
         directScreen = Screen.DownloadSettings, englishTitle = "Enable Local media icon",
         toggle = { Prefs.downloadShowLocalMediaIcon },
         onToggle = { on, _ -> Prefs.downloadShowLocalMediaIcon = on },
     ))
     add(SettingsSearchEntry(
-        title = "Enable Link & playlist icon".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Enable Link & playlist icon".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads link playlist batch icon shortcut toggle",
         directScreen = Screen.DownloadSettings, englishTitle = "Enable Link & playlist icon",
         toggle = { Prefs.downloadShowLinkPlaylistIcon },
         onToggle = { on, _ -> Prefs.downloadShowLinkPlaylistIcon = on },
     ))
     add(SettingsSearchEntry(
-        title = "Speed limit".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Speed limit".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads speed throttle limit bandwidth kbps mbps unlimited",
         directScreen = Screen.DownloadSettings, englishTitle = "Speed limit",
         status = {
@@ -690,54 +690,54 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
-        title = "Max connections".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Max connections".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads turbo parallel connections streams threads",
         directScreen = Screen.DownloadSettings, englishTitle = "Max connections",
         status = { "${Prefs.downloadMaxConnections}x" },
     ))
     add(SettingsSearchEntry(
-        title = "Simultaneous downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Simultaneous downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads concurrent queue active limit parallel",
         directScreen = Screen.DownloadSettings, englishTitle = "Simultaneous downloads",
         status = { "${Prefs.downloadMaxConcurrent}" },
     ))
     add(SettingsSearchEntry(
-        title = "Ask before downloading".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Ask before downloading".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads confirm prompt preview filename duplicate",
         directScreen = Screen.DownloadSettings, englishTitle = "Ask before downloading",
         toggle = { Prefs.downloadAskBefore },
         onToggle = { on, _ -> Prefs.downloadAskBefore = on },
     ))
     add(SettingsSearchEntry(
-        title = "Auto-rename duplicates".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Auto-rename duplicates".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads rename duplicate existing file conflict",
         directScreen = Screen.DownloadSettings, englishTitle = "Auto-rename duplicates",
         toggle = { Prefs.downloadAutoRenameDupes },
         onToggle = { on, _ -> Prefs.downloadAutoRenameDupes = on },
     ))
     add(SettingsSearchEntry(
-        title = "Wait for Wi‑Fi on large files".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Wait for Wi‑Fi on large files".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads wifi mobile data cellular metered large",
         directScreen = Screen.DownloadSettings, englishTitle = "Wait for Wi‑Fi on large files",
         toggle = { Prefs.downloadWifiOnlyLarge },
         onToggle = { on, _ -> Prefs.downloadWifiOnlyLarge = on },
     ))
     add(SettingsSearchEntry(
-        title = "Multi-connection boost".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Multi-connection boost".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads turbo parallel accelerate speed boost streams",
         directScreen = Screen.DownloadSettings, englishTitle = "Multi-connection boost",
         toggle = { Prefs.downloadTurbo },
         onToggle = { on, _ -> Prefs.downloadTurbo = on },
     ))
     add(SettingsSearchEntry(
-        title = "Download with external app".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Download with external app".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads external manager adm 1dm chooser app",
         directScreen = Screen.DownloadSettings, englishTitle = "Download with external app",
         toggle = { Prefs.downloadExternalByDefault },
         onToggle = { on, _ -> Prefs.downloadExternalByDefault = on },
     ))
     add(SettingsSearchEntry(
-        title = "Detect downloadable media".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Detect downloadable media".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media sniffer video audio stream grabber detect",
         directScreen = Screen.DownloadSettings, englishTitle = "Detect downloadable media",
         toggle = { Prefs.mediaSnifferEnabled },
@@ -747,14 +747,14 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
-        title = "Advanced site extractor".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Advanced site extractor".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media extractor ytdlp youtube quality audio extraction",
         directScreen = Screen.DownloadSettings, englishTitle = "Advanced site extractor",
         toggle = { Prefs.mediaYtdlpEnabled },
         onToggle = { on, _ -> Prefs.mediaYtdlpEnabled = on },
     ))
     add(SettingsSearchEntry(
-        title = "Capture buffered streams".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Capture buffered streams".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media mse blob stream buffer capture video audio",
         directScreen = Screen.DownloadSettings, englishTitle = "Capture buffered streams",
         toggle = { Prefs.mediaMseCaptureEnabled },
@@ -764,49 +764,49 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
-        title = "H.264 compatibility mode".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "H.264 compatibility mode".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media video codec mp4 h264 avc compatibility",
         directScreen = Screen.DownloadSettings, englishTitle = "H.264 compatibility mode",
         toggle = { Prefs.mediaForceH264 },
         onToggle = { on, _ -> Prefs.mediaForceH264 = on },
     ))
     add(SettingsSearchEntry(
-        title = "Embed subtitles in video".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Embed subtitles in video".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media captions subtitles mux embed video",
         directScreen = Screen.DownloadSettings, englishTitle = "Embed subtitles in video",
         toggle = { Prefs.mediaEmbedSubtitles },
         onToggle = { on, _ -> Prefs.mediaEmbedSubtitles = on },
     ))
     add(SettingsSearchEntry(
-        title = "Embed metadata & cover art".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Embed metadata & cover art".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media id3 tags thumbnail cover art metadata mp3 mp4",
         directScreen = Screen.DownloadSettings, englishTitle = "Embed metadata & cover art",
         toggle = { Prefs.mediaEmbedMetadata },
         onToggle = { on, _ -> Prefs.mediaEmbedMetadata = on },
     ))
     add(SettingsSearchEntry(
-        title = "Update site extractors".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Update site extractors".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "media extractor refresh compatibility rules yt-dlp ytdlp version stable nightly channel update",
         directScreen = Screen.DownloadSettings, englishTitle = "Update site extractors",
     ))
     add(SettingsSearchEntry(
-        title = "Update channel".t, subtitle = "Download settings".t, category = SettingsCategory.DATA_SYNC,
+        title = "Update channel".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "yt-dlp ytdlp stable nightly channel extractor version update",
         directScreen = Screen.DownloadSettings, englishTitle = "Update channel",
         status = { if (Prefs.mediaYtdlpNightly) "Nightly".t else "Stable".t },
     ))
     add(SettingsSearchEntry(
-        title = "Link & playlist".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        title = "Link & playlist".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
         keywords = "batch download paste url playlist links quality",
         directScreen = Screen.BatchDownload, englishTitle = "Link & playlist",
     ))
     add(SettingsSearchEntry(
-        title = "Local media".t, subtitle = "Downloads".t, category = SettingsCategory.DATA_SYNC,
+        title = "Local media".t, subtitle = "Downloads".t, category = SettingsCategory.DOWNLOADS,
         keywords = "videos audio music photos gallery playlists folders player",
         directScreen = Screen.LocalMedia, englishTitle = "Local media",
     ))
     add(SettingsSearchEntry(
-        title = "Use 10s skip instead of Previous / Next".t, subtitle = "Local media".t, category = SettingsCategory.DATA_SYNC,
+        title = "Use 10s skip instead of Previous / Next".t, subtitle = "Local media".t, category = SettingsCategory.DOWNLOADS,
         keywords = "video player skip 10s rewind forward previous next controls buttons",
         directScreen = Screen.LocalMedia, englishTitle = "Use 10s skip instead of Previous / Next",
         toggle = { dev.vis.ark.player.PlayerPrefs.getVideoPrevNextAsSkip(Browser.app) },

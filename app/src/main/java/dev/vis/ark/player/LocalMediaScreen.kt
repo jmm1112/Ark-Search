@@ -54,8 +54,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +94,7 @@ fun OpenLocalMediaScreen(
     val cs = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val audioState by ArkAudioHub.state.collectAsStateWithLifecycle()
+    val playerPrefsRev by PlayerPrefs.syncRevision.collectAsStateWithLifecycle()
     val downloads = Downloads.all()
 
     var openCategory by rememberSaveable { mutableStateOf<LocalMediaTab?>(null) }
@@ -102,6 +105,8 @@ fun OpenLocalMediaScreen(
     var addToPlaylistUri by remember { mutableStateOf<String?>(null) }
     var playlistToDelete by remember { mutableStateOf<LocalMediaPlaylist?>(null) }
     var playlistToRename by remember { mutableStateOf<LocalMediaPlaylist?>(null) }
+    var entryToRename by remember { mutableStateOf<LocalMediaEntry?>(null) }
+    val renameScope = rememberCoroutineScope()
 
     var videoView by remember { mutableStateOf(PlayerPrefs.getLocalMediaVideoView(ctx)) }
     var sort by remember { mutableStateOf(PlayerPrefs.getLocalMediaSort(ctx)) }
@@ -118,9 +123,18 @@ fun OpenLocalMediaScreen(
     var scanning by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(LocalMediaSnapshot()) }
 
-    // Keep favorite heart toggles synced when toggled from AudioPlayer / VideoPlayer / Notification.
+    // Keep favorite heart toggles & player sync state updated from AudioPlayer / VideoPlayer / Local Sync.
     LaunchedEffect(audioState.isFavorite, audioState.currentItem?.uri) {
         favoriteUris = PlayerPrefs.getFavorites(ctx)
+    }
+    LaunchedEffect(playerPrefsRev) {
+        if (playerPrefsRev > 0) {
+            videoView = PlayerPrefs.getLocalMediaVideoView(ctx)
+            sort = PlayerPrefs.getLocalMediaSort(ctx)
+            audioSection = PlayerPrefs.getLocalMediaAudioSection(ctx)
+            playlists = PlayerPrefs.getPlaylists(ctx)
+            favoriteUris = PlayerPrefs.getFavorites(ctx)
+        }
     }
 
     LaunchedEffect(downloads.size, linkedFolders, refreshTick) {
@@ -333,6 +347,7 @@ fun OpenLocalMediaScreen(
                                     PlayerPrefs.toggleFavorite(ctx, uri)
                                     favoriteUris = PlayerPrefs.getFavorites(ctx)
                                 },
+                                onRename = { entryToRename = it },
                                 onPlayVideo = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -379,6 +394,7 @@ fun OpenLocalMediaScreen(
                                     favoriteUris = PlayerPrefs.getFavorites(ctx)
                                     ArkAudioHub.reloadFromPrefsIfActive(ctx)
                                 },
+                                onRename = { entryToRename = it },
                                 onPlayQueue = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -405,6 +421,7 @@ fun OpenLocalMediaScreen(
                                     )
                                 },
                                 onOpenAddFolder = { showFoldersSheet = true },
+                                onRename = { entryToRename = it },
                                 onOpenPhoto = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -511,6 +528,41 @@ fun OpenLocalMediaScreen(
             },
         )
     }
+
+    entryToRename?.let { target ->
+        RenameMediaEntryDialog(
+            initialName = target.item.name,
+            onDismiss = { entryToRename = null },
+            onSave = { newName ->
+                entryToRename = null
+                renameScope.launch {
+                    when (val result = LocalMediaActions.renameEntry(ctx, target, newName)) {
+                        is LocalMediaRenameResult.Renamed -> {
+                            snapshot = LocalMediaUtils.replaceSnapshotEntryUri(
+                                snapshot = snapshot,
+                                oldUri = result.oldUri,
+                                newUri = result.newUri,
+                                newName = result.newName,
+                            )
+                            playlists = PlayerPrefs.getPlaylists(ctx)
+                            favoriteUris = PlayerPrefs.getFavorites(ctx)
+                            refreshTick++
+                            Browser.host?.snack("Renamed to %s".t(result.newName))
+                        }
+                        LocalMediaRenameResult.NoChange -> Unit
+                        LocalMediaRenameResult.Failed -> {
+                            val msg = if (!target.isDownload) {
+                                "Couldn't rename. Re-add this folder to allow file changes.".t
+                            } else {
+                                "Couldn't rename file".t
+                            }
+                            Browser.host?.snack(msg)
+                        }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -573,6 +625,7 @@ private fun LocalMediaHubScreen(
                 onClick = { onOpenCategory(LocalMediaTab.VIDEOS) },
             )
             Spacer(Modifier.height(2.dp))
+            val (audioBadgeBg, audioBadgeFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
             LocalMediaHubCard(
                 title = "Audio".t,
                 subtitle = if (audioCount > 0) {
@@ -582,9 +635,9 @@ private fun LocalMediaHubScreen(
                 },
                 shape = segmentShape(1, 3),
                 badgeShape = MaterialShapes.Clover4Leaf.toShape(),
-                badgeColor = cs.secondaryContainer,
+                badgeColor = audioBadgeBg,
                 iconContent = {
-                    Icon(PlayerIcons.MusicNote, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(26.dp))
+                    Icon(PlayerIcons.MusicNote, null, tint = audioBadgeFg, modifier = Modifier.size(26.dp))
                 },
                 testTag = "local_media_card_audio",
                 onClick = { onOpenCategory(LocalMediaTab.AUDIO) },
@@ -837,6 +890,47 @@ private fun RenamePlaylistDialog(
                 onClick = { onSave(name) },
                 enabled = name.trim().isNotEmpty() && name.trim() != initialName.trim(),
                 modifier = Modifier.testTag("playlist_rename_confirm"),
+            ) { Text("Save".t) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel".t) }
+        },
+    )
+}
+
+@Composable
+private fun RenameMediaEntryDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename file".t) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    shape = CircleShape,
+                    placeholder = { Text("File name".t) },
+                    modifier = Modifier.fillMaxWidth().testTag("local_media_rename_input"),
+                )
+                Text(
+                    "The original file extension is kept automatically if omitted.".t,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name) },
+                enabled = name.trim().isNotEmpty() && name.trim() != initialName.trim(),
+                modifier = Modifier.testTag("local_media_rename_confirm"),
             ) { Text("Save".t) }
         },
         dismissButton = {

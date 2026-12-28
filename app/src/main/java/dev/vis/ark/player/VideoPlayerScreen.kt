@@ -602,486 +602,514 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Loading Spinner
-        if (isBuffering && errorMsg == null && !inPip) {
-            CircularProgressIndicator(
-                color = cs.primary,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
+        // Adaptive Overlay & Controls Layer (responsive Z-order and zero-overlap spacing)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompactHeight = maxHeight < 520.dp
+            val isCompactWidth = maxWidth < 360.dp
+            val playBtnSize = if (isCompactHeight) 68.dp else 82.dp
+            val playCorner = if (isCompactHeight) 22.dp else 28.dp
+            val skipBtnSize = if (isCompactHeight) 48.dp else 56.dp
+            val hudTopPadding = if (controlsVisible && !controlsLocked && errorMsg == null) {
+                if (isCompactHeight) 58.dp else 74.dp
+            } else {
+                18.dp
+            }
 
-        // Error State
-        errorMsg?.let { msg ->
-            if (!inPip) {
-                val dark = dev.vis.ark.ui.isAppDark()
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = dev.vis.ark.ui.arcSheetContainerColor(cs, dark),
-                    contentColor = cs.onSurface,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (dark) Color.White.copy(alpha = 0.12f) else cs.outlineVariant.copy(alpha = 0.55f),
-                    ),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+            // Loading Spinner (only standalone when controls are hidden/locked; inside SquirclePlayButton otherwise)
+            if (isBuffering && errorMsg == null && !inPip && (!controlsVisible || controlsLocked)) {
+                CircularProgressIndicator(
+                    color = cs.primary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            // Screen Lock Mode Overlay (respects display cutouts in landscape)
+            if (controlsLocked && !inPip) {
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .displayCutoutPadding()
+                        .padding(start = 18.dp),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(20.dp),
-                    ) {
-                        Text("Can't play this video".t, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        Spacer(Modifier.height(14.dp))
-                        Button(onClick = { ArkMediaViewer.openExternally(ctx, currentItem) }) {
-                            Text("Open externally".t)
+                    GlassPillContainer {
+                        IconButton(
+                            onClick = { controlsLocked = false; controlsVisible = true; hideNonce++ },
+                            modifier = Modifier.testTag("video_unlock_button"),
+                        ) {
+                            MIcon(Sym.LockOpen, "Unlock controls".t, tint = cs.primary)
                         }
                     }
                 }
             }
-        }
 
-        // Gesture HUD Pill
-        AnimatedVisibility(
-            visible = hudVisible && !inPip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 74.dp),
-        ) {
-            GestureHudPill(
-                icon = hudIcon,
-                label = hudLabel,
-                progress = hudProgress,
-                accentColor = cs.primary,
-            )
-        }
-
-        // Screen Lock Mode Overlay
-        if (controlsLocked && !inPip) {
+            // Full Controls Overlay (hidden when locked or in PiP)
             AnimatedVisibility(
-                visible = controlsVisible,
+                visible = controlsVisible && !controlsLocked && !inPip,
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                GlassPillContainer {
-                    IconButton(
-                        onClick = { controlsLocked = false; controlsVisible = true; hideNonce++ },
-                        modifier = Modifier.testTag("video_unlock_button"),
-                    ) {
-                        MIcon(Sym.LockOpen, "Unlock controls".t, tint = cs.primary)
-                    }
-                }
-            }
-        }
-
-        // Full Controls Overlay (hidden when locked or in PiP)
-        AnimatedVisibility(
-            visible = controlsVisible && !controlsLocked && !inPip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                // Subtle Top Gradient Scrim + Pill-Free Icon-Only Header
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.72f),
-                                    Color.Black.copy(alpha = 0.28f),
-                                    Color.Transparent,
+                Box(Modifier.fillMaxSize()) {
+                    // Subtle Top Gradient Scrim + Pill-Free Icon-Only Header
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.72f),
+                                        Color.Black.copy(alpha = 0.28f),
+                                        Color.Transparent,
+                                    ),
                                 ),
-                            ),
-                        )
-                        .statusBarsPadding()
-                        .displayCutoutPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
+                            )
+                            .statusBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),
                     ) {
-                        IconButton(
-                            onClick = handleClose,
-                            modifier = Modifier.testTag("video_back_button"),
-                        ) {
-                            MIcon(Sym.ArrowBack, "Back".t, tint = Color.White)
-                        }
-                        Text(
-                            text = currentItem.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 6.dp),
-                        )
-                        if (VideoPlayerControl.ASPECT_RATIO in visibleControls) {
-                            IconButton(
-                                onClick = { cycleScaleMode() },
-                                modifier = Modifier.testTag("video_aspect_button"),
-                            ) {
-                                Icon(
-                                    imageVector = PlayerIcons.forScaleMode(scaleMode),
-                                    contentDescription = "${"Aspect ratio".t}: ${scaleMode.label.t}",
-                                    tint = if (scaleMode != VideoScaleMode.FIT) cs.primary else Color.White,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        if (VideoPlayerControl.MUTE in visibleControls) {
-                            IconButton(
-                                onClick = { applyMute(!isMuted); hideNonce++ },
-                                modifier = Modifier.testTag("video_mute_button"),
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
-                                    contentDescription = "Mute audio".t,
-                                    tint = if (isMuted) cs.primary else Color.White,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        if (VideoPlayerControl.LOCK in visibleControls) {
-                            IconButton(
-                                onClick = { controlsLocked = true; controlsVisible = true; hideNonce++ },
-                                modifier = Modifier.testTag("video_lock_button"),
-                            ) {
-                                MIcon(Sym.Lock, "Lock screen".t, Modifier.size(21.dp), tint = Color.White)
-                            }
-                        }
-                        IconButton(
-                            onClick = { showOptionsSheet = true },
-                            modifier = Modifier.testTag("video_more_button"),
-                        ) {
-                            MIcon(Sym.MoreVert, "More options".t, tint = Color.White)
-                        }
-                    }
-                }
-
-                // Center Expressive Transport Controls (wave slider, squircle play/pause, and Previous/Next or 10s skip)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier.align(Alignment.Center),
-                ) {
-                    if (prevNextAsSkip) {
-                        Surface(
-                            onClick = {
-                                ArkVideoHub.skipBy(10_000L, forward = false)
-                                hideNonce++
-                            },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            modifier = Modifier.size(56.dp).testTag("video_replay_10_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PlayerIcons.Replay10, contentDescription = "Back 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                    } else {
-                        val hasPrev = playlist.size > 1 && currentIndex > 0
-                        Surface(
-                            onClick = {
-                                if (hasPrev) {
-                                    ArkVideoHub.jumpToIndex(currentIndex - 1)
-                                    hideNonce++
-                                }
-                            },
-                            enabled = hasPrev,
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = if (hasPrev) 0.50f else 0.28f),
-                            modifier = Modifier.size(56.dp).testTag("video_prev_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                MIcon(
-                                    Sym.SkipPrevious,
-                                    "Previous video".t,
-                                    Modifier.size(28.dp),
-                                    tint = if (hasPrev) cs.primary else Color.White.copy(alpha = 0.35f),
-                                )
-                            }
-                        }
-                    }
-                    SquirclePlayButton(
-                        isPlaying = isPlaying,
-                        onClick = {
-                            ArkVideoHub.togglePlayPause()
-                            hideNonce++
-                        },
-                        size = 82.dp,
-                        cornerRadius = 28.dp,
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary,
-                        testTag = "video_play_pause_button",
-                    )
-                    if (prevNextAsSkip) {
-                        Surface(
-                            onClick = {
-                                ArkVideoHub.skipBy(10_000L, forward = true)
-                                hideNonce++
-                            },
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.50f),
-                            modifier = Modifier.size(56.dp).testTag("video_forward_10_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PlayerIcons.Forward10, contentDescription = "Forward 10 seconds".t, tint = cs.primary, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                    } else {
-                        val hasNext = playlist.size > 1 && currentIndex < playlist.lastIndex
-                        Surface(
-                            onClick = {
-                                if (hasNext) {
-                                    ArkVideoHub.jumpToIndex(currentIndex + 1)
-                                    hideNonce++
-                                }
-                            },
-                            enabled = hasNext,
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = if (hasNext) 0.50f else 0.28f),
-                            modifier = Modifier.size(56.dp).testTag("video_next_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                MIcon(
-                                    Sym.SkipNext,
-                                    "Next video".t,
-                                    Modifier.size(28.dp),
-                                    tint = if (hasNext) cs.primary else Color.White.copy(alpha = 0.35f),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Expressive Controls (Pill-free split icon row + preserved WavySeekSlider)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.42f),
-                                    Color.Black.copy(alpha = 0.80f),
-                                ),
-                            ),
-                        )
-                        .navigationBarsPadding()
-                        .displayCutoutPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    val showLeftGroup = VideoPlayerControl.LOOP in visibleControls ||
-                        VideoPlayerControl.ROTATE in visibleControls ||
-                        VideoPlayerControl.PIP in visibleControls
-                    val showRightGroup = VideoPlayerControl.AUDIO_TRACK in visibleControls ||
-                        VideoPlayerControl.SUBTITLES in visibleControls ||
-                        VideoPlayerControl.SPEED in visibleControls
-
-                    if (showLeftGroup || showRightGroup) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            // Left side bare icon-only group
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (VideoPlayerControl.LOOP in visibleControls) {
-                                    IconButton(
-                                        onClick = { toggleLoop() },
-                                        modifier = Modifier.testTag("video_loop_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (loopEnabled) PlayerIcons.RepeatOne else PlayerIcons.Repeat,
-                                            contentDescription = "Loop".t,
-                                            tint = if (loopEnabled) cs.primary else Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
-                                        )
+                            IconButton(
+                                onClick = handleClose,
+                                modifier = Modifier.testTag("video_back_button"),
+                            ) {
+                                MIcon(Sym.ArrowBack, "Back".t, tint = Color.White)
+                            }
+                            Text(
+                                text = currentItem.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            )
+                            if (VideoPlayerControl.ASPECT_RATIO in visibleControls) {
+                                IconButton(
+                                    onClick = { cycleScaleMode() },
+                                    modifier = Modifier.testTag("video_aspect_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = PlayerIcons.forScaleMode(scaleMode),
+                                        contentDescription = "${"Aspect ratio".t}: ${scaleMode.label.t}",
+                                        tint = if (scaleMode != VideoScaleMode.FIT) cs.primary else Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            if (VideoPlayerControl.MUTE in visibleControls) {
+                                IconButton(
+                                    onClick = { applyMute(!isMuted); hideNonce++ },
+                                    modifier = Modifier.testTag("video_mute_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) PlayerIcons.VolumeOff else PlayerIcons.VolumeUp,
+                                        contentDescription = "Mute audio".t,
+                                        tint = if (isMuted) cs.primary else Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            if (VideoPlayerControl.LOCK in visibleControls) {
+                                IconButton(
+                                    onClick = { controlsLocked = true; controlsVisible = true; hideNonce++ },
+                                    modifier = Modifier.testTag("video_lock_button"),
+                                ) {
+                                    MIcon(Sym.Lock, "Lock screen".t, Modifier.size(21.dp), tint = Color.White)
+                                }
+                            }
+                            IconButton(
+                                onClick = { showOptionsSheet = true },
+                                modifier = Modifier.testTag("video_more_button"),
+                            ) {
+                                MIcon(Sym.MoreVert, "More options".t, tint = Color.White)
+                            }
+                        }
+                    }
+
+                    if (errorMsg == null) {
+                        // Center Expressive Transport Controls (responsive height in landscape)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 18.dp else 22.dp),
+                            modifier = Modifier.align(Alignment.Center),
+                        ) {
+                            if (prevNextAsSkip) {
+                                Surface(
+                                    onClick = {
+                                        ArkVideoHub.skipBy(10_000L, forward = false)
+                                        hideNonce++
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.50f),
+                                    modifier = Modifier.size(skipBtnSize).testTag("video_replay_10_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(PlayerIcons.Replay10, contentDescription = "Back 10 seconds".t, tint = cs.primary, modifier = Modifier.size(26.dp))
                                     }
                                 }
-                                if (VideoPlayerControl.ROTATE in visibleControls) {
-                                    IconButton(
-                                        onClick = { toggleRotate() },
-                                        modifier = Modifier.testTag("video_fullscreen_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isLandscape) PlayerIcons.FullscreenExit else PlayerIcons.Fullscreen,
-                                            contentDescription = if (isLandscape) "Exit".t else "Rotate".t,
-                                            tint = if (isLandscape) cs.primary else Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-                                if (VideoPlayerControl.PIP in visibleControls) {
-                                    IconButton(
-                                        onClick = { enterPip() },
-                                        modifier = Modifier.testTag("video_pip_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = PlayerIcons.PictureInPicture,
-                                            contentDescription = "PiP".t,
-                                            tint = Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
+                            } else {
+                                val hasPrev = playlist.size > 1 && currentIndex > 0
+                                Surface(
+                                    onClick = {
+                                        if (hasPrev) {
+                                            ArkVideoHub.jumpToIndex(currentIndex - 1)
+                                            hideNonce++
+                                        }
+                                    },
+                                    enabled = hasPrev,
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = if (hasPrev) 0.50f else 0.28f),
+                                    modifier = Modifier.size(skipBtnSize).testTag("video_prev_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        MIcon(
+                                            Sym.SkipPrevious,
+                                            "Previous video".t,
+                                            Modifier.size(26.dp),
+                                            tint = if (hasPrev) cs.primary else Color.White.copy(alpha = 0.35f),
                                         )
                                     }
                                 }
                             }
-
-                            // Open center gap above slider
-                            Spacer(Modifier.weight(1f))
-
-                            // Right side bare icon-only group (Audio Track, Subtitles, Speed)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (VideoPlayerControl.AUDIO_TRACK in visibleControls) {
-                                    IconButton(
-                                        onClick = { showAudioTracksSheet = true; hideNonce++ },
-                                        modifier = Modifier.testTag("video_audio_track_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = PlayerIcons.AudioTrack,
-                                            contentDescription = "Audio track".t,
-                                            tint = if (audioTracks.size > 1) cs.primary else Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
-                                        )
+                            SquirclePlayButton(
+                                isPlaying = isPlaying,
+                                onClick = {
+                                    ArkVideoHub.togglePlayPause()
+                                    hideNonce++
+                                },
+                                size = playBtnSize,
+                                cornerRadius = playCorner,
+                                showBuffering = isBuffering,
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                                testTag = "video_play_pause_button",
+                            )
+                            if (prevNextAsSkip) {
+                                Surface(
+                                    onClick = {
+                                        ArkVideoHub.skipBy(10_000L, forward = true)
+                                        hideNonce++
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.50f),
+                                    modifier = Modifier.size(skipBtnSize).testTag("video_forward_10_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(PlayerIcons.Forward10, contentDescription = "Forward 10 seconds".t, tint = cs.primary, modifier = Modifier.size(26.dp))
                                     }
                                 }
-                                if (VideoPlayerControl.SUBTITLES in visibleControls) {
-                                    IconButton(
-                                        onClick = { showSubtitleSheet = true; hideNonce++ },
-                                        modifier = Modifier.testTag("video_subtitles_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = PlayerIcons.Subtitles,
-                                            contentDescription = "Subtitles".t,
-                                            tint = if (subtitleTracks.any { it.selected }) cs.primary else Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-                                if (VideoPlayerControl.SPEED in visibleControls) {
-                                    IconButton(
-                                        onClick = { showSpeedSheet = true; hideNonce++ },
-                                        modifier = Modifier.testTag("video_speed_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = PlayerIcons.Speed,
-                                            contentDescription = "${"Speed".t}: ${PlayerUtils.formatSpeedLabel(speed)}",
-                                            tint = if (abs(speed - 1f) > 0.02f) cs.primary else Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(22.dp),
+                            } else {
+                                val hasNext = playlist.size > 1 && currentIndex < playlist.lastIndex
+                                Surface(
+                                    onClick = {
+                                        if (hasNext) {
+                                            ArkVideoHub.jumpToIndex(currentIndex + 1)
+                                            hideNonce++
+                                        }
+                                    },
+                                    enabled = hasNext,
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = if (hasNext) 0.50f else 0.28f),
+                                    modifier = Modifier.size(skipBtnSize).testTag("video_next_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        MIcon(
+                                            Sym.SkipNext,
+                                            "Next video".t,
+                                            Modifier.size(26.dp),
+                                            tint = if (hasNext) cs.primary else Color.White.copy(alpha = 0.35f),
                                         )
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
-                    }
 
-                    WavySeekSlider(
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        bufferedMs = bufferedMs,
-                        isPlaying = isPlaying,
-                        accentColor = cs.primary,
-                        trackColor = Color.White.copy(alpha = 0.22f),
-                        bufferedColor = Color.White.copy(alpha = 0.36f),
-                        showFilledWave = !isLandscape,
-                        onSeek = { target ->
-                            ArkVideoHub.seekTo(target)
-                            hideNonce++
-                        },
-                        onScrubStateChange = { scrubbing, previewMs ->
-                            isScrubbing = scrubbing
-                            scrubPreviewMs = previewMs
-                            if (!scrubbing) hideNonce++
-                        },
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text = PlayerUtils.formatTimeMs(if (isScrubbing) scrubPreviewMs else positionMs),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                        )
-                        Text(
-                            text = PlayerUtils.formatTimeMs(durationMs),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.78f),
-                        )
+                        // Bottom Expressive Controls (Pill-free split icon row + preserved WavySeekSlider)
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.42f),
+                                            Color.Black.copy(alpha = 0.80f),
+                                        ),
+                                    ),
+                                )
+                                .navigationBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(
+                                    horizontal = if (isCompactWidth) 8.dp else 16.dp,
+                                    vertical = if (isCompactHeight) 6.dp else 12.dp,
+                                ),
+                        ) {
+                            val showLeftGroup = VideoPlayerControl.LOOP in visibleControls ||
+                                VideoPlayerControl.ROTATE in visibleControls ||
+                                VideoPlayerControl.PIP in visibleControls
+                            val showRightGroup = VideoPlayerControl.AUDIO_TRACK in visibleControls ||
+                                VideoPlayerControl.SUBTITLES in visibleControls ||
+                                VideoPlayerControl.SPEED in visibleControls
+
+                            if (showLeftGroup || showRightGroup) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    // Left side bare icon-only group
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (VideoPlayerControl.LOOP in visibleControls) {
+                                            IconButton(
+                                                onClick = { toggleLoop() },
+                                                modifier = Modifier.testTag("video_loop_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (loopEnabled) PlayerIcons.RepeatOne else PlayerIcons.Repeat,
+                                                    contentDescription = "Loop".t,
+                                                    tint = if (loopEnabled) cs.primary else Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                        if (VideoPlayerControl.ROTATE in visibleControls) {
+                                            IconButton(
+                                                onClick = { toggleRotate() },
+                                                modifier = Modifier.testTag("video_fullscreen_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isLandscape) PlayerIcons.FullscreenExit else PlayerIcons.Fullscreen,
+                                                    contentDescription = if (isLandscape) "Exit".t else "Rotate".t,
+                                                    tint = if (isLandscape) cs.primary else Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                        if (VideoPlayerControl.PIP in visibleControls) {
+                                            IconButton(
+                                                onClick = { enterPip() },
+                                                modifier = Modifier.testTag("video_pip_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = PlayerIcons.PictureInPicture,
+                                                    contentDescription = "PiP".t,
+                                                    tint = Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Right side bare icon-only group (Audio Track, Subtitles, Speed)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (VideoPlayerControl.AUDIO_TRACK in visibleControls) {
+                                            IconButton(
+                                                onClick = { showAudioTracksSheet = true; hideNonce++ },
+                                                modifier = Modifier.testTag("video_audio_track_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = PlayerIcons.AudioTrack,
+                                                    contentDescription = "Audio track".t,
+                                                    tint = if (audioTracks.size > 1) cs.primary else Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                        if (VideoPlayerControl.SUBTITLES in visibleControls) {
+                                            IconButton(
+                                                onClick = { showSubtitleSheet = true; hideNonce++ },
+                                                modifier = Modifier.testTag("video_subtitles_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = PlayerIcons.Subtitles,
+                                                    contentDescription = "Subtitles".t,
+                                                    tint = if (subtitleTracks.any { it.selected }) cs.primary else Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                        if (VideoPlayerControl.SPEED in visibleControls) {
+                                            IconButton(
+                                                onClick = { showSpeedSheet = true; hideNonce++ },
+                                                modifier = Modifier.testTag("video_speed_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = PlayerIcons.Speed,
+                                                    contentDescription = "${"Speed".t}: ${PlayerUtils.formatSpeedLabel(speed)}",
+                                                    tint = if (abs(speed - 1f) > 0.02f) cs.primary else Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(if (isCompactHeight) 0.dp else 2.dp))
+                            }
+
+                            WavySeekSlider(
+                                positionMs = positionMs,
+                                durationMs = durationMs,
+                                bufferedMs = bufferedMs,
+                                isPlaying = isPlaying,
+                                accentColor = cs.primary,
+                                trackColor = Color.White.copy(alpha = 0.22f),
+                                bufferedColor = Color.White.copy(alpha = 0.36f),
+                                showFilledWave = !isLandscape && !isCompactHeight,
+                                onSeek = { target ->
+                                    ArkVideoHub.seekTo(target)
+                                    hideNonce++
+                                },
+                                onScrubStateChange = { scrubbing, previewMs ->
+                                    isScrubbing = scrubbing
+                                    scrubPreviewMs = previewMs
+                                    if (!scrubbing) hideNonce++
+                                },
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            ) {
+                                Text(
+                                    text = PlayerUtils.formatTimeMs(if (isScrubbing) scrubPreviewMs else positionMs),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = PlayerUtils.formatTimeMs(durationMs),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Slide-from-right Three-Dot Drawer (kept inside the root Box for true right-edge animation)
-        if (!inPip) {
-            VideoOptionsDrawer(
-                visible = showOptionsSheet,
-                item = currentItem,
-                videoWidth = videoWidth,
-                videoHeight = videoHeight,
-                speed = speed,
-                scaleMode = scaleMode,
-                loopEnabled = loopEnabled,
-                isMuted = isMuted,
-                isLandscape = isLandscape,
-                subtitlesActive = subtitleTracks.any { it.selected },
-                backgroundAudio = bgAudioEnabled,
-                isFavorite = isFavorite,
-                visibleControls = visibleControls,
-                prevNextAsSkip = prevNextAsSkip,
-                onScaleModeChange = {
-                    scaleMode = it
-                    PlayerPrefs.setScaleMode(ctx, it)
-                    showHud(PlayerIcons.forScaleMode(it), it.label.t)
-                },
-                onBackgroundAudioChange = { enabled ->
-                    ArkVideoHub.setBackgroundAudio(ctx, enabled)
-                    if (enabled) {
-                        (ctx as? MainActivity)?.askNotificationsOnce()
+            // Error State (drawn above controls scrim; center transport controls stay hidden)
+            errorMsg?.let { msg ->
+                if (!inPip) {
+                    val dark = dev.vis.ark.ui.isAppDark()
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = dev.vis.ark.ui.arcSheetContainerColor(cs, dark),
+                        contentColor = cs.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (dark) Color.White.copy(alpha = 0.12f) else cs.outlineVariant.copy(alpha = 0.55f),
+                        ),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .displayCutoutPadding()
+                            .padding(24.dp),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(20.dp),
+                        ) {
+                            Text("Can't play this video".t, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Spacer(Modifier.height(14.dp))
+                            Button(onClick = { ArkMediaViewer.openExternally(ctx, currentItem) }) {
+                                Text("Open externally".t)
+                            }
+                        }
                     }
-                },
-                onToggleFavorite = {
-                    val added = ArkVideoHub.toggleCurrentFavorite(ctx)
-                    showHud(
-                        if (added) PlayerIcons.Favorite else PlayerIcons.FavoriteBorder,
-                        if (added) "Liked".t else "Removed from likes".t,
-                    )
-                },
-                onToggleControlVisible = { ctrl, shown ->
-                    val next = if (shown) visibleControls + ctrl else visibleControls - ctrl
-                    visibleControls = next
-                    PlayerPrefs.setVisibleVideoControls(ctx, next)
-                },
-                onPrevNextAsSkipChange = { enabled ->
-                    prevNextAsSkip = enabled
-                    PlayerPrefs.setVideoPrevNextAsSkip(ctx, enabled)
-                },
-                onResetLayout = {
-                    visibleControls = VideoPlayerControl.defaultVisible
-                    prevNextAsSkip = false
-                    PlayerPrefs.setVisibleVideoControls(ctx, VideoPlayerControl.defaultVisible)
-                    PlayerPrefs.setVideoPrevNextAsSkip(ctx, false)
-                },
-                onOpenSpeed = { showSpeedSheet = true },
-                onOpenAudioTracks = { showAudioTracksSheet = true },
-                onOpenSubtitles = { showSubtitleSheet = true },
-                onToggleLoop = { toggleLoop() },
-                onToggleMute = { applyMute(!isMuted) },
-                onToggleRotate = { toggleRotate() },
-                onEnterPip = { enterPip() },
-                onLockScreen = { controlsLocked = true; controlsVisible = true; hideNonce++ },
-                onOpenLocalVideo = { localVideoPicker.launch(arrayOf("video/*")) },
-                onShare = { ArkMediaViewer.shareItem(ctx, currentItem) },
-                onOpenExternally = { ArkMediaViewer.openExternally(ctx, currentItem) },
-                onDismiss = { showOptionsSheet = false; hideNonce++ },
-            )
+                }
+            }
+
+            // Gesture HUD Pill (ALWAYS above transport controls & error overlays so it never hides behind Play/Pause)
+            AnimatedVisibility(
+                visible = hudVisible && !inPip,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(top = hudTopPadding),
+            ) {
+                GestureHudPill(
+                    icon = hudIcon,
+                    label = hudLabel,
+                    progress = hudProgress,
+                    accentColor = cs.primary,
+                )
+            }
+
+            // Slide-from-right Three-Dot Drawer (kept last for top Z-order edge animation)
+            if (!inPip) {
+                VideoOptionsDrawer(
+                    visible = showOptionsSheet,
+                    item = currentItem,
+                    videoWidth = videoWidth,
+                    videoHeight = videoHeight,
+                    speed = speed,
+                    scaleMode = scaleMode,
+                    loopEnabled = loopEnabled,
+                    isMuted = isMuted,
+                    isLandscape = isLandscape,
+                    subtitlesActive = subtitleTracks.any { it.selected },
+                    backgroundAudio = bgAudioEnabled,
+                    isFavorite = isFavorite,
+                    visibleControls = visibleControls,
+                    prevNextAsSkip = prevNextAsSkip,
+                    onScaleModeChange = {
+                        scaleMode = it
+                        PlayerPrefs.setScaleMode(ctx, it)
+                        showHud(PlayerIcons.forScaleMode(it), it.label.t)
+                    },
+                    onBackgroundAudioChange = { enabled ->
+                        ArkVideoHub.setBackgroundAudio(ctx, enabled)
+                        if (enabled) {
+                            (ctx as? MainActivity)?.askNotificationsOnce()
+                        }
+                    },
+                    onToggleFavorite = {
+                        val added = ArkVideoHub.toggleCurrentFavorite(ctx)
+                        showHud(
+                            if (added) PlayerIcons.Favorite else PlayerIcons.FavoriteBorder,
+                            if (added) "Liked".t else "Removed from likes".t,
+                        )
+                    },
+                    onToggleControlVisible = { ctrl, shown ->
+                        val next = if (shown) visibleControls + ctrl else visibleControls - ctrl
+                        visibleControls = next
+                        PlayerPrefs.setVisibleVideoControls(ctx, next)
+                    },
+                    onPrevNextAsSkipChange = { enabled ->
+                        prevNextAsSkip = enabled
+                        PlayerPrefs.setVideoPrevNextAsSkip(ctx, enabled)
+                    },
+                    onResetLayout = {
+                        visibleControls = VideoPlayerControl.defaultVisible
+                        prevNextAsSkip = false
+                        PlayerPrefs.setVisibleVideoControls(ctx, VideoPlayerControl.defaultVisible)
+                        PlayerPrefs.setVideoPrevNextAsSkip(ctx, false)
+                    },
+                    onOpenSpeed = { showSpeedSheet = true },
+                    onOpenAudioTracks = { showAudioTracksSheet = true },
+                    onOpenSubtitles = { showSubtitleSheet = true },
+                    onToggleLoop = { toggleLoop() },
+                    onToggleMute = { applyMute(!isMuted) },
+                    onToggleRotate = { toggleRotate() },
+                    onEnterPip = { enterPip() },
+                    onLockScreen = { controlsLocked = true; controlsVisible = true; hideNonce++ },
+                    onOpenLocalVideo = { localVideoPicker.launch(arrayOf("video/*")) },
+                    onShare = { ArkMediaViewer.shareItem(ctx, currentItem) },
+                    onOpenExternally = { ArkMediaViewer.openExternally(ctx, currentItem) },
+                    onDismiss = { showOptionsSheet = false; hideNonce++ },
+                )
+            }
         }
     }
 

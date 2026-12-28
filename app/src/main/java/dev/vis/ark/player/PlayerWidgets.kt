@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.data.Prefs
@@ -303,6 +305,7 @@ fun SquirclePlayButton(
     modifier: Modifier = Modifier,
     size: Dp = 76.dp,
     cornerRadius: Dp = 26.dp,
+    showBuffering: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     testTag: String = "player_play_pause_button",
@@ -327,12 +330,20 @@ fun SquirclePlayButton(
             .testTag(testTag),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            MIcon(
-                name = if (isPlaying) Sym.Pause else Sym.PlayArrow,
-                contentDescription = if (isPlaying) "Pause".t else "Play".t,
-                modifier = Modifier.size(size * 0.48f),
-                tint = contentColor,
-            )
+            if (showBuffering) {
+                CircularProgressIndicator(
+                    color = contentColor,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(size * 0.44f),
+                )
+            } else {
+                MIcon(
+                    name = if (isPlaying) Sym.Pause else Sym.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause".t else "Play".t,
+                    modifier = Modifier.size(size * 0.48f),
+                    tint = contentColor,
+                )
+            }
         }
     }
 }
@@ -403,21 +414,24 @@ fun GestureHudPill(
         contentColor = cs.onSurface,
         border = androidx.compose.foundation.BorderStroke(1.dp, borderTint),
         shadowElevation = 4.dp,
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = 16.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
             if (progress != null) {
                 Canvas(

@@ -795,8 +795,9 @@ private fun WeatherBody(w: Net.Weather) {
                 Text("${w.temp.roundToInt()}${w.unit}", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Black)
                 Text("%s · feels %s°".t(Net.weatherText(w.code), w.feels.roundToInt()), style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
             }
+            val (nightBadgeBg, _) = primaryBadgeColors(cs)
             Box(
-                Modifier.size(104.dp).clip((if (w.isDay) MaterialShapes.Sunny else MaterialShapes.Cookie12Sided).toShape()).background(if (w.isDay) cs.tertiaryContainer else cs.secondaryContainer),
+                Modifier.size(104.dp).clip((if (w.isDay) MaterialShapes.Sunny else MaterialShapes.Cookie12Sided).toShape()).background(if (w.isDay) cs.tertiaryContainer else nightBadgeBg),
                 contentAlignment = Alignment.Center,
             ) { Text(weatherEmoji(w.code, w.isDay), fontSize = 46.sp) }
         }

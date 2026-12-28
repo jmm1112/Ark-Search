@@ -116,4 +116,41 @@ class LocalMediaUtilsTest {
         assertTrue(LocalMediaUtils.shouldSkipDocumentName(".thumbnails"))
         assertFalse(LocalMediaUtils.shouldSkipDocumentName("Movies"))
     }
+
+    @Test
+    fun resolveRenamedFileNamePreservesExtensionAndSanitizesPathChars() {
+        assertEquals(
+            "Holiday Clip.mp4",
+            LocalMediaUtils.resolveRenamedFileName("Holiday Clip", "VID_001.mp4", "video/mp4"),
+        )
+        assertEquals(
+            "Holiday Clip.mkv",
+            LocalMediaUtils.resolveRenamedFileName("Holiday Clip.mkv", "VID_001.mp4", "video/mp4"),
+        )
+        assertEquals(
+            "My_Mix_2026.mp3",
+            LocalMediaUtils.resolveRenamedFileName("folder/My:Mix?2026", "track", "audio/mpeg") { "mp3" },
+        )
+        assertEquals("", LocalMediaUtils.resolveRenamedFileName("   ", "photo.jpg", "image/jpeg"))
+        assertEquals("", LocalMediaUtils.resolveRenamedFileName("..", "photo.jpg", "image/jpeg"))
+        assertEquals("", LocalMediaUtils.resolveRenamedFileName("...", "photo.jpg", "image/jpeg"))
+    }
+
+    @Test
+    fun replaceSnapshotEntryUriUpdatesTargetAcrossVideosAudioAndPhotos() {
+        val snap = dev.vis.ark.player.LocalMediaSnapshot(
+            videos = listOf(entry("u1", "old.mp4", kind = MediaViewerKind.VIDEO), entry("u2", "keep.mp4", kind = MediaViewerKind.VIDEO)),
+            audio = listOf(entry("a1", "old.mp3", kind = MediaViewerKind.AUDIO)),
+            photos = listOf(entry("p1", "old.jpg", kind = MediaViewerKind.IMAGE)),
+        )
+        val updatedVideo = LocalMediaUtils.replaceSnapshotEntryUri(snap, "u1", "u1_new", "new.mp4")
+        assertEquals("u1_new", updatedVideo.videos[0].item.uri)
+        assertEquals("new.mp4", updatedVideo.videos[0].item.name)
+        assertEquals("u2", updatedVideo.videos[1].item.uri)
+        assertEquals("a1", updatedVideo.audio[0].item.uri)
+
+        val updatedPhoto = LocalMediaUtils.replaceSnapshotEntryUri(updatedVideo, "p1", "p1_new", "new.jpg")
+        assertEquals("p1_new", updatedPhoto.photos[0].item.uri)
+        assertEquals("new.jpg", updatedPhoto.photos[0].item.name)
+    }
 }

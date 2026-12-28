@@ -431,19 +431,22 @@ fun AgentFloatingDock(
             if (st == AgentRunner.State.PausedForUser) {
                 var reply by remember(AgentRunner.runId, AgentRunner.stepNumber) { mutableStateOf("") }
                 Spacer(Modifier.height(10.dp))
+                val hi = updateHighlightColors(cs)
                 Surface(
                     shape = RoundedCornerShape(rd(18.dp)),
-                    color = cs.secondaryContainer.glassy,
-                    contentColor = cs.onSecondaryContainer,
+                    color = hi.cardBg.glassy,
+                    contentColor = hi.cardFg,
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
                             AgentRunner.pauseReason ?: "Paused".t,
                             style = MaterialTheme.typography.bodySmall,
+                            color = hi.cardFg,
                         )
                         if (AgentRunner.providerIssue) {
                             TextButton(
                                 onClick = { AgentRunner.onOpenScreen?.invoke("ai") },
+                                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
                                 modifier = Modifier.testTag("agent_ai_settings"),
                             ) { Text("AI settings".t) }
                         }
@@ -470,6 +473,7 @@ fun AgentFloatingDock(
                         ) {
                             TextButton(
                                 onClick = { AgentRunner.cancelAll(silent = true) },
+                                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
                                 modifier = Modifier.testTag("agent_take_over"),
                             ) {
                                 Text("Take over".t)
@@ -481,6 +485,7 @@ fun AgentFloatingDock(
                                         AgentRunner.approvePending()
                                         AgentRunner.cancelAll(silent = true)
                                     },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = hi.badgeBg, contentColor = hi.badgeFg),
                                     modifier = Modifier.testTag("agent_open_external_app"),
                                 ) {
                                     Text("Open app".t)
@@ -488,6 +493,7 @@ fun AgentFloatingDock(
                             } else if (AgentRunner.awaitingAnswer && reply.isNotBlank()) {
                                 Button(
                                     onClick = { AgentRunner.answerQuestion(reply) },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = hi.badgeBg, contentColor = hi.badgeFg),
                                     modifier = Modifier.testTag("agent_answer_question"),
                                 ) {
                                     Text("Send".t)
@@ -495,6 +501,7 @@ fun AgentFloatingDock(
                             } else {
                                 Button(
                                     onClick = { AgentRunner.resume() },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = hi.badgeBg, contentColor = hi.badgeFg),
                                     modifier = Modifier.testTag("agent_resume_button"),
                                 ) {
                                     Text("Resume".t)
