@@ -621,11 +621,8 @@ private fun LocalMediaHubScreen(
             )
             Spacer(Modifier.height(14.dp))
             val expressive = dev.vis.ark.ui.isExpressivePalette()
-            val (videoBadgeBg, videoBadgeFg) = if (expressive) {
-                dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 0, expressive = true)
-            } else {
-                cs.primary to cs.onPrimary
-            }
+            val standardBadgeShape = RoundedCornerShape(dev.vis.ark.ui.rd(16.dp))
+            val (videoBadgeBg, videoBadgeFg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 0, expressive = expressive)
             LocalMediaHubCard(
                 title = "Videos".t,
                 subtitle = if (videoCount > 0) {
@@ -634,7 +631,7 @@ private fun LocalMediaHubScreen(
                     "MP4, MKV, WebM, MOV & more — gestures, subtitles, PiP".t
                 },
                 shape = segmentShape(0, 3),
-                badgeShape = MaterialShapes.Cookie9Sided.toShape(),
+                badgeShape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else standardBadgeShape,
                 badgeColor = videoBadgeBg,
                 iconContent = {
                     Icon(PlayerIcons.Movie, null, tint = videoBadgeFg, modifier = Modifier.size(26.dp))
@@ -652,7 +649,7 @@ private fun LocalMediaHubScreen(
                     "MP3, M4A, FLAC, WAV, OPUS — EQ, sleep timer, queue".t
                 },
                 shape = segmentShape(1, 3),
-                badgeShape = MaterialShapes.Clover4Leaf.toShape(),
+                badgeShape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else standardBadgeShape,
                 badgeColor = audioBadgeBg,
                 iconContent = {
                     Icon(PlayerIcons.MusicNote, null, tint = audioBadgeFg, modifier = Modifier.size(26.dp))
@@ -661,11 +658,7 @@ private fun LocalMediaHubScreen(
                 onClick = { onOpenCategory(LocalMediaTab.AUDIO) },
             )
             Spacer(Modifier.height(2.dp))
-            val (photoBadgeBg, photoBadgeFg) = if (expressive) {
-                dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 2, expressive = true)
-            } else {
-                cs.tertiaryContainer to cs.onTertiaryContainer
-            }
+            val (photoBadgeBg, photoBadgeFg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 2, expressive = expressive)
             LocalMediaHubCard(
                 title = "Photos".t,
                 subtitle = if (photoCount > 0) {
@@ -674,7 +667,7 @@ private fun LocalMediaHubScreen(
                     "Zoom, pan, rotate, swipe gallery & EXIF inspector".t
                 },
                 shape = segmentShape(2, 3),
-                badgeShape = MaterialShapes.Sunny.toShape(),
+                badgeShape = if (expressive) MaterialShapes.Sunny.toShape() else standardBadgeShape,
                 badgeColor = photoBadgeBg,
                 iconContent = {
                     MIcon(Sym.Image, null, Modifier.size(26.dp), tint = photoBadgeFg)

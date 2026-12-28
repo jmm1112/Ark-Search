@@ -310,27 +310,33 @@ fun AudioPlayerScreen(
 
             Spacer(Modifier.weight(0.9f))
 
-            // Scalloped Cookie Album Art Frame matching the mockup!
+            // Scalloped Cookie Album Art Frame in Expressive mode; clean rounded frame otherwise.
+            val artShape = if (expressiveGlow) {
+                MaterialShapes.Cookie12Sided.toShape()
+            } else {
+                RoundedCornerShape(dev.vis.ark.ui.rd(32.dp))
+            }
+            val artRotation = if (expressiveGlow && state.isPlaying) spinAngle * 0.25f else 0f
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
                     .aspectRatio(1f),
             ) {
-                // Outer ring behind scalloped artwork
+                // Outer ring behind artwork
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .rotate(if (state.isPlaying) spinAngle * 0.25f else 0f)
-                        .clip(MaterialShapes.Cookie12Sided.toShape())
+                        .rotate(artRotation)
+                        .clip(artShape)
                         .background(if (dark) Color.Black else cs.surfaceContainerHighest),
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize(0.93f)
-                        .rotate(if (state.isPlaying) spinAngle * 0.25f else 0f)
-                        .clip(MaterialShapes.Cookie12Sided.toShape())
+                        .rotate(artRotation)
+                        .clip(artShape)
                         .background(
                             Brush.verticalGradient(
                                 listOf(

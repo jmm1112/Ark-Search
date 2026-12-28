@@ -893,12 +893,14 @@ private fun AudioEntryRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
         ) {
+            val expressive = dev.vis.ark.ui.isExpressivePalette()
             val (trackBg, trackFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
+            val trackShape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else RoundedCornerShape(rd(14.dp))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(MaterialShapes.Cookie9Sided.toShape())
+                    .clip(trackShape)
                     .background(if (isCurrent) cs.primary else trackBg),
             ) {
                 if (thumb != null) {
@@ -1084,14 +1086,17 @@ private fun PlaylistRowCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         ) {
+            val expressive = dev.vis.ark.ui.isExpressivePalette()
+            val (playlistBg, playlistFg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 1, expressive = expressive)
+            val playlistShape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else RoundedCornerShape(rd(14.dp))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(MaterialShapes.Clover4Leaf.toShape())
-                    .background(cs.tertiaryContainer),
+                    .clip(playlistShape)
+                    .background(playlistBg),
             ) {
-                Icon(PlayerIcons.QueueMusic, null, tint = cs.onTertiaryContainer, modifier = Modifier.size(22.dp))
+                Icon(PlayerIcons.QueueMusic, null, tint = playlistFg, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
