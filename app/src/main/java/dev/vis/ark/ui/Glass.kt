@@ -320,6 +320,19 @@ fun glassPopupSurfaceColor(base: Color, forceOpaqueFallback: Boolean = false): C
 fun glassPopupBorder(alpha: Float = 0.44f, dark: Boolean = isAppDark()): BorderStroke? {
     if (!glassOn()) return null
     val cs = MaterialTheme.colorScheme
+    if (isExpressivePalette()) {
+        val topTint = if (dark) {
+            androidx.compose.ui.graphics.lerp(Color.White, cs.primary, 0.35f).copy(alpha = (alpha * 0.48f).coerceIn(0.14f, 0.34f))
+        } else {
+            cs.primary.copy(alpha = (alpha * 0.50f).coerceIn(0.18f, 0.40f))
+        }
+        val bottomTint = if (dark) {
+            cs.tertiary.copy(alpha = (alpha * 0.32f).coerceIn(0.10f, 0.24f))
+        } else {
+            cs.tertiary.copy(alpha = (alpha * 0.38f).coerceIn(0.14f, 0.32f))
+        }
+        return BorderStroke(1.dp, Brush.verticalGradient(listOf(topTint, bottomTint)))
+    }
     val tint = if (dark) Color.White.copy(alpha = (alpha * 0.36f).coerceIn(0.1f, 0.28f))
     else cs.outlineVariant.copy(alpha = alpha.coerceIn(0.22f, 0.65f))
     return BorderStroke(1.dp, tint)

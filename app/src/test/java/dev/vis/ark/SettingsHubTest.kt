@@ -10,6 +10,7 @@ import dev.vis.ark.ui.damerauLevenshtein
 import dev.vis.ark.ui.filterSettingsSearch
 import dev.vis.ark.ui.highlightSearchText
 import dev.vis.ark.ui.normalizeSearchText
+import dev.vis.ark.ui.oled
 import dev.vis.ark.ui.shouldSettingsHandleBack
 import dev.vis.ark.ui.unbrown
 import org.junit.Assert.assertEquals
@@ -307,6 +308,141 @@ class SettingsHubTest {
             assertTrue("Update badge icon contrast too low for $label ($badgeIconContrast)", badgeIconContrast >= 4.5f)
             assertTrue("Update progress bar contrast too low for $label ($progressContrast)", progressContrast >= 4.5f)
             assertTrue("Update progress track alpha must remain subtle", hi.progressTrack.alpha in 0.15f..0.35f)
+        }
+    }
+
+    @Test
+    fun expressivePaletteIsDistinctEditorialAndAccessibleAcrossPresets() {
+        fun relLum(c: Color): Float {
+            fun ch(v: Float): Float = if (v <= 0.03928f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+            return 0.2126f * ch(c.red) + 0.7152f * ch(c.green) + 0.0722f * ch(c.blue)
+        }
+        fun contrastRatio(a: Color, b: Color): Float {
+            val l1 = relLum(a)
+            val l2 = relLum(b)
+            return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+        }
+        fun colorDist(a: Color, b: Color): Float {
+            val dr = a.red - b.red
+            val dg = a.green - b.green
+            val db = a.blue - b.blue
+            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        }
+
+        for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
+            for (dark in listOf(false, true)) {
+                val label = "seed=${Integer.toHexString(seed)}_dark=$dark"
+                val balanced = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = dark, style = 0).let { if (dark) it.unbrown() else it }
+                val vibrant = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = dark, style = 1).let { if (dark) it.unbrown() else it }
+                val expressive = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = dark, style = 2).let { if (dark) it.unbrown() else it }
+
+                // Skip strict distinctness check for monochrome black preset which intentionally stays neutral.
+                if (dev.vis.ark.ui.SchemeGen.isMonochromeSeed(seed)) {
+                    assertEquals(balanced.primary, expressive.primary)
+                    continue
+                }
+
+                val diffFromVibrant = colorDist(expressive.tertiary, vibrant.tertiary) +
+                    colorDist(expressive.surfaceContainerHighest, vibrant.surfaceContainerHighest) +
+                    colorDist(expressive.primary, vibrant.primary)
+                val diffFromBalanced = colorDist(expressive.tertiary, balanced.tertiary) +
+                    colorDist(expressive.surfaceContainerHighest, balanced.surfaceContainerHighest) +
+                    colorDist(expressive.secondary, balanced.secondary)
+                assertTrue("Expressive too close to Vibrant for $label ($diffFromVibrant)", diffFromVibrant >= 0.18f)
+                assertTrue("Expressive too close to Balanced for $label ($diffFromBalanced)", diffFromBalanced >= 0.18f)
+
+                assertTrue("onBackground contrast low for $label", contrastRatio(expressive.background, expressive.onBackground) >= 4.5f)
+                assertTrue("onSurface contrast low for $label", contrastRatio(expressive.surface, expressive.onSurface) >= 4.5f)
+                assertTrue(
+                    "onSurface on card contrast low for $label",
+                    contrastRatio(expressive.surfaceContainerHighest, expressive.onSurface) >= 4.5f,
+                )
+                assertTrue(
+                    "onPrimaryContainer contrast low for $label",
+                    contrastRatio(expressive.primaryContainer, expressive.onPrimaryContainer) >= 4.5f,
+                )
+                assertTrue(
+                    "onTertiaryContainer contrast low for $label",
+                    contrastRatio(expressive.tertiaryContainer, expressive.onTertiaryContainer) >= 4.5f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun expressiveOledBadgesAndSectionLabelsAreDistinctAndAccessible() {
+        fun colorDist(a: Color, b: Color): Float {
+            val dr = a.red - b.red
+            val dg = a.green - b.green
+            val db = a.blue - b.blue
+            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        }
+
+        for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
+            val isMono = dev.vis.ark.ui.SchemeGen.isMonochromeSeed(seed)
+            val darkBalancedOled = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = 0).unbrown().oled(expressiveTint = false)
+            val darkExpressive = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = 2).unbrown()
+            val darkExpressiveOled = darkExpressive.oled(expressiveTint = !isMono)
+            val lightExpressive = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = false, style = 2)
+
+            // OLED base surfaces stay strictly pure black for battery savings.
+            assertEquals(Color.Black, darkExpressiveOled.background)
+            assertEquals(Color.Black, darkExpressiveOled.surface)
+            assertEquals(Color.Black, darkExpressiveOled.surfaceDim)
+            assertEquals(Color.Black, darkExpressiveOled.surfaceContainerLowest)
+
+            if (isMono) {
+                assertEquals(darkBalancedOled.surfaceContainerHighest, darkExpressiveOled.surfaceContainerHighest)
+                for (slot in 0..2) {
+                    assertEquals(
+                        dev.vis.ark.ui.primaryBadgeColors(darkExpressiveOled),
+                        dev.vis.ark.ui.expressiveBadgeColors(darkExpressiveOled, slot = slot, expressive = true),
+                    )
+                }
+                assertEquals(
+                    darkExpressiveOled.primary,
+                    dev.vis.ark.ui.expressiveSectionLabelColor(darkExpressiveOled, expressive = true),
+                )
+                continue
+            }
+
+            // Expressive OLED elevates cards with a subtle accent tint distinct from flat #1F1F1F.
+            val oledCardDiff = colorDist(darkExpressiveOled.surfaceContainerHighest, darkBalancedOled.surfaceContainerHighest)
+            assertTrue(
+                "Expressive OLED card should differ from flat neutral OLED for ${Integer.toHexString(seed)} ($oledCardDiff)",
+                oledCardDiff >= 0.04f,
+            )
+
+            // Multi-tone badges & section labels meet contrast and separation across Light, Dark, and Dark+OLED.
+            val variants = listOf(
+                "light_${Integer.toHexString(seed)}" to lightExpressive,
+                "dark_${Integer.toHexString(seed)}" to darkExpressive,
+                "oled_${Integer.toHexString(seed)}" to darkExpressiveOled,
+            )
+            for ((label, cs) in variants) {
+                for (slot in 0..2) {
+                    // Non-expressive flag always matches primaryBadgeColors.
+                    assertEquals(
+                        dev.vis.ark.ui.primaryBadgeColors(cs),
+                        dev.vis.ark.ui.expressiveBadgeColors(cs, slot = slot, expressive = false),
+                    )
+                    val (bg, fg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = slot, expressive = true)
+                    val contrast = dev.vis.ark.ui.colorContrastRatio(bg, fg)
+                    val dist = colorDist(bg, cs.surfaceContainerHighest)
+                    assertTrue("Expressive badge contrast low for $label slot=$slot ($contrast)", contrast >= 4.5f)
+                    assertTrue("Expressive badge too close to card for $label slot=$slot ($dist)", dist >= 0.11f)
+                }
+                val secColor = dev.vis.ark.ui.expressiveSectionLabelColor(cs, expressive = true)
+                assertTrue(
+                    "Section label contrast low on background for $label",
+                    dev.vis.ark.ui.colorContrastRatio(cs.background, secColor) >= 4.5f,
+                )
+                assertTrue(
+                    "Section label contrast low on surface for $label",
+                    dev.vis.ark.ui.colorContrastRatio(cs.surface, secColor) >= 4.5f,
+                )
+                assertEquals(cs.primary, dev.vis.ark.ui.expressiveSectionLabelColor(cs, expressive = false))
+            }
         }
     }
 }

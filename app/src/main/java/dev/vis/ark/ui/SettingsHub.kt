@@ -253,7 +253,7 @@ internal fun SettingsHubCard(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Badge(category.icon, category.badgeShape())
+            Badge(category.icon, category.badgeShape(), badgeSlot = category.ordinal)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center,

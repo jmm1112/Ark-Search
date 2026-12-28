@@ -200,13 +200,48 @@ internal val ArkMonochromeDark = darkColorScheme(
     onTertiaryFixed = Color(0xFF1C1C20), onTertiaryFixedVariant = Color(0xFF52525B),
 )
 
-/** True-black variant for OLED screens. Keeps accents, flattens every surface to black/near-black. */
-private fun ColorScheme.oled() = copy(
-    background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
-    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF070707), surfaceContainer = Color(0xFF0E0E0E),
-    surfaceContainerHigh = Color(0xFF161616), surfaceContainerHighest = Color(0xFF1F1F1F), surfaceBright = Color(0xFF262626),
-    surfaceVariant = Color(0xFF1A1A1A),
-)
+/** True-black variant for OLED screens. Keeps pure black base; optionally tints elevated cards subtly in Expressive mode. */
+internal fun ColorScheme.oled(expressiveTint: Boolean = false): ColorScheme {
+    if (!expressiveTint || (isNeutralColor(primary) && isNeutralColor(tertiary))) {
+        return copy(
+            background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
+            surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF070707), surfaceContainer = Color(0xFF0E0E0E),
+            surfaceContainerHigh = Color(0xFF161616), surfaceContainerHighest = Color(0xFF1F1F1F), surfaceBright = Color(0xFF262626),
+            surfaceVariant = Color(0xFF1A1A1A),
+        )
+    }
+    return copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = androidx.compose.ui.graphics.lerp(Color(0xFF070707), primary, 0.055f),
+        surfaceContainer = androidx.compose.ui.graphics.lerp(Color(0xFF0E0E0E), primary, 0.075f),
+        surfaceContainerHigh = androidx.compose.ui.graphics.lerp(Color(0xFF161616), primary, 0.095f),
+        surfaceContainerHighest = androidx.compose.ui.graphics.lerp(Color(0xFF1F1F1F), primary, 0.115f),
+        surfaceBright = androidx.compose.ui.graphics.lerp(Color(0xFF262626), secondary, 0.125f),
+        surfaceVariant = androidx.compose.ui.graphics.lerp(Color(0xFF1A1A1A), secondary, 0.105f),
+    )
+}
+
+internal fun isNeutralColor(c: Color): Boolean =
+    maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) <= 0.05f
+
+internal fun isExpressivePalette(): Boolean {
+    if (Prefs.paletteStyle != 2) return false
+    return !(colorSource() == 2 && SchemeGen.isMonochromeSeed(Prefs.customSeed))
+}
+
+internal fun colorContrastRatio(a: Color, b: Color): Float {
+    fun relLum(c: Color): Float {
+        fun ch(v: Float): Float =
+            if (v <= 0.03928f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+        return 0.2126f * ch(c.red) + 0.7152f * ch(c.green) + 0.0722f * ch(c.blue)
+    }
+    val l1 = relLum(a)
+    val l2 = relLum(b)
+    return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
 
 @Composable
 fun isAppDark(): Boolean = when {
@@ -249,8 +284,16 @@ fun resolveArkColorScheme(ctx: Context, dark: Boolean = isAppDark(ctx)): ColorSc
         }
     }
     if (dark) scheme = scheme.unbrown()
-    if (dark && Prefs.oled) scheme = scheme.oled()
+    val isMono = source == 2 && SchemeGen.isMonochromeSeed(Prefs.customSeed)
+    if (dark && Prefs.oled) scheme = scheme.oled(expressiveTint = style == 2 && !isMono)
     return scheme
+}
+
+private fun badgeColorDist(a: Color, b: Color): Float {
+    val dr = a.red - b.red
+    val dg = a.green - b.green
+    val db = a.blue - b.blue
+    return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
 }
 
 /**
@@ -258,22 +301,77 @@ fun resolveArkColorScheme(ctx: Context, dark: Boolean = isAppDark(ctx)): ColorSc
  * across every theme color (Ark orange, wallpaper dynamic, custom, monochrome) in both light and dark mode.
  */
 internal fun primaryBadgeColors(cs: ColorScheme): Pair<Color, Color> {
-    fun colorDist(a: Color, b: Color): Float {
-        val dr = a.red - b.red
-        val dg = a.green - b.green
-        val db = a.blue - b.blue
-        return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
-    }
     val card = cs.surfaceContainerHighest
     val baseBg = cs.primaryContainer
     val baseFg = cs.onPrimaryContainer
-    if (colorDist(baseBg, card) >= 0.11f) return baseBg to baseFg
+    if (badgeColorDist(baseBg, card) >= 0.11f) return baseBg to baseFg
     val fixedBg = cs.primaryFixedDim
     val fixedFg = cs.onPrimaryFixed
-    if (fixedBg != Color.Unspecified && fixedFg != Color.Unspecified && colorDist(fixedBg, card) > colorDist(baseBg, card)) {
+    if (fixedBg != Color.Unspecified && fixedFg != Color.Unspecified && badgeColorDist(fixedBg, card) > badgeColorDist(baseBg, card)) {
         return fixedBg to fixedFg
     }
     return cs.primary to cs.onPrimary
+}
+
+/**
+ * Resolves multi-tone organic badge colors for Expressive mode, cycling through
+ * primary (0), tertiary (1), and secondary (2) while falling back to primaryBadgeColors
+ * in Balanced/Vibrant modes, monochrome seeds, or when contrast/separation is insufficient.
+ */
+internal fun expressiveBadgeColors(
+    cs: ColorScheme,
+    slot: Int = 0,
+    expressive: Boolean = isExpressivePalette(),
+): Pair<Color, Color> {
+    if (!expressive || (isNeutralColor(cs.primary) && isNeutralColor(cs.tertiary))) {
+        return primaryBadgeColors(cs)
+    }
+    val card = cs.surfaceContainerHighest
+    fun resolveCandidate(
+        container: Color, onContainer: Color,
+        fixedDim: Color, onFixed: Color,
+        role: Color, onRole: Color,
+    ): Pair<Color, Color> {
+        if (badgeColorDist(container, card) >= 0.11f && colorContrastRatio(container, onContainer) >= 4.5f) {
+            return container to onContainer
+        }
+        if (fixedDim != Color.Unspecified && onFixed != Color.Unspecified &&
+            badgeColorDist(fixedDim, card) >= 0.11f && colorContrastRatio(fixedDim, onFixed) >= 4.5f
+        ) {
+            return fixedDim to onFixed
+        }
+        if (badgeColorDist(role, card) >= 0.11f && colorContrastRatio(role, onRole) >= 4.5f) {
+            return role to onRole
+        }
+        return primaryBadgeColors(cs)
+    }
+    return when (((slot % 3) + 3) % 3) {
+        1 -> resolveCandidate(
+            cs.tertiaryContainer, cs.onTertiaryContainer,
+            cs.tertiaryFixedDim, cs.onTertiaryFixed,
+            cs.tertiary, cs.onTertiary,
+        )
+        2 -> resolveCandidate(
+            cs.secondaryContainer, cs.onSecondaryContainer,
+            cs.secondaryFixedDim, cs.onSecondaryFixed,
+            cs.secondary, cs.onSecondary,
+        )
+        else -> primaryBadgeColors(cs)
+    }
+}
+
+/**
+ * Section label accent color: uses primary in Balanced/Vibrant (or monochrome),
+ * and tasteful tertiary in Expressive mode when WCAG AA contrast is met.
+ */
+internal fun expressiveSectionLabelColor(
+    cs: ColorScheme,
+    expressive: Boolean = isExpressivePalette(),
+): Color {
+    if (!expressive || isNeutralColor(cs.tertiary)) return cs.primary
+    val onBg = colorContrastRatio(cs.background, cs.tertiary) >= 4.5f
+    val onSurface = colorContrastRatio(cs.surface, cs.tertiary) >= 4.5f
+    return if (onBg && onSurface) cs.tertiary else cs.primary
 }
 
 internal data class UpdateHighlightColors(

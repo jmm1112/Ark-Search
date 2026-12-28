@@ -38,6 +38,24 @@ object SchemeGen {
 
     private fun isPurple(hue: Double) = hue >= 272.0 && hue < 335.0
 
+    private fun wrapHue(hue: Double): Double = ((hue % 360.0) + 360.0) % 360.0
+
+    /** Refined analogous companion hue for Expressive secondary accents (never muddy purple for non-purple seeds). */
+    private fun expressiveSecondaryHue(seedHue: Double): Double = when {
+        isPurple(seedHue) -> seedHue
+        seedHue in 230.0..272.0 -> 218.0
+        else -> wrapHue(seedHue + 26.0).let { if (isPurple(it)) wrapHue(seedHue - 24.0) else it }
+    }
+
+    /** Curated dual-tone editorial companion hue for Expressive tertiary accents. */
+    private fun expressiveTertiaryHue(seedHue: Double, fallbackHue: Double): Double = when {
+        isPurple(seedHue) -> fallbackHue
+        seedHue < 85.0 || seedHue >= 335.0 -> 198.0 // warm accents -> crisp ocean teal
+        seedHue < 165.0 -> 44.0                     // greens -> warm golden amber
+        seedHue < 225.0 -> 32.0                     // teals/cyans -> warm coral amber
+        else -> 38.0                                // blues -> warm honey amber
+    }
+
     internal fun isMonochromeSeed(seed: Int): Boolean {
         val hsv = FloatArray(3)
         rgbToHsv(seed, hsv)
@@ -56,15 +74,37 @@ object SchemeGen {
             else -> SchemeTonalSpot(hct, dark, 0.0, v)
         }
         val c = hct.chroma
+        val isNeutralSeed = c < 12.0
         val chroma = when {
-            c < 12 -> c + 6 // near-greys stay grey
+            isNeutralSeed -> c + 6 // near-greys stay grey
             style == 1 -> max(74.0, min(c, 96.0))
-            style == 2 -> max(48.0, min(c, 64.0))
+            style == 2 -> max(60.0, min(c, 76.0))
             else -> max(48.0, min(c, 68.0))
         }
         var secondary = base.secondaryPalette
         var tertiary = base.tertiaryPalette
-        if (!isPurple(hct.hue)) {
+        var neutral = base.neutralPalette
+        var neutralVariant = base.neutralVariantPalette
+
+        if (style == 2 && !isNeutralSeed) {
+            val secHue = expressiveSecondaryHue(hct.hue)
+            val secChroma = max(24.0, min(secondary.chroma + 8.0, 34.0))
+            secondary = TonalPalette.fromHueAndChroma(secHue, secChroma)
+
+            val terHue = expressiveTertiaryHue(hct.hue, tertiary.hue)
+            val terChroma = max(44.0, min(c * 0.72, 60.0))
+            tertiary = TonalPalette.fromHueAndChroma(terHue, terChroma)
+
+            // Editorial tinted neutrals: richer porcelain/linen in light mode, velvety tinted charcoal in dark mode.
+            val neutralChroma = if (dark) {
+                max(12.0, min(neutral.chroma + 6.5, 16.0))
+            } else {
+                max(14.0, min(neutral.chroma + 7.5, 18.0))
+            }
+            val neutralVariantChroma = max(16.0, min(neutralVariant.chroma + 8.0, 22.0))
+            neutral = TonalPalette.fromHueAndChroma(hct.hue, neutralChroma)
+            neutralVariant = TonalPalette.fromHueAndChroma(secHue, neutralVariantChroma)
+        } else if (!isPurple(hct.hue)) {
             if (isPurple(tertiary.hue)) {
                 tertiary = TonalPalette.fromHueAndChroma((hct.hue - 55.0 + 360.0) % 360.0, tertiary.chroma)
             }
@@ -72,6 +112,7 @@ object SchemeGen {
                 secondary = TonalPalette.fromHueAndChroma(hct.hue, secondary.chroma)
             }
         }
+        val useExpressiveSurfaces = style == 2 && !isNeutralSeed
         return DynamicScheme(
             sourceColorHct = hct,
             variant = base.variant,
@@ -80,43 +121,56 @@ object SchemeGen {
             primaryPalette = TonalPalette.fromHueAndChroma(base.primaryPalette.hue, chroma),
             secondaryPalette = secondary,
             tertiaryPalette = tertiary,
-            neutralPalette = base.neutralPalette,
-            neutralVariantPalette = base.neutralVariantPalette,
+            neutralPalette = neutral,
+            neutralVariantPalette = neutralVariant,
             platform = DynamicScheme.Platform.PHONE,
             specVersion = v,
             errorPalette = base.errorPalette,
-        ).toColorScheme()
+        ).toColorScheme(expressiveSurfaces = useExpressiveSurfaces)
     }
 
-    private fun DynamicScheme.toColorScheme(): ColorScheme = ColorScheme(
-        primary = Color(primary), onPrimary = Color(onPrimary),
-        primaryContainer = Color(primaryContainer), onPrimaryContainer = Color(onPrimaryContainer),
-        inversePrimary = Color(inversePrimary),
-        secondary = Color(secondary), onSecondary = Color(onSecondary),
-        secondaryContainer = Color(secondaryContainer), onSecondaryContainer = Color(onSecondaryContainer),
-        tertiary = Color(tertiary), onTertiary = Color(onTertiary),
-        tertiaryContainer = Color(tertiaryContainer), onTertiaryContainer = Color(onTertiaryContainer),
-        background = Color(background), onBackground = Color(onBackground),
-        surface = Color(surface), onSurface = Color(onSurface),
-        surfaceVariant = Color(surfaceVariant), onSurfaceVariant = Color(onSurfaceVariant),
-        surfaceTint = Color(surfaceTint),
-        // The stock inverse text is a mid grey; snackbars and the selected "All" chip read better at full strength.
-        inverseSurface = Color(inverseSurface), inverseOnSurface = Color(neutralPalette.tone(if (isDark) 20 else 95)),
-        error = Color(error), onError = Color(onError),
-        errorContainer = Color(errorContainer), onErrorContainer = Color(onErrorContainer),
-        outline = Color(outline), outlineVariant = Color(outlineVariant),
-        scrim = Color(scrim),
-        surfaceBright = Color(surfaceBright), surfaceDim = Color(surfaceDim),
-        surfaceContainer = Color(surfaceContainer), surfaceContainerHigh = Color(surfaceContainerHigh),
-        surfaceContainerHighest = Color(surfaceContainerHighest), surfaceContainerLow = Color(surfaceContainerLow),
-        surfaceContainerLowest = Color(surfaceContainerLowest),
-        primaryFixed = Color(primaryFixed), primaryFixedDim = Color(primaryFixedDim),
-        onPrimaryFixed = Color(onPrimaryFixed), onPrimaryFixedVariant = Color(onPrimaryFixedVariant),
-        secondaryFixed = Color(secondaryFixed), secondaryFixedDim = Color(secondaryFixedDim),
-        onSecondaryFixed = Color(onSecondaryFixed), onSecondaryFixedVariant = Color(onSecondaryFixedVariant),
-        tertiaryFixed = Color(tertiaryFixed), tertiaryFixedDim = Color(tertiaryFixedDim),
-        onTertiaryFixed = Color(onTertiaryFixed), onTertiaryFixedVariant = Color(onTertiaryFixedVariant),
-    )
+    private fun DynamicScheme.toColorScheme(expressiveSurfaces: Boolean = false): ColorScheme {
+        val bg = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 6 else 97)) else Color(background)
+        val srf = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 6 else 97)) else Color(surface)
+        val srfDim = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 5 else 86)) else Color(surfaceDim)
+        val srfBright = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 24 else 99)) else Color(surfaceBright)
+        val srfLowest = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 4 else 100)) else Color(surfaceContainerLowest)
+        val srfLow = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 10 else 95)) else Color(surfaceContainerLow)
+        val srfCont = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 13 else 93)) else Color(surfaceContainer)
+        val srfHigh = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 17 else 90)) else Color(surfaceContainerHigh)
+        val srfHighest = if (expressiveSurfaces) Color(neutralPalette.tone(if (isDark) 21 else 87)) else Color(surfaceContainerHighest)
+        val pCont = if (expressiveSurfaces && !isDark) Color(primaryPalette.tone(86)) else Color(primaryContainer)
+        val onPCont = if (expressiveSurfaces && !isDark) Color(primaryPalette.tone(14)) else Color(onPrimaryContainer)
+        return ColorScheme(
+            primary = Color(primary), onPrimary = Color(onPrimary),
+            primaryContainer = pCont, onPrimaryContainer = onPCont,
+            inversePrimary = Color(inversePrimary),
+            secondary = Color(secondary), onSecondary = Color(onSecondary),
+            secondaryContainer = Color(secondaryContainer), onSecondaryContainer = Color(onSecondaryContainer),
+            tertiary = Color(tertiary), onTertiary = Color(onTertiary),
+            tertiaryContainer = Color(tertiaryContainer), onTertiaryContainer = Color(onTertiaryContainer),
+            background = bg, onBackground = Color(onBackground),
+            surface = srf, onSurface = Color(onSurface),
+            surfaceVariant = Color(surfaceVariant), onSurfaceVariant = Color(onSurfaceVariant),
+            surfaceTint = Color(surfaceTint),
+            // The stock inverse text is a mid grey; snackbars and the selected "All" chip read better at full strength.
+            inverseSurface = Color(inverseSurface), inverseOnSurface = Color(neutralPalette.tone(if (isDark) 20 else 95)),
+            error = Color(error), onError = Color(onError),
+            errorContainer = Color(errorContainer), onErrorContainer = Color(onErrorContainer),
+            outline = Color(outline), outlineVariant = Color(outlineVariant),
+            scrim = Color(scrim),
+            surfaceBright = srfBright, surfaceDim = srfDim,
+            surfaceContainer = srfCont, surfaceContainerHigh = srfHigh,
+            surfaceContainerHighest = srfHighest, surfaceContainerLow = srfLow,
+            surfaceContainerLowest = srfLowest,
+            primaryFixed = Color(primaryFixed), primaryFixedDim = Color(primaryFixedDim),
+            onPrimaryFixed = Color(onPrimaryFixed), onPrimaryFixedVariant = Color(onPrimaryFixedVariant),
+            secondaryFixed = Color(secondaryFixed), secondaryFixedDim = Color(secondaryFixedDim),
+            onSecondaryFixed = Color(onSecondaryFixed), onSecondaryFixedVariant = Color(onSecondaryFixedVariant),
+            tertiaryFixed = Color(tertiaryFixed), tertiaryFixedDim = Color(tertiaryFixedDim),
+            onTertiaryFixed = Color(onTertiaryFixed), onTertiaryFixedVariant = Color(onTertiaryFixedVariant),
+        )
+    }
 }
 
 internal fun rgbToHsv(argb: Int, out: FloatArray) {

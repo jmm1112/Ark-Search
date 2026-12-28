@@ -116,6 +116,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
     val glassActive = glassOn()
     val appearanceScrollKeys = remember(glassActive, Prefs.webLook) {
         buildList {
+            add("app_palette_preview")
             add("sec_theme"); add("app_theme_mode"); add("app_oled"); add("app_private_theme")
             add("sec_color"); add("app_color_source"); add("app_preset_colors"); add("app_custom_color"); add("app_palette_style")
             add("sec_icon"); add("app_icon_picker")
@@ -142,11 +143,22 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
             modifier = Modifier.navigationBarsPadding(),
         ) {
+            item(key = "app_palette_preview") {
+                PalettePreviewCard(
+                    styleLabel = when (Prefs.paletteStyle.coerceIn(0, 2)) {
+                        1 -> "Vibrant".t
+                        2 -> "Expressive".t
+                        else -> "Balanced".t
+                    },
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                )
+            }
             item(key = "sec_theme") { SectionLabel("Theme".t) }
             item(key = "app_theme_mode") {
                 LookChoice(
                     "Theme".t, Sym.Contrast, MaterialShapes.Cookie4Sided, 0, 3,
                     listOf("System".t, "Light".t, "Dark".t), Prefs.themeMode,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_theme_mode"),
                 ) {
                     tick(); Prefs.themeMode = it; apply()
@@ -156,6 +168,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookSwitch(
                     "OLED black".t, "Pure black in dark mode — saves battery on OLED screens".t,
                     Sym.DarkMode, MaterialShapes.Cookie9Sided, 1, 3, Prefs.oled,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_oled"),
                 ) {
                     flip(it); Prefs.oled = it; apply()
@@ -170,6 +183,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     } else {
                         "Follows your theme’s accent colour".t
                     },
+                    badgeSlot = 2,
                     modifier = Modifier
                         .settingsPulseHighlight("app_private_theme")
                         .testTag("appearance_private_theme_choice"),
@@ -190,6 +204,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                         1 -> "Material You: colours from your wallpaper".t
                         else -> "Your own colour, below".t
                     },
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_color_source"),
                 ) {
                     tick(); Prefs.colorSource = sources[it]
@@ -217,15 +232,28 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Custom colour…".t, "#%06X".format(Prefs.customSeed and 0xFFFFFF),
                     Sym.Colorize, MaterialShapes.Gem, 2, 4,
                     trailing = { Box(Modifier.size(28.dp).clip(CircleShape).background(Color(Prefs.customSeed))) },
+                    badgeSlot = 1,
                     modifier = Modifier.testTag("custom_colour_row"),
                 ) { customOpen = true }
             }
             item(key = "app_palette_style") {
-                LookChoice(
-                    "Palette style".t, Sym.Gradient, MaterialShapes.SoftBurst, 3, 4,
-                    listOf("Balanced".t, "Vibrant".t, "Expressive".t), Prefs.paletteStyle,
-                    subtitle = "How colourful Ark's own and custom themes are".t,
-                    enabled = source != 1,
+                val dark = isAppDark()
+                val ctx = LocalContext.current
+                val swatchSeed = remember(source, Prefs.customSeed, dark) {
+                    when {
+                        source == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                            (if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).primary.toArgb()
+                        }
+                        source == 2 -> Prefs.customSeed
+                        else -> ARK_DEFAULT_ORANGE
+                    }
+                }
+                PaletteStyleRow(
+                    selected = Prefs.paletteStyle.coerceIn(0, 2),
+                    swatchSeed = swatchSeed,
+                    dark = dark,
+                    index = 3,
+                    count = 4,
                     modifier = Modifier.settingsPulseHighlight("app_palette_style"),
                 ) { tick(); Prefs.paletteStyle = it }
             }
@@ -250,6 +278,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                         Prefs.fontStyle == 0 -> "Your phone's own font".t
                         else -> "Google Sans Flex"
                     },
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_font_style"),
                 ) { tick(); Prefs.fontStyle = it }
             }
@@ -259,6 +288,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Edges".t, Sym.RoundedCorner, MaterialShapes.Cookie6Sided, 1, 4,
                     listOf("Sharp".t, "Rounded".t), if (Prefs.fontRounded) 1 else 0,
                     subtitle = if (flex) null else "Google Sans Flex", enabled = flex,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_font_edges"),
                 ) { tick(); Prefs.fontRounded = it == 1 }
             }
@@ -268,6 +298,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Reading font".t, Sym.Accessibility, MaterialShapes.Circle, 3, 4,
                     listOf("None".t, "Lexend", "Dyslexic".t), Prefs.readingFont,
                     subtitle = "Lexend and OpenDyslexic are designed for easier reading".t,
+                    badgeSlot = 2,
                     modifier = Modifier.settingsPulseHighlight("app_reading_font"),
                 ) { tick(); Prefs.readingFont = it }
             }
@@ -278,6 +309,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Card style".t, Sym.Dashboard, MaterialShapes.Square, 0, 4,
                     listOf("Filled".t, "Outlined".t, "Plain".t), Prefs.cardStyle,
                     subtitle = "The cards on Ark's home page".t,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_card_style"),
                 ) { tick(); Prefs.cardStyle = it }
             }
@@ -285,6 +317,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookSlider(
                     "Corners".t, Sym.Shapes, MaterialShapes.Cookie12Sided, 1, 4,
                     Prefs.roundness, 0.4f..1.6f, step = 0.1f,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_corners"),
                 ) { Prefs.roundness = it }
             }
@@ -294,6 +327,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     Prefs.uiScale, UI_SCALE_MIN..UI_SCALE_MAX, step = 0.05f, ticks = true,
                     caption = "Ark's bars, menus, settings and tabs, without changing your other apps. Websites keep their own zoom.".t,
                     onRelease = true,
+                    badgeSlot = 2,
                     modifier = Modifier.settingsPulseHighlight("app_ui_scale"),
                 ) { Prefs.uiScale = it }
             }
@@ -302,6 +336,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Interface text size".t, Sym.FormatSize, MaterialShapes.Clover4Leaf, 3, 4,
                     Prefs.uiTextScale, UI_SCALE_MIN..UI_SCALE_MAX, step = 0.05f, ticks = true,
                     onRelease = true,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_ui_text_scale"),
                 ) { Prefs.uiTextScale = it }
             }
@@ -311,6 +346,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookSwitch(
                     "Bouncy animations".t, "Springy, playful motion. Off: calmer, standard motion".t,
                     Sym.Animation, MaterialShapes.Sunny, 0, effectRows, Prefs.bouncy,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_bouncy"),
                 ) { flip(it); Prefs.bouncy = it }
             }
@@ -318,6 +354,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookSwitch(
                     "Haptic feedback".t, "A light vibration on long-presses, swipes and choices".t,
                     Sym.Vibration, MaterialShapes.Clover8Leaf, 1, effectRows, Prefs.haptics,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_haptics"),
                 ) {
                     if (it) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -329,6 +366,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Frosted glass".t,
                     "Experimental. Bars and menus blur what's behind them. Pages can scroll less smoothly, and protected or HDR video may not play.".t,
                     Sym.WaterDrop, MaterialShapes.Gem, 2, effectRows, Prefs.glass,
+                    badgeSlot = 2,
                     modifier = Modifier.settingsPulseHighlight("app_frosted_glass"),
                 ) { flip(it); Prefs.glass = it }
             }
@@ -337,6 +375,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Gradient glass".t,
                     "The bar's glass thins out upwards until the page shows through clearly".t,
                     Sym.Gradient, MaterialShapes.SoftBurst, 3, effectRows, Prefs.glassFade,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_gradient_glass"),
                 ) { flip(it); Prefs.glassFade = it }
             }
@@ -345,6 +384,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Glass strength".t, Sym.Tonality, MaterialShapes.Pentagon, 4, effectRows,
                     Prefs.glassStrength, GLASS_MIN..GLASS_MAX, step = 0.1f,
                     caption = "Lower: less blur and more of the page showing through. Higher: more blur and more colour.".t,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_glass_strength"),
                 ) { Prefs.glassStrength = it }
             }
@@ -620,6 +660,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookChoice(
                     "Theme".t, Sym.Public, MaterialShapes.Cookie7Sided, 0, webRows,
                     listOf("Auto".t, "Light".t, "Dark".t), Prefs.webTheme,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_web_theme"),
                 ) { tick(); Prefs.webTheme = it; apply() }
             }
@@ -628,6 +669,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Colours of every website".t, Sym.Palette, MaterialShapes.SoftBurst, 1, webRows,
                     listOf("Their own".t, "Match Ark".t, "Tint".t), Prefs.webLook,
                     subtitle = "A site you customize from the menu keeps its own look".t,
+                    badgeSlot = 1,
                     modifier = Modifier.settingsPulseHighlight("app_web_look"),
                 ) { tick(); Prefs.webLook = it; Restyler.changed() }
             }
@@ -636,12 +678,14 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     "Website colour".t, "#%06X".format(Prefs.webLookColour and 0xFFFFFF),
                     Sym.Colorize, MaterialShapes.Gem, 2, webRows,
                     trailing = { Box(Modifier.size(28.dp).clip(CircleShape).background(Color(Prefs.webLookColour))) },
+                    badgeSlot = 2,
                 ) { webColourOpen = true }
             }
             item(key = "app_darken_sites") {
                 LookSwitch(
                     "Darken every site".t, "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.".t,
                     Sym.Tonality, MaterialShapes.Pentagon, webRows - 3, webRows, Prefs.darkenSites,
+                    badgeSlot = 2,
                     modifier = Modifier.settingsPulseHighlight("app_darken_sites"),
                 ) { flip(it); Prefs.darkenSites = it; Engine.applyDarkReader() }
             }
@@ -649,6 +693,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 LookSlider(
                     "Website text size".t, Sym.TextIncrease, MaterialShapes.Gem, webRows - 2, webRows,
                     Prefs.fontScale, 0.7f..1.8f, step = 0.05f, onRelease = true,
+                    badgeSlot = 0,
                     modifier = Modifier.settingsPulseHighlight("app_web_text_size"),
                 ) { Prefs.fontScale = it; apply() }
             }
@@ -659,6 +704,7 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                     if (n == 0) "None yet".t else if (n == 1) "1 site".t else "%s sites".t(n),
                     Sym.Colorize, MaterialShapes.Flower, webRows - 1, webRows,
                     trailing = {},
+                    badgeSlot = 1,
                     modifier = Modifier.testTag("customized_sites_row").settingsPulseHighlight("app_custom_sites"),
                     onClick = onSites,
                 )
@@ -685,10 +731,181 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
 
 // ------------------------------------------------------------------ rows
 
+/** Compact live preview card at the top of Appearance showing palette tones, badges, and surfaces. */
+@Composable
+private fun PalettePreviewCard(styleLabel: String, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val expressive = isExpressivePalette()
+    val border = glassPopupBorder(alpha = 0.55f) ?: BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f))
+    val (b0Bg, b0Fg) = expressiveBadgeColors(cs, slot = 0, expressive = expressive)
+    val (b1Bg, b1Fg) = expressiveBadgeColors(cs, slot = 1, expressive = expressive)
+    val (b2Bg, b2Fg) = expressiveBadgeColors(cs, slot = 2, expressive = expressive)
+    Surface(
+        shape = RoundedCornerShape(rd(28.dp)),
+        color = cs.surfaceContainerHighest.glassy,
+        border = border,
+        modifier = modifier.fillMaxWidth().testTag("appearance_palette_preview"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .background(b0Bg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon(Sym.Palette, null, Modifier.size(22.dp), tint = b0Fg)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Ark",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.primary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        styleLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = expressiveSectionLabelColor(cs, expressive = expressive),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Dot(cs.primary)
+                    Dot(cs.secondary)
+                    Dot(cs.tertiary)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = RoundedCornerShape(rd(18.dp)),
+                color = cs.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Aa", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(MaterialShapes.Cookie6Sided.toShape())
+                            .background(b0Bg),
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(Sym.Contrast, null, Modifier.size(16.dp), tint = b0Fg) }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(MaterialShapes.Clover4Leaf.toShape())
+                            .background(b1Bg),
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(Sym.Gradient, null, Modifier.size(16.dp), tint = b1Fg) }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(MaterialShapes.Sunny.toShape())
+                            .background(b2Bg),
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(Sym.Shapes, null, Modifier.size(16.dp), tint = b2Fg) }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(14.dp, 4.dp).clip(CircleShape).background(cs.onPrimary))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Palette style segmented picker with live 3-dot swatches for Balanced, Vibrant, and Expressive. */
+@Composable
+private fun PaletteStyleRow(
+    selected: Int,
+    swatchSeed: Int,
+    dark: Boolean,
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
+    val options = listOf("Balanced".t, "Vibrant".t, "Expressive".t)
+    val swatches = remember(swatchSeed, dark) {
+        (0..2).map { styleIdx ->
+            val s = SchemeGen.scheme(swatchSeed, dark, styleIdx).let { if (dark) it.unbrown() else it }
+            Triple(s.primary, s.secondary, s.tertiary)
+        }
+    }
+    LookSurface(index, count, modifier = modifier) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Badge(Sym.Gradient, MaterialShapes.SoftBurst, badgeSlot = 2)
+                RowText(
+                    "Palette style".t,
+                    "How colourful Ark's own and custom themes are".t,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                options.forEachIndexed { i, label ->
+                    val (p, s, t) = swatches[i]
+                    val outline = if (i == selected) {
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                    ToggleButton(
+                        checked = i == selected,
+                        onCheckedChange = { if (i != selected) onSelect(i) },
+                        colors = arkGlassToggleButtonColors(),
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(segmentWeight(label))
+                            .testTag("palette_style_option_$i")
+                            .semantics { role = Role.RadioButton },
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SwatchDot(p, outline)
+                                SwatchDot(s, outline)
+                                SwatchDot(t, outline)
+                            }
+                            FitText(label, style = MaterialTheme.typography.labelLarge, min = 7.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwatchDot(color: Color, borderColor: Color) {
+    Box(Modifier.size(9.dp).clip(CircleShape).background(color).border(0.75.dp, borderColor, CircleShape))
+}
+
 /** An icon in one of the Material Expressive shapes, leading a row. */
 @Composable
-internal fun Badge(icon: String, shape: RoundedPolygon, enabled: Boolean = true) {
-    val (bg, fg) = primaryBadgeColors(MaterialTheme.colorScheme)
+internal fun Badge(icon: String, shape: RoundedPolygon, enabled: Boolean = true, badgeSlot: Int = 0) {
+    val (bg, fg) = expressiveBadgeColors(MaterialTheme.colorScheme, slot = badgeSlot)
     Box(
         Modifier.size(40.dp).clip(shape.toShape()).background(bg.copy(alpha = if (enabled) 1f else 0.5f)),
         contentAlignment = Alignment.Center,
@@ -719,12 +936,12 @@ internal fun LookSurface(index: Int, count: Int, modifier: Modifier = Modifier, 
 @Composable
 internal fun LookChoice(
     title: String, icon: String, shape: RoundedPolygon, index: Int, count: Int, options: List<String>, selected: Int,
-    subtitle: String? = null, enabled: Boolean = true, modifier: Modifier = Modifier, onSelect: (Int) -> Unit,
+    subtitle: String? = null, enabled: Boolean = true, badgeSlot: Int = 0, modifier: Modifier = Modifier, onSelect: (Int) -> Unit,
 ) {
     LookSurface(index, count, modifier = modifier) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(icon, shape, enabled)
+                Badge(icon, shape, enabled, badgeSlot = badgeSlot)
                 RowText(title, subtitle, enabled)
             }
             Spacer(Modifier.height(12.dp))
@@ -752,11 +969,11 @@ internal fun LookChoice(
 @Composable
 internal fun LookSwitch(
     title: String, subtitle: String?, icon: String, shape: RoundedPolygon, index: Int, count: Int, checked: Boolean,
-    modifier: Modifier = Modifier, onChange: (Boolean) -> Unit,
+    badgeSlot: Int = 0, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit,
 ) {
     LookSurface(index, count, modifier.clip(segmentShape(index, count)).toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Badge(icon, shape)
+            Badge(icon, shape, badgeSlot = badgeSlot)
             RowText(title, subtitle, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
             Switch(checked = checked, onCheckedChange = null)
@@ -768,14 +985,14 @@ internal fun LookSwitch(
 @Composable
 internal fun LookAction(
     title: String, subtitle: String?, icon: String, shape: RoundedPolygon, index: Int, count: Int,
-    trailing: @Composable () -> Unit, modifier: Modifier = Modifier, onClick: () -> Unit,
+    trailing: @Composable () -> Unit, badgeSlot: Int = 0, modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick, shape = segmentShape(index, count), color = MaterialTheme.colorScheme.surfaceContainerHighest.glassy,
         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).then(modifier),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Badge(icon, shape)
+            Badge(icon, shape, badgeSlot = badgeSlot)
             RowText(title, subtitle, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
             trailing()
@@ -792,14 +1009,14 @@ internal fun LookAction(
 internal fun LookSlider(
     title: String, icon: String, shape: RoundedPolygon, index: Int, count: Int, value: Float,
     range: ClosedFloatingPointRange<Float>, step: Float, ticks: Boolean = false, caption: String? = null,
-    onRelease: Boolean = false, reset: Float = 1f, modifier: Modifier = Modifier, onChange: (Float) -> Unit,
+    onRelease: Boolean = false, reset: Float = 1f, badgeSlot: Int = 0, modifier: Modifier = Modifier, onChange: (Float) -> Unit,
 ) {
     var shown by remember(value) { mutableFloatStateOf(value) }
     val label = "${Math.round(shown * 100)}%"
     LookSurface(index, count, modifier = modifier) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(icon, shape)
+                Badge(icon, shape, badgeSlot = badgeSlot)
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -916,7 +1133,7 @@ internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boole
     val preview = remember(argb, style, dark, oled) {
         var s = SchemeGen.scheme(argb, dark, style)
         if (dark) s = s.unbrown()
-        if (dark && oled) s = s.copy(background = Color.Black, surface = Color.Black)
+        if (dark && oled) s = s.oled(expressiveTint = style == 2 && !SchemeGen.isMonochromeSeed(argb))
         s
     }
     val c = Color(argb)

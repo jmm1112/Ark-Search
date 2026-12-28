@@ -620,6 +620,12 @@ private fun LocalMediaHubScreen(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
+            val expressive = dev.vis.ark.ui.isExpressivePalette()
+            val (videoBadgeBg, videoBadgeFg) = if (expressive) {
+                dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 0, expressive = true)
+            } else {
+                cs.primary to cs.onPrimary
+            }
             LocalMediaHubCard(
                 title = "Videos".t,
                 subtitle = if (videoCount > 0) {
@@ -629,15 +635,15 @@ private fun LocalMediaHubScreen(
                 },
                 shape = segmentShape(0, 3),
                 badgeShape = MaterialShapes.Cookie9Sided.toShape(),
-                badgeColor = cs.primary,
+                badgeColor = videoBadgeBg,
                 iconContent = {
-                    Icon(PlayerIcons.Movie, null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
+                    Icon(PlayerIcons.Movie, null, tint = videoBadgeFg, modifier = Modifier.size(26.dp))
                 },
                 testTag = "local_media_card_videos",
                 onClick = { onOpenCategory(LocalMediaTab.VIDEOS) },
             )
             Spacer(Modifier.height(2.dp))
-            val (audioBadgeBg, audioBadgeFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
+            val (audioBadgeBg, audioBadgeFg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 1, expressive = expressive)
             LocalMediaHubCard(
                 title = "Audio".t,
                 subtitle = if (audioCount > 0) {
@@ -655,6 +661,11 @@ private fun LocalMediaHubScreen(
                 onClick = { onOpenCategory(LocalMediaTab.AUDIO) },
             )
             Spacer(Modifier.height(2.dp))
+            val (photoBadgeBg, photoBadgeFg) = if (expressive) {
+                dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 2, expressive = true)
+            } else {
+                cs.tertiaryContainer to cs.onTertiaryContainer
+            }
             LocalMediaHubCard(
                 title = "Photos".t,
                 subtitle = if (photoCount > 0) {
@@ -664,9 +675,9 @@ private fun LocalMediaHubScreen(
                 },
                 shape = segmentShape(2, 3),
                 badgeShape = MaterialShapes.Sunny.toShape(),
-                badgeColor = cs.tertiaryContainer,
+                badgeColor = photoBadgeBg,
                 iconContent = {
-                    MIcon(Sym.Image, null, Modifier.size(26.dp), tint = cs.onTertiaryContainer)
+                    MIcon(Sym.Image, null, Modifier.size(26.dp), tint = photoBadgeFg)
                 },
                 testTag = "local_media_card_photos",
                 onClick = { onOpenCategory(LocalMediaTab.PHOTOS) },

@@ -734,7 +734,7 @@ fun segmentShape(index: Int, count: Int): Shape {
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        text, style = MaterialTheme.typography.labelLarge, color = expressiveSectionLabelColor(MaterialTheme.colorScheme),
         modifier = modifier.padding(start = 8.dp, top = 22.dp, bottom = 10.dp).semantics { heading() }
     )
 }

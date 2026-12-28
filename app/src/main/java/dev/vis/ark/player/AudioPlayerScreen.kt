@@ -185,20 +185,30 @@ fun AudioPlayerScreen(
     }
     val topBtnTint = if (dark) Color.White else cs.onSurface
 
+    val expressiveGlow = dev.vis.ark.ui.isExpressivePalette()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(screenBg)
             .background(
                 Brush.radialGradient(
-                    colors = if (dark) {
-                        listOf(
+                    colors = when {
+                        dark && expressiveGlow -> listOf(
+                            cs.primary.copy(alpha = 0.38f),
+                            cs.tertiary.copy(alpha = 0.18f),
+                            screenBg,
+                        )
+                        dark -> listOf(
                             cs.primary.copy(alpha = 0.36f),
                             cs.primary.copy(alpha = 0.14f),
                             screenBg,
                         )
-                    } else {
-                        listOf(
+                        expressiveGlow -> listOf(
+                            cs.primaryContainer.copy(alpha = 0.62f),
+                            cs.tertiaryContainer.copy(alpha = 0.26f),
+                            screenBg,
+                        )
+                        else -> listOf(
                             cs.primaryContainer.copy(alpha = 0.65f),
                             cs.primary.copy(alpha = 0.12f),
                             screenBg,
