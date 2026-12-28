@@ -2406,5 +2406,6 @@
   "video": "vídeo",
   "words": "palavras",
   "· %s/%s": "· %s/%s",
-  "… and more": "… e mais"
+  "… and more": "… e mais",
+  "Seeking isn't supported for this video": "Não é possível avançar ou retroceder neste vídeo"
 }

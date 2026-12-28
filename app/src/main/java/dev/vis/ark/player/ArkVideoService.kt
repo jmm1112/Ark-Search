@@ -23,7 +23,14 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -70,6 +77,8 @@ data class ArkVideoState(
     val resumedAtMs: Long? = null,
     val resumeNonce: Int = 0,
     val endedWithoutNextNonce: Int = 0,
+    val seekWarningMessage: String? = null,
+    val seekWarningNonce: Int = 0,
     val errorMessage: String? = null,
     val prefsRevision: Int = 0,
     val isActive: Boolean = false,
@@ -98,9 +107,16 @@ object ArkVideoHub {
     private var appCtx: Context? = null
     private var progressJob: Job? = null
     private var metaJob: Job? = null
+    private var seekCheckJob: Job? = null
     private var resumeAppliedForUri: String = ""
+    private var userSeekedForUri: String = ""
     private var lastLoadedKey: String = ""
     private var tempSpeedActive: Boolean = false
+    private var lastSeekTargetMs: Long = 0L
+    private var lastSeekAtMs: Long = 0L
+    private var lastSeekForward: Boolean = true
+    private var seekRecoveryAttemptedForUri: String = ""
+    private var seekWarningShownForUri: String = ""
 
     internal fun attachMediaSession(service: ArkVideoService, session: MediaSession) {
         serviceRef = service
@@ -204,6 +220,29 @@ object ArkVideoHub {
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) return
+            val p = playerRef ?: return
+            val curItem = _state.value.currentItem ?: return
+            val now = System.currentTimeMillis()
+            val pos = newPosition.positionMs.coerceAtLeast(0L)
+            if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT &&
+                PlayerUtils.isSeekSnapBack(lastSeekTargetMs, pos)
+            ) {
+                _state.value = _state.value.copy(positionMs = pos)
+                handleSeekSnapBackIfNeeded(p, curItem.uri, pos, now, immediate = true)
+                return
+            }
+            if (PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, pos)) {
+                _state.value = _state.value.copy(positionMs = pos)
+                handleSeekSnapBackIfNeeded(p, curItem.uri, pos, now)
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             val p = playerRef ?: return
             val cur = _state.value
@@ -215,22 +254,34 @@ object ArkVideoHub {
                 var resumedAt = cur.resumedAtMs
                 var resumeNonce = cur.resumeNonce
                 val c = appCtx
-                if (c != null && curItem != null && resumeAppliedForUri != curItem.uri) {
+                if (c != null && curItem != null &&
+                    PlayerUtils.shouldApplyResumeSeek(resumeAppliedForUri, curItem.uri, userSeekedForUri)
+                ) {
                     resumeAppliedForUri = curItem.uri
                     val saved = PlayerPrefs.getResumePosition(c, curItem.uri)
                     if (PlayerUtils.shouldResumeSavedPosition(saved, dur)) {
                         p.seekTo(saved)
+                        lastSeekTargetMs = saved
+                        lastSeekAtMs = System.currentTimeMillis()
+                        lastSeekForward = true
                         resumedAt = saved
                         resumeNonce++
                     }
                 }
+                val now = System.currentTimeMillis()
+                val reportedPos = p.currentPosition.coerceAtLeast(0L)
+                val acceptPos = PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, reportedPos)
+                val nextPos = if (acceptPos) reportedPos else cur.positionMs
                 _state.value = _state.value.copy(
                     isBuffering = false,
                     durationMs = dur,
-                    positionMs = p.currentPosition.coerceAtLeast(0L),
+                    positionMs = nextPos,
                     resumedAtMs = resumedAt,
                     resumeNonce = resumeNonce,
                 )
+                if (curItem != null && acceptPos) {
+                    handleSeekSnapBackIfNeeded(p, curItem.uri, reportedPos, now)
+                }
             } else if (playbackState == Player.STATE_ENDED && !cur.loopEnabled) {
                 val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: cur.durationMs
                 val c = appCtx
@@ -280,11 +331,21 @@ object ArkVideoHub {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        val p = ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
+        val mediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
+        val p = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(attrs, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        p.setSeekParameters(SeekParameters.EXACT)
         p.addListener(playerListener)
         playerRef = p
         return p
@@ -357,6 +418,12 @@ object ArkVideoHub {
         val item = q.getOrNull(index) ?: return
         val ctx = appCtx
         resumeAppliedForUri = ""
+        userSeekedForUri = ""
+        lastSeekAtMs = 0L
+        lastSeekTargetMs = 0L
+        lastSeekForward = true
+        seekRecoveryAttemptedForUri = ""
+        seekWarningShownForUri = ""
         lastLoadedKey = "${item.uri}#${q.size}#$index"
 
         val cur = _state.value
@@ -376,6 +443,7 @@ object ArkVideoHub {
         )
         syncMediaButtonPreferences()
 
+        p.setSeekParameters(SeekParameters.EXACT)
         p.setMediaItem(item.toMediaItem())
         p.playbackParameters = PlaybackParameters(if (tempSpeedActive) 2.0f else cur.speed, 1f)
         p.repeatMode = if (cur.loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -391,7 +459,7 @@ object ArkVideoHub {
     fun play() {
         val p = playerRef ?: return
         appCtx?.let { if (_state.value.backgroundAudio && serviceRef == null) startServiceIfEnabled(it) }
-        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+        if (p.playbackState == Player.STATE_ENDED) seekTo(0L, fromUser = false)
         p.play()
     }
 
@@ -404,12 +472,121 @@ object ArkVideoHub {
         if (p.isPlaying) pause() else play()
     }
 
-    fun seekTo(targetMs: Long) {
-        val p = playerRef ?: return
+    private fun emitSeekWarning(uri: String) {
+        if (seekWarningShownForUri == uri) return
+        seekWarningShownForUri = uri
+        val cur = _state.value
+        _state.value = cur.copy(
+            seekWarningMessage = "Seeking isn't supported for this video".t,
+            seekWarningNonce = cur.seekWarningNonce + 1,
+        )
+    }
+
+    private fun handleSeekSnapBackIfNeeded(
+        p: ExoPlayer,
+        uri: String,
+        actualPosMs: Long,
+        nowMs: Long,
+        immediate: Boolean = false,
+    ) {
+        val reqTarget = lastSeekTargetMs
+        val reqAt = lastSeekAtMs
+        if (reqAt <= 0L) return
+        val elapsed = nowMs - reqAt
+        if (!immediate && elapsed !in 700L..4_000L) return
+        if (immediate && elapsed !in 0L..4_000L) return
+        if (!PlayerUtils.isSeekSnapBack(reqTarget, actualPosMs)) {
+            if (kotlin.math.abs(actualPosMs - reqTarget) <= 3_500L) {
+                lastSeekAtMs = 0L
+                seekCheckJob?.cancel()
+            }
+            return
+        }
+        lastSeekAtMs = 0L
+        seekCheckJob?.cancel()
+        if (!p.isCurrentMediaItemSeekable) {
+            emitSeekWarning(uri)
+            return
+        }
+        if (seekRecoveryAttemptedForUri != uri) {
+            seekRecoveryAttemptedForUri = uri
+            val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
+            val safeTarget = PlayerUtils.computeSafeSeekTarget(reqTarget, dur)
+            p.setSeekParameters(if (lastSeekForward) SeekParameters.NEXT_SYNC else SeekParameters.CLOSEST_SYNC)
+            lastSeekTargetMs = safeTarget
+            lastSeekAtMs = nowMs
+            p.seekTo(safeTarget)
+            _state.value = _state.value.copy(positionMs = safeTarget)
+            scheduleSeekSnapBackCheck(uri)
+        } else {
+            emitSeekWarning(uri)
+        }
+    }
+
+    private fun scheduleSeekSnapBackCheck(uri: String) {
+        seekCheckJob?.cancel()
+        seekCheckJob = scope.launch {
+            delay(850L)
+            val p = playerRef ?: return@launch
+            if (_state.value.currentItem?.uri != uri) return@launch
+            if (p.playbackState == Player.STATE_READY) {
+                val pos = p.currentPosition.coerceAtLeast(0L)
+                _state.value = _state.value.copy(positionMs = pos)
+                handleSeekSnapBackIfNeeded(p, uri, pos, System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun skipBy(stepMs: Long, forward: Boolean): Long {
+        val p = playerRef ?: return 0L
         val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-        val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        val target = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = p.currentPosition.coerceAtLeast(0L),
+            lastSeekTargetMs = lastSeekTargetMs,
+            lastSeekAtMs = lastSeekAtMs,
+            nowMs = now,
+            durationMs = dur,
+            stepMs = stepMs,
+            forward = forward,
+        )
+        seekTo(target, fromUser = true)
+        return target
+    }
+
+    fun seekTo(targetMs: Long, fromUser: Boolean = true) {
+        val p = playerRef ?: return
+        val curItem = _state.value.currentItem
+        if (p.currentMediaItem == null || p.playbackState == Player.STATE_IDLE) return
+        val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
+        val clamped = PlayerUtils.computeSafeSeekTarget(targetMs, dur)
+        if (curItem != null && fromUser) {
+            userSeekedForUri = curItem.uri
+            resumeAppliedForUri = curItem.uri
+        }
+        if (fromUser && clamped > 0L &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_ENDED) &&
+            !p.isCurrentMediaItemSeekable &&
+            curItem != null
+        ) {
+            _state.value = _state.value.copy(positionMs = p.currentPosition.coerceAtLeast(0L))
+            emitSeekWarning(curItem.uri)
+            return
+        }
+        val forward = clamped >= p.currentPosition.coerceAtLeast(0L)
+        if (curItem != null && seekRecoveryAttemptedForUri == curItem.uri) {
+            p.setSeekParameters(if (forward) SeekParameters.NEXT_SYNC else SeekParameters.CLOSEST_SYNC)
+        }
+        lastSeekTargetMs = clamped
+        lastSeekAtMs = System.currentTimeMillis()
+        lastSeekForward = forward
         p.seekTo(clamped)
         _state.value = _state.value.copy(positionMs = clamped)
+        if (fromUser && curItem != null && clamped >= 5_000L) {
+            scheduleSeekSnapBackCheck(curItem.uri)
+        } else {
+            seekCheckJob?.cancel()
+        }
     }
 
     fun next() {
@@ -511,8 +688,16 @@ object ArkVideoHub {
         }
         stopProgressLoop()
         metaJob?.cancel()
+        seekCheckJob?.cancel()
+        seekCheckJob = null
         tempSpeedActive = false
         resumeAppliedForUri = ""
+        userSeekedForUri = ""
+        lastSeekAtMs = 0L
+        lastSeekTargetMs = 0L
+        lastSeekForward = true
+        seekRecoveryAttemptedForUri = ""
+        seekWarningShownForUri = ""
         lastLoadedKey = ""
         p?.let {
             it.removeListener(playerListener)
@@ -563,13 +748,20 @@ object ArkVideoHub {
             var tick = 0
             while (isActive) {
                 val p = playerRef ?: break
-                val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-                val pos = p.currentPosition.coerceAtLeast(0L)
-                _state.value = _state.value.copy(
-                    positionMs = pos,
+                val cur = _state.value
+                val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: cur.durationMs
+                val rawPos = p.currentPosition.coerceAtLeast(0L)
+                val now = System.currentTimeMillis()
+                val acceptPos = PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, rawPos)
+                _state.value = cur.copy(
+                    positionMs = if (acceptPos) rawPos else cur.positionMs,
                     durationMs = dur,
                     bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
                 )
+                val curItem = cur.currentItem
+                if (curItem != null && acceptPos && p.playbackState == Player.STATE_READY) {
+                    handleSeekSnapBackIfNeeded(p, curItem.uri, rawPos, now)
+                }
                 if (++tick % 20 == 0) {
                     saveResumeNow(appCtx)
                 }
@@ -589,15 +781,31 @@ object ArkVideoHub {
         metaJob = scope.launch {
             val (title, artist, thumbBytes) = extractVideoMetadata(ctx, item.uri)
             if (_state.value.currentItem?.uri != item.uri) return@launch
+            // Avoid disturbing an in-flight seek with a MediaItem replacement.
+            val sinceSeek = System.currentTimeMillis() - lastSeekAtMs
+            if (lastSeekAtMs > 0L && sinceSeek in 0L..1_000L) {
+                delay((1_050L - sinceSeek).coerceAtLeast(100L))
+            }
+            if (_state.value.currentItem?.uri != item.uri) return@launch
             val p = playerRef ?: return@launch
-            if (p.mediaItemCount <= 0) return@launch
+            if (p.mediaItemCount <= 0 || p.playbackState == Player.STATE_IDLE) return@launch
+            val current = p.getMediaItemAt(0)
+            if (current.mediaId != item.uri) return@launch
+            val resolvedTitle = title.ifBlank { item.name.substringBeforeLast('.') }
+            val resolvedArtist = artist.ifBlank { "Ark Video" }
+            val curMeta = current.mediaMetadata
+            if (thumbBytes == null &&
+                curMeta.title?.toString() == resolvedTitle &&
+                curMeta.artist?.toString() == resolvedArtist
+            ) {
+                return@launch
+            }
             val mdBuilder = MediaMetadata.Builder()
-                .setTitle(title.ifBlank { item.name.substringBeforeLast('.') })
-                .setArtist(artist.ifBlank { "Ark Video" })
+                .setTitle(resolvedTitle)
+                .setArtist(resolvedArtist)
             thumbBytes?.let { bytes ->
                 mdBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
-            val current = p.getMediaItemAt(0)
             val updated = current.buildUpon().setMediaMetadata(mdBuilder.build()).build()
             runCatching { p.replaceMediaItem(0, updated) }
         }

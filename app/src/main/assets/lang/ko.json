@@ -2406,5 +2406,6 @@
   "video": "동영상",
   "words": "단어",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 외 다수"
+  "… and more": "… 외 다수",
+  "Seeking isn't supported for this video": "이 동영상은 탐색을 지원하지 않습니다"
 }

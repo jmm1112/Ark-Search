@@ -17,7 +17,7 @@ Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, 
 
 <br><br>
 
-<a href="https://github.com/jmm1112/Ark-Search/releases/latest"><img src="docs/badges/release.svg" height="34" alt="Latest release v1.3.1"></a>
+<a href="https://github.com/jmm1112/Ark-Search/releases/latest"><img src="docs/badges/release.svg" height="34" alt="Latest release v1.3.2"></a>
 <img src="docs/badges/android.svg" height="34" alt="Android 8.0+">
 <img src="docs/badges/geckoview.svg" height="34" alt="GeckoView (Firefox engine)">
 <img src="docs/badges/languages.svg" height="34" alt="18 languages supported">

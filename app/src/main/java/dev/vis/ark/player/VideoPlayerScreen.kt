@@ -214,6 +214,13 @@ fun VideoPlayerScreen(
             controlsVisible = true
         }
     }
+    LaunchedEffect(state.seekWarningNonce) {
+        val warn = state.seekWarningMessage
+        if (state.seekWarningNonce > 0 && !warn.isNullOrBlank()) {
+            showHud(PlayerIcons.Info, warn)
+            controlsVisible = true
+        }
+    }
     LaunchedEffect(currentItem.uri) {
         videoZoom = 1f
     }
@@ -432,8 +439,7 @@ fun VideoPlayerScreen(
                                         } else 10_000L
                                         lastDoubleTapForward = false
                                         lastDoubleTapTime = now
-                                        val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
-                                        ArkVideoHub.seekTo(target)
+                                        ArkVideoHub.skipBy(10_000L, forward = false)
                                         showHud(PlayerIcons.Replay10, "−${doubleTapAccumMs / 1000}s")
                                     }
                                     pos.x > w * 0.66f -> {
@@ -443,8 +449,7 @@ fun VideoPlayerScreen(
                                         } else 10_000L
                                         lastDoubleTapForward = true
                                         lastDoubleTapTime = now
-                                        val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
-                                        ArkVideoHub.seekTo(target)
+                                        ArkVideoHub.skipBy(10_000L, forward = true)
                                         showHud(PlayerIcons.Forward10, "+${doubleTapAccumMs / 1000}s")
                                     }
                                     else -> {
@@ -476,6 +481,7 @@ fun VideoPlayerScreen(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var mode = ActiveGestureMode.NONE
                             var startPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            var pendingSeekTargetMs: Long? = null
                             var accumX = 0f
                             var accumY = 0f
                             val slop = viewConfiguration.touchSlop
@@ -565,7 +571,7 @@ fun VideoPlayerScreen(
                                             dragDeltaPx = accumX,
                                             screenWidthPx = boxSize.width.toFloat().coerceAtLeast(1f),
                                         )
-                                        ArkVideoHub.seekTo(target)
+                                        pendingSeekTargetMs = target
                                         val delta = target - startPosMs
                                         showHud(
                                             if (delta >= 0) PlayerIcons.Forward10 else PlayerIcons.Replay10,
@@ -575,6 +581,9 @@ fun VideoPlayerScreen(
                                     else -> Unit
                                 }
                             } while (event.changes.any { it.pressed })
+                            if (mode == ActiveGestureMode.SEEK) {
+                                pendingSeekTargetMs?.let { ArkVideoHub.seekTo(it) }
+                            }
                         }
                     },
             )
@@ -750,8 +759,7 @@ fun VideoPlayerScreen(
                     if (prevNextAsSkip) {
                         Surface(
                             onClick = {
-                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, false)
-                                ArkVideoHub.seekTo(target)
+                                ArkVideoHub.skipBy(10_000L, forward = false)
                                 hideNonce++
                             },
                             shape = CircleShape,
@@ -801,8 +809,7 @@ fun VideoPlayerScreen(
                     if (prevNextAsSkip) {
                         Surface(
                             onClick = {
-                                val target = PlayerUtils.computeDoubleTapSeek(exoPlayer.currentPosition, durationMs, 10_000L, true)
-                                ArkVideoHub.seekTo(target)
+                                ArkVideoHub.skipBy(10_000L, forward = true)
                                 hideNonce++
                             },
                             shape = CircleShape,

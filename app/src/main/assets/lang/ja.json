@@ -2406,5 +2406,6 @@
   "video": "動画",
   "words": "語",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ほか"
+  "… and more": "… ほか",
+  "Seeking isn't supported for this video": "この動画ではシーク操作に対応していません"
 }

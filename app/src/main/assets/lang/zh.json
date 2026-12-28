@@ -2406,5 +2406,6 @@
   "video": "视频",
   "words": "字",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 及更多"
+  "… and more": "… 及更多",
+  "Seeking isn't supported for this video": "此视频不支持拖动进度条"
 }

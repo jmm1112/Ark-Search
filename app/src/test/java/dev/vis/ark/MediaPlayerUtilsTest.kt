@@ -1,5 +1,9 @@
 package dev.vis.ark
 
+import dev.vis.ark.media.MediaOutputValidator
+import dev.vis.ark.media.buildRemuxAttemptArgs
+import dev.vis.ark.media.buildYtdlpMergerPostprocessorArgs
+import dev.vis.ark.media.isHevcVideo
 import dev.vis.ark.player.ArkAudioState
 import dev.vis.ark.player.AudioPlaybackOrigin
 import dev.vis.ark.player.AudioRepeatMode
@@ -183,5 +187,183 @@ class MediaPlayerUtilsTest {
         val downloadsOrigin = ArkAudioState(isActive = true, currentItem = sampleItem, origin = AudioPlaybackOrigin.DOWNLOADS)
         assertTrue(shouldShowMiniAudioInDownloads(downloadsOrigin))
         assertTrue(shouldShowMiniAudioInLocalMedia(downloadsOrigin))
+    }
+
+    @Test
+    fun safeSeekAndRapidAccumulatedSkipChainWithoutResetting() {
+        assertEquals(0L, PlayerUtils.computeSafeSeekTarget(-2_000L, 60_000L))
+        assertEquals(60_000L, PlayerUtils.computeSafeSeekTarget(90_000L, 60_000L))
+        assertEquals(25_000L, PlayerUtils.computeSafeSeekTarget(25_000L, 0L))
+
+        // Rapid double-tap forward while decoder still reports 0ms chains from last pending seek target
+        val first = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = 0L,
+            lastSeekTargetMs = 0L,
+            lastSeekAtMs = 0L,
+            nowMs = 1_000L,
+            durationMs = 120_000L,
+            stepMs = 10_000L,
+            forward = true,
+        )
+        assertEquals(10_000L, first)
+        val second = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = 0L,
+            lastSeekTargetMs = first,
+            lastSeekAtMs = 1_000L,
+            nowMs = 1_400L,
+            durationMs = 120_000L,
+            stepMs = 10_000L,
+            forward = true,
+        )
+        assertEquals(20_000L, second)
+        val thirdBack = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = 0L,
+            lastSeekTargetMs = second,
+            lastSeekAtMs = 1_400L,
+            nowMs = 1_700L,
+            durationMs = 120_000L,
+            stepMs = 10_000L,
+            forward = false,
+        )
+        assertEquals(10_000L, thirdBack)
+
+        // Once the accumulation window expires, skip uses the real player position again
+        val afterWindow = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = 42_000L,
+            lastSeekTargetMs = 20_000L,
+            lastSeekAtMs = 1_400L,
+            nowMs = 5_000L,
+            durationMs = 120_000L,
+            stepMs = 10_000L,
+            forward = true,
+        )
+        assertEquals(52_000L, afterWindow)
+    }
+
+    @Test
+    fun seekSnapBackResumeGuardAndPositionAcceptanceBehaveCorrectly() {
+        assertTrue(PlayerUtils.isSeekSnapBack(requestedMs = 10_000L, actualMs = 0L))
+        assertTrue(PlayerUtils.isSeekSnapBack(requestedMs = 45_000L, actualMs = 800L))
+        assertFalse(PlayerUtils.isSeekSnapBack(requestedMs = 3_000L, actualMs = 0L))
+        assertFalse(PlayerUtils.isSeekSnapBack(requestedMs = 30_000L, actualMs = 28_500L))
+
+        assertTrue(PlayerUtils.shouldApplyResumeSeek("", "content://v/1", ""))
+        assertFalse(PlayerUtils.shouldApplyResumeSeek("content://v/1", "content://v/1", ""))
+        // Manual seek before STATE_READY must block saved resume seek from overwriting it
+        assertFalse(PlayerUtils.shouldApplyResumeSeek("", "content://v/1", "content://v/1"))
+        assertFalse(PlayerUtils.shouldApplyResumeSeek("", "", ""))
+
+        // Suppress stale pre-seek 0ms poll inside grace window, but accept real position after window
+        assertFalse(
+            PlayerUtils.shouldAcceptPositionUpdate(
+                nowMs = 1_200L,
+                lastSeekAtMs = 1_000L,
+                lastSeekTargetMs = 30_000L,
+                reportedPosMs = 0L,
+            ),
+        )
+        assertTrue(
+            PlayerUtils.shouldAcceptPositionUpdate(
+                nowMs = 1_200L,
+                lastSeekAtMs = 1_000L,
+                lastSeekTargetMs = 30_000L,
+                reportedPosMs = 29_500L,
+            ),
+        )
+        assertTrue(
+            PlayerUtils.shouldAcceptPositionUpdate(
+                nowMs = 1_800L,
+                lastSeekAtMs = 1_000L,
+                lastSeekTargetMs = 30_000L,
+                reportedPosMs = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun hevcDetectionAndSeekSafeRemuxArgsCoverAllFallbackVariants() {
+        assertTrue(isHevcVideo("hev1.1.6.L120.90"))
+        assertTrue(isHevcVideo("hvc1.1.6.L93.B0"))
+        assertTrue(isHevcVideo("h265"))
+        assertTrue(isHevcVideo("", "Movie.2026.1080p.HEVC.mp4"))
+        assertTrue(isHevcVideo("", "clip_x265.mp4"))
+        assertTrue(isHevcVideo("", "sample-h.265.mkv"))
+        assertFalse(isHevcVideo("avc1.640028", "clip_1080p.mp4"))
+        assertFalse(isHevcVideo("vp09.00.40.08", "sample.webm"))
+        assertFalse(isHevcVideo("av01.0.05M.08", "video.mp4"))
+
+        val hevcArgs = buildRemuxAttemptArgs("/v.mp4", "/a.m4a", "/out.mp4", isHevc = true)
+        assertEquals(6, hevcArgs.size)
+        // First three attempts tag HEVC as hvc1 for Android MediaCodec seeking
+        for (i in 0..2) {
+            assertTrue(hevcArgs[i].contains("-tag:v"))
+            assertTrue(hevcArgs[i].contains("hvc1"))
+            assertTrue(hevcArgs[i].contains("-avoid_negative_ts"))
+            assertTrue(hevcArgs[i].contains("make_zero"))
+            assertTrue(hevcArgs[i].contains("+faststart"))
+            assertTrue(hevcArgs[i].contains("0:v:0"))
+            assertTrue(hevcArgs[i].contains("1:a:0"))
+        }
+        // Last three attempts fall back cleanly without -tag:v hvc1
+        for (i in 3..5) {
+            assertFalse(hevcArgs[i].contains("-tag:v"))
+            assertTrue(hevcArgs[i].contains("-avoid_negative_ts"))
+            assertTrue(hevcArgs[i].contains("+faststart"))
+        }
+
+        val h264Args = buildRemuxAttemptArgs("/v.mp4", null, "/out.mp4", isHevc = false)
+        assertEquals(3, h264Args.size)
+        assertTrue(h264Args.none { it.contains("-tag:v") })
+        assertTrue(h264Args.none { it.contains("1:a:0") })
+        assertTrue(h264Args.all { it.contains("-avoid_negative_ts") && it.contains("+faststart") })
+
+        assertTrue(buildYtdlpMergerPostprocessorArgs(isHevc = true).contains("-tag:v hvc1"))
+        assertFalse(buildYtdlpMergerPostprocessorArgs(isHevc = false).contains("-tag:v"))
+        assertTrue(buildYtdlpMergerPostprocessorArgs(isHevc = false).contains("-avoid_negative_ts make_zero"))
+    }
+
+    @Test
+    fun fragmentedMp4BoxParserDetectsUnindexedFmp4WithoutFalsePositives() {
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val total = 8 + payload.size
+            val out = ByteArray(total)
+            out[0] = ((total ushr 24) and 0xFF).toByte()
+            out[1] = ((total ushr 16) and 0xFF).toByte()
+            out[2] = ((total ushr 8) and 0xFF).toByte()
+            out[3] = (total and 0xFF).toByte()
+            type.toByteArray(Charsets.ISO_8859_1).copyInto(out, 4)
+            payload.copyInto(out, 8)
+            return out
+        }
+
+        val ftyp = box("ftyp", "isom\u0000\u0000\u0002\u0000isom".toByteArray(Charsets.ISO_8859_1))
+
+        // Progressive MP4 with "moof" bytes inside mdat payload must NOT be flagged
+        val progressiveWithMoofBytes = ftyp +
+            box("moov", box("mvhd", ByteArray(16))) +
+            box("mdat", "random moof mvex payload".toByteArray(Charsets.ISO_8859_1))
+        assertFalse(MediaOutputValidator.isFragmentedMp4Bytes(progressiveWithMoofBytes))
+
+        // Fragmented MP4 with moov/mvex and no sidx MUST be flagged
+        val fmp4Mvex = ftyp +
+            box("moov", box("mvhd", ByteArray(16)) + box("mvex", ByteArray(8))) +
+            box("mdat", ByteArray(32))
+        assertTrue(MediaOutputValidator.isFragmentedMp4Bytes(fmp4Mvex))
+
+        // Fragmented MP4 with moof and no sidx MUST be flagged
+        val fmp4Moof = ftyp +
+            box("moov", box("mvhd", ByteArray(16))) +
+            box("moof", ByteArray(24))
+        assertTrue(MediaOutputValidator.isFragmentedMp4Bytes(fmp4Moof))
+
+        // Indexed fragmented MP4 (has sidx) is seekable -> false
+        val indexedFmp4 = ftyp +
+            box("moov", box("mvhd", ByteArray(16)) + box("mvex", ByteArray(8))) +
+            box("sidx", ByteArray(24)) +
+            box("moof", ByteArray(24))
+        assertFalse(MediaOutputValidator.isFragmentedMp4Bytes(indexedFmp4))
+
+        // Non-MP4 bytes -> false
+        assertFalse(MediaOutputValidator.isFragmentedMp4Bytes(ByteArray(32)))
     }
 }

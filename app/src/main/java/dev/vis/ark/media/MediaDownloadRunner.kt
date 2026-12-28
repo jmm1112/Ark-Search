@@ -912,6 +912,7 @@ object MediaDownloadRunner {
         MediaRegistry.exportMseTrackToFile(tab, spec.option.mseTrackId, videoRaw)
             ?: throw IllegalStateException("Video buffer empty")
 
+        val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
         val pairedAudio = spec.option.msePairedTrackId
         if (pairedAudio.isNotBlank() && spec.option.kind == MediaKind.VIDEO && !d.cancel) {
             val audioRaw = File(tempDir, "mse_a.m4a")
@@ -920,9 +921,16 @@ object MediaDownloadRunner {
             if (gotAudio && !d.cancel) {
                 val merged = File(tempDir, "muxed.mp4")
                 main.post { d.statusDetail = "Merging audio & video…" }
-                if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, merged, downloadId = d.id, isCancelled = { d.cancel })) {
+                if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, merged, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
                     return merged
                 }
+            }
+        }
+        if (spec.option.kind == MediaKind.VIDEO && !d.cancel) {
+            val remuxed = File(tempDir, "mse_seekable.mp4")
+            main.post { d.statusDetail = "Optimizing video…" }
+            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
+                return remuxed
             }
         }
         return videoRaw
@@ -1825,7 +1833,15 @@ object MediaDownloadRunner {
             if (d.cancel) return rawFile
             val muxed = File(tempDir, "muxed.mp4")
             main.post { d.statusDetail = "Merging audio & video…" }
-            if (YtdlpEngine.remuxToMp4(ctx, rawFile, audioFile, muxed, downloadId = d.id, isCancelled = { d.cancel })) return muxed
+            val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
+            if (YtdlpEngine.remuxToMp4(ctx, rawFile, audioFile, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) return muxed
+        } else if (spec.option.kind == MediaKind.VIDEO &&
+            (rawFile.name.endsWith(".ts", true) || MediaOutputValidator.isFragmentedMp4(rawFile))
+        ) {
+            val remuxed = File(tempDir, "seekable.mp4")
+            main.post { d.statusDetail = "Optimizing video…" }
+            val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
+            if (YtdlpEngine.remuxToMp4(ctx, rawFile, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) return remuxed
         }
         return rawFile
     }
@@ -2400,7 +2416,8 @@ object MediaDownloadRunner {
         if (audioRaw != null || isFmp4 || videoRaw.name.endsWith(".ts", true)) {
             val muxed = File(tempDir, "hls_muxed.mp4")
             main.post { d.statusDetail = if (d.savePartialRecording) "Saving live recording…" else "Merging audio & video…" }
-            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isCancelled = { d.cancel && !d.savePartialRecording })) {
+            val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
+            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel && !d.savePartialRecording })) {
                 return muxed
             }
         }
@@ -2481,7 +2498,8 @@ object MediaDownloadRunner {
         if (d.cancel) return videoRaw
         val muxed = File(tempDir, "dash_muxed.mp4")
         main.post { d.statusDetail = "Merging audio & video…" }
-        if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isCancelled = { d.cancel })) {
+        val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
+        if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
             return muxed
         }
         return videoRaw

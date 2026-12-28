@@ -135,6 +135,74 @@ fun shortCodecLabel(raw: String): String {
     }
 }
 
+private val HEVC_FILENAME_REGEX = Regex("(^|[^a-z0-9])(hevc|h\\.?265|x265|hev1|hvc1)([^a-z0-9]|$)", RegexOption.IGNORE_CASE)
+
+/** Returns true when a codec string or media filename indicates HEVC / H.265 video. */
+fun isHevcVideo(codec: String, fileName: String = ""): Boolean {
+    val low = codec.trim().lowercase(Locale.ROOT)
+    if (low.startsWith("hev") || low.startsWith("hvc") || low.startsWith("h265") || low.contains("hevc") || low.contains("h.265")) {
+        return true
+    }
+    return fileName.isNotBlank() && HEVC_FILENAME_REGEX.containsMatchIn(fileName)
+}
+
+/**
+ * Builds ordered FFmpeg remux argument lists (excluding binary/global probe flags) that write
+ * seekable faststart MP4 files with normalized non-negative timestamps.
+ * For HEVC streams, tries `-tag:v hvc1` first for reliable Android MediaCodec seeking before
+ * falling back to untagged stream copy if FFmpeg rejects the tag for a particular input.
+ */
+fun buildRemuxAttemptArgs(
+    videoPath: String,
+    audioPath: String?,
+    outPath: String,
+    isHevc: Boolean,
+): List<List<String>> {
+    val baseInputs = buildList {
+        add("-i"); add(videoPath)
+        if (!audioPath.isNullOrBlank()) {
+            add("-i"); add(audioPath)
+            add("-map"); add("0:v:0")
+            add("-map"); add("1:a:0")
+        }
+    }
+    val tailSeekFlags = listOf("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", outPath)
+    fun variant(videoTag: List<String>, audioFlags: List<String>, copyAll: Boolean): List<String> = buildList {
+        addAll(baseInputs)
+        if (copyAll) {
+            add("-c"); add("copy")
+        } else {
+            add("-c:v"); add("copy")
+        }
+        addAll(videoTag)
+        addAll(audioFlags)
+        addAll(tailSeekFlags)
+    }
+    val untagged = listOf(
+        // 1) Lossless copy + ADTS-to-ASC filter (MPEG-TS / ADTS AAC)
+        variant(emptyList(), listOf("-bsf:a", "aac_adtstoasc"), copyAll = true),
+        // 2) Lossless copy without ADTS filter (fMP4 / MP3 / already-ASC AAC)
+        variant(emptyList(), emptyList(), copyAll = true),
+        // 3) Copy video + transcode incompatible audio (e.g. Opus inside MP4)
+        variant(emptyList(), listOf("-c:a", "aac"), copyAll = false),
+    )
+    if (!isHevc) return untagged
+    val hvc1Tag = listOf("-tag:v", "hvc1")
+    return listOf(
+        variant(hvc1Tag, listOf("-bsf:a", "aac_adtstoasc"), copyAll = true),
+        variant(hvc1Tag, emptyList(), copyAll = true),
+        variant(hvc1Tag, listOf("-c:a", "aac"), copyAll = false),
+    ) + untagged
+}
+
+/** Builds yt-dlp `--postprocessor-args` value for FFmpeg merging with seek-safe MP4 flags. */
+fun buildYtdlpMergerPostprocessorArgs(isHevc: Boolean): String =
+    if (isHevc) {
+        "Merger+ffmpeg:-movflags +faststart -avoid_negative_ts make_zero -tag:v hvc1"
+    } else {
+        "Merger+ffmpeg:-movflags +faststart -avoid_negative_ts make_zero"
+    }
+
 data class MediaOption(
     val id: String,
     val url: String,

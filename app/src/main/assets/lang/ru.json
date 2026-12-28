@@ -2406,5 +2406,6 @@
   "video": "видео",
   "words": "слов",
   "· %s/%s": "· %s/%s",
-  "… and more": "… и ещё"
+  "… and more": "… и ещё",
+  "Seeking isn't supported for this video": "Перемотка не поддерживается для этого видео"
 }

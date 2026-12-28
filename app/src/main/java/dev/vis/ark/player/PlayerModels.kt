@@ -191,6 +191,9 @@ object PlayerUtils {
         }
     }
 
+    fun computeSafeSeekTarget(targetMs: Long, durationMs: Long): Long =
+        if (durationMs > 0L) targetMs.coerceIn(0L, durationMs) else targetMs.coerceAtLeast(0L)
+
     fun computeDoubleTapSeek(
         currentPosMs: Long,
         durationMs: Long,
@@ -198,8 +201,55 @@ object PlayerUtils {
         forward: Boolean,
     ): Long {
         val delta = if (forward) stepMs else -stepMs
-        val target = currentPosMs + delta
-        return if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L)
+        return computeSafeSeekTarget(currentPosMs + delta, durationMs)
+    }
+
+    /**
+     * Chains rapid ±10s skip presses/double-taps off the last pending seek target within [windowMs]
+     * so decoders that seek asynchronously never lose repeated skip requests.
+     */
+    fun resolveAccumulatedSkipTarget(
+        currentPosMs: Long,
+        lastSeekTargetMs: Long,
+        lastSeekAtMs: Long,
+        nowMs: Long,
+        durationMs: Long,
+        stepMs: Long,
+        forward: Boolean,
+        windowMs: Long = 1_200L,
+    ): Long {
+        val usePending = lastSeekAtMs > 0L && (nowMs - lastSeekAtMs) in 0L..windowMs
+        val basePos = if (usePending) lastSeekTargetMs else currentPosMs.coerceAtLeast(0L)
+        return computeDoubleTapSeek(basePos, durationMs, stepMs, forward)
+    }
+
+    /** Returns true when a seek to >= 5s unexpectedly snapped back near 00:00. */
+    fun isSeekSnapBack(requestedMs: Long, actualMs: Long): Boolean =
+        requestedMs >= 5_000L && actualMs < 1_000L
+
+    /** Prevents delayed STATE_READY from overwriting a manual user seek with a saved resume offset. */
+    fun shouldApplyResumeSeek(
+        resumeAppliedForUri: String,
+        currentUri: String,
+        userSeekedForUri: String,
+    ): Boolean = currentUri.isNotBlank() && resumeAppliedForUri != currentUri && userSeekedForUri != currentUri
+
+    /**
+     * Guards the periodic progress poll against flashing a stale pre-seek position right after
+     * `seekTo()`, while still allowing real positions through after [graceWindowMs] so genuine
+     * snap-backs can be detected and handled.
+     */
+    fun shouldAcceptPositionUpdate(
+        nowMs: Long,
+        lastSeekAtMs: Long,
+        lastSeekTargetMs: Long,
+        reportedPosMs: Long,
+        graceWindowMs: Long = 700L,
+    ): Boolean {
+        if (lastSeekAtMs <= 0L) return true
+        val elapsed = nowMs - lastSeekAtMs
+        if (elapsed !in 0L until graceWindowMs) return true
+        return abs(reportedPosMs - lastSeekTargetMs) <= 2_500L
     }
 
     fun computeSwipeLevel(currentLevel: Float, dragDeltaPx: Float, screenHeightPx: Float): Float {

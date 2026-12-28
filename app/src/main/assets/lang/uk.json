@@ -2406,5 +2406,6 @@
   "video": "відео",
   "words": "слів",
   "· %s/%s": "· %s/%s",
-  "… and more": "… та інше"
+  "… and more": "… та інше",
+  "Seeking isn't supported for this video": "Перемотування не підтримується для цього відео"
 }

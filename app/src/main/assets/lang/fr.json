@@ -2406,5 +2406,6 @@
   "video": "vidéo",
   "words": "mots",
   "· %s/%s": "· %s/%s",
-  "… and more": "… et plus"
+  "… and more": "… et plus",
+  "Seeking isn't supported for this video": "Le déplacement dans cette vidéo n'est pas pris en charge"
 }

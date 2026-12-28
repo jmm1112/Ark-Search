@@ -983,7 +983,10 @@ object YtdlpEngine {
                     addOption("-f", formatOverride ?: option.ytdlpFormatSpec.ifBlank { buildFallbackFormatSpec(option) })
                     if (option.kind == MediaKind.VIDEO) {
                         addOption("--merge-output-format", "mp4")
-                        addOption("--postprocessor-args", "Merger+ffmpeg:-movflags +faststart")
+                        addOption(
+                            "--postprocessor-args",
+                            buildYtdlpMergerPostprocessorArgs(isHevcVideo(option.videoCodec, option.title)),
+                        )
                         if (option.embedMetadata) {
                             addOption("--embed-metadata")
                             addOption("--embed-thumbnail")
@@ -1500,6 +1503,22 @@ object YtdlpEngine {
         return runFfmpeg(ctx, outFile, metaOnlyArgs, downloadId, minOutputBytes = 1024L, isCancelled = isCancelled)
     }
 
+    private fun detectHevcTrack(file: File): Boolean = runCatching {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(file.absolutePath)
+            for (i in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)) {
+                    return@runCatching true
+                }
+            }
+            false
+        } finally {
+            runCatching { ex.release() }
+        }
+    }.getOrDefault(false)
+
     /**
      * Remuxes raw MPEG-TS / fragmented MP4 / split video + audio tracks into a clean seekable faststart MP4.
      * ALWAYS prefers bundled FFmpeg first (Android MediaMuxer frequently truncates fMP4 streams to a ~2.4 KB moov header)
@@ -1511,11 +1530,13 @@ object YtdlpEngine {
         audioFile: File?,
         outFile: File,
         downloadId: Long = -1L,
+        isHevc: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
         val isTs = videoFile.name.endsWith(".ts", true) || (audioFile?.name?.endsWith(".ts", true) == true)
         val inputLen = videoFile.length()
         if (isCancelled()) return false
+        val effectiveHevc = isHevc || isHevcVideo("", videoFile.name) || (!isTs && detectHevcTrack(videoFile))
 
         if (ensureInitialized(ctx)) {
             val ffmpegBin = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so")
@@ -1566,25 +1587,15 @@ object YtdlpEngine {
                     outFile.delete()
                 }.getOrDefault(false)
 
-                val baseInputs = buildList {
-                    add("-i"); add(videoFile.absolutePath)
-                    if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) {
-                        add("-i"); add(audioFile.absolutePath)
-                        add("-map"); add("0:v:0")
-                        add("-map"); add("1:a:0")
-                    }
-                }
-                // 1) Lossless copy + ADTS-to-ASC filter (for MPEG-TS / AAC streams) + faststart moov placement
-                if (runFfmpeg(baseInputs + listOf("-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", outFile.absolutePath))) {
-                    return true
-                }
-                // 2) Lossless copy without ADTS bitstream filter (for fMP4 / MP3 / already-ASC AAC)
-                if (runFfmpeg(baseInputs + listOf("-c", "copy", "-movflags", "+faststart", outFile.absolutePath))) {
-                    return true
-                }
-                // 3) Copy video + transcode incompatible audio (e.g. WebM Opus inside MP4)
-                if (runFfmpeg(baseInputs + listOf("-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", outFile.absolutePath))) {
-                    return true
+                val validAudioPath = audioFile?.takeIf { it.exists() && it.length() > 0L }?.absolutePath
+                val attempts = buildRemuxAttemptArgs(
+                    videoPath = videoFile.absolutePath,
+                    audioPath = validAudioPath,
+                    outPath = outFile.absolutePath,
+                    isHevc = effectiveHevc,
+                )
+                for (attemptArgs in attempts) {
+                    if (runFfmpeg(attemptArgs)) return true
                 }
             }
         }
