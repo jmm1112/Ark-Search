@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="178" height="36" viewBox="0 0 178 36">
+  <rect x="0.75" y="0.75" width="176.5" height="34.5" rx="17.25" fill="#251E1B" stroke="#5C4032" stroke-width="1.5"/>
+  <circle cx="19" cy="18" r="10.5" fill="#B39DDB" fill-opacity="0.22"/>
+  <path d="M14 13h10l-5 5 5 5H14V13Z" fill="#C7B3F2"/>
+  <text x="100" y="22.5" text-anchor="middle" fill="#F5EAE4" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Kotlin + Compose</text>
+</svg>

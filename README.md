@@ -12,17 +12,17 @@ Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, 
 <br><br>
 
 <a href="https://github.com/jmm1112/Ark-Search/releases/latest">
-  <img src="https://img.shields.io/badge/Download-APK-EF6C00?style=for-the-badge&logo=android&logoColor=white&labelColor=1A1412" alt="Download Ark Search APK for Android">
+  <img src="docs/badges/download-apk.svg" height="52" alt="Download Ark Search APK for Android">
 </a>
 
 <br><br>
 
-<img src="https://img.shields.io/github/v/release/jmm1112/Ark-Search?style=flat-square&color=EF6C00&label=release" alt="Latest release">
-<img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/engine-GeckoView%20(Firefox)-ff7139?style=flat-square&logo=firefox&logoColor=white" alt="GeckoView (Firefox engine)">
-<img src="https://img.shields.io/badge/languages-18-E26A10?style=flat-square" alt="18 languages supported">
-<img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%20%2B%20credit-black?style=flat-square" alt="PolyForm Noncommercial 1.0.0 + Ark terms">
-<img src="https://img.shields.io/badge/written%20in-Kotlin%20%2B%20Compose-black?style=flat-square" alt="Kotlin + Jetpack Compose">
+<a href="https://github.com/jmm1112/Ark-Search/releases/latest"><img src="docs/badges/release.svg" height="34" alt="Latest release v1.3.1"></a>
+<img src="docs/badges/android.svg" height="34" alt="Android 8.0+">
+<img src="docs/badges/geckoview.svg" height="34" alt="GeckoView (Firefox engine)">
+<img src="docs/badges/languages.svg" height="34" alt="18 languages supported">
+<a href="LICENSE"><img src="docs/badges/license.svg" height="34" alt="PolyForm Noncommercial 1.0.0 + Ark terms"></a>
+<img src="docs/badges/kotlin.svg" height="34" alt="Kotlin + Jetpack Compose">
 
 </div>
 

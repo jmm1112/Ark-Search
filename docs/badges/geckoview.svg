@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="194" height="36" viewBox="0 0 194 36">
+  <rect x="0.75" y="0.75" width="192.5" height="34.5" rx="17.25" fill="#251E1B" stroke="#5C4032" stroke-width="1.5"/>
+  <circle cx="19" cy="18" r="10.5" fill="#FF7139" fill-opacity="0.22"/>
+  <circle cx="19" cy="18" r="6" fill="none" stroke="#FF7139" stroke-width="1.6"/>
+  <path d="M13.5 18h11M19 12a8 8 0 0 1 0 12M19 12a8 8 0 0 0 0 12" fill="none" stroke="#FF7139" stroke-width="1.2"/>
+  <text x="108" y="22.5" text-anchor="middle" fill="#F5EAE4" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">GeckoView (Firefox)</text>
+</svg>
