@@ -288,14 +288,15 @@ internal fun SettingsSearchResultRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (!statusText.isNullOrBlank()) {
+                        val (badgeBg, badgeFg) = primaryBadgeColors(cs)
                         Surface(
                             shape = CircleShape,
-                            color = cs.secondaryContainer,
+                            color = badgeBg,
                         ) {
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSecondaryContainer,
+                                color = badgeFg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

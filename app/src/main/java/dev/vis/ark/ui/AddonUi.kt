@@ -100,10 +100,11 @@ fun AddonButtons(tab: Tab?, onRun: () -> Unit) {
                         )
                         // What the add-on writes on its button: uBlock Origin's count of what it blocked on this page.
                         b.badge?.let { badge ->
+                            val (badgeBg, badgeFg) = primaryBadgeColors(cs)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                badge, Modifier.clip(CircleShape).background(cs.secondaryContainer).padding(horizontal = 7.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall, color = cs.onSecondaryContainer, maxLines = 1,
+                                badge, Modifier.clip(CircleShape).background(badgeBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall, color = badgeFg, maxLines = 1,
                             )
                         }
                     }

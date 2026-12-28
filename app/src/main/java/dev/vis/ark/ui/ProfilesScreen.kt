@@ -262,17 +262,18 @@ fun ProfilesScreen(
                                                 )
                                             }
                                             if (active.locked) {
-                                                Surface(shape = CircleShape, color = cs.secondaryContainer) {
+                                                val (lockBg, lockFg) = primaryBadgeColors(cs)
+                                                Surface(shape = CircleShape, color = lockBg) {
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                                     ) {
-                                                        MIcon(Sym.Lock, null, Modifier.size(14.dp), tint = cs.onSecondaryContainer)
+                                                        MIcon(Sym.Lock, null, Modifier.size(14.dp), tint = lockFg)
                                                         Spacer(Modifier.width(5.dp))
                                                         Text(
                                                             "Locked".t,
                                                             style = MaterialTheme.typography.labelMedium,
-                                                            color = cs.onSecondaryContainer,
+                                                            color = lockFg,
                                                             maxLines = 1,
                                                             softWrap = false,
                                                         )

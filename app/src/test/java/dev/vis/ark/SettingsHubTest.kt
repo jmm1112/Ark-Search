@@ -11,6 +11,7 @@ import dev.vis.ark.ui.filterSettingsSearch
 import dev.vis.ark.ui.highlightSearchText
 import dev.vis.ark.ui.normalizeSearchText
 import dev.vis.ark.ui.shouldSettingsHandleBack
+import dev.vis.ark.ui.unbrown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -220,5 +221,50 @@ class SettingsHubTest {
         assertTrue(geckoBoth.showNext)
         assertTrue(geckoBoth.showLike)
         assertFalse(geckoBoth.liked)
+    }
+
+    @Test
+    fun primaryBadgeColorsStandOutAcrossAllThemeColorsAndModes() {
+        fun colorDist(a: Color, b: Color): Float {
+            val dr = a.red - b.red
+            val dg = a.green - b.green
+            val db = a.blue - b.blue
+            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        }
+
+        val schemes = buildList {
+            add("ArkLight" to dev.vis.ark.ui.ArkLight)
+            add("ArkDark" to dev.vis.ark.ui.ArkDark.unbrown())
+            add("MonoLight" to dev.vis.ark.ui.ArkMonochromeLight)
+            add("MonoDark" to dev.vis.ark.ui.ArkMonochromeDark)
+            for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
+                for (style in 0..2) {
+                    add("seed=${Integer.toHexString(seed)}_light_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = false, style = style))
+                    add("seed=${Integer.toHexString(seed)}_dark_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = style).unbrown())
+                }
+            }
+        }
+
+        for ((label, cs) in schemes) {
+            val (bg, fg) = dev.vis.ark.ui.primaryBadgeColors(cs)
+            val dist = colorDist(bg, cs.surfaceContainerHighest)
+            assertTrue("Badge bg too close to card surface for $label (dist=$dist)", dist >= 0.11f)
+            val fgDist = colorDist(bg, fg)
+            assertTrue("Badge icon contrast too low for $label (fgDist=$fgDist)", fgDist >= 0.40f)
+        }
+
+        // Low-contrast pastel dynamic wallpaper light scheme falls back cleanly from washed-out primaryContainer.
+        val pastelWallpaperLight = androidx.compose.material3.lightColorScheme(
+            primary = Color(0xFF8C4A3E),
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFFF3E2DF),
+            onPrimaryContainer = Color(0xFF390C07),
+            primaryFixedDim = Color(0xFFFFB4A8),
+            onPrimaryFixed = Color(0xFF390C07),
+            surfaceContainerHighest = Color(0xFFF0E4E2),
+        )
+        val (wpBg, wpFg) = dev.vis.ark.ui.primaryBadgeColors(pastelWallpaperLight)
+        assertEquals(pastelWallpaperLight.primaryFixedDim, wpBg)
+        assertEquals(pastelWallpaperLight.onPrimaryFixed, wpFg)
     }
 }

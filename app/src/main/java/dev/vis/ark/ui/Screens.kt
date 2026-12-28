@@ -2137,11 +2137,12 @@ private fun AgentHistoryDetailDialog(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
-                    Surface(shape = CircleShape, color = cs.secondaryContainer) {
+                    val (modeBg, modeFg) = primaryBadgeColors(cs)
+                    Surface(shape = CircleShape, color = modeBg) {
                         Text(
                             modeLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSecondaryContainer,
+                            color = modeFg,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
@@ -3070,11 +3071,12 @@ private fun DownloadSavedRow(
             Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val (itemBadgeBg, itemBadgeFg) = primaryBadgeColors(cs)
             Box(
                 Modifier
                     .size(46.dp)
                     .clip(MaterialShapes.Cookie6Sided.toShape())
-                    .background(if (selected) cs.primary else if (missing) cs.errorContainer else cs.secondaryContainer),
+                    .background(if (selected) cs.primary else if (missing) cs.errorContainer else itemBadgeBg),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -3088,7 +3090,7 @@ private fun DownloadSavedRow(
                     else -> MIcon(
                         downloadCategoryIcon(item.name, item.mime),
                         null,
-                        tint = if (missing) cs.onErrorContainer else cs.onSecondaryContainer,
+                        tint = if (missing) cs.onErrorContainer else itemBadgeFg,
                     )
                 }
             }
@@ -3429,14 +3431,15 @@ fun ExtensionsScreen(onBack: () -> Unit, onOpenTab: () -> Unit = onBack) {
                                 modifier = Modifier.size(22.dp),
                             )
                         } else {
+                            val (importBg, importFg) = primaryBadgeColors(cs)
                             Surface(
                                 shape = CircleShape,
-                                color = cs.secondaryContainer,
+                                color = importBg,
                             ) {
                                 Text(
                                     "Import".t,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = cs.onSecondaryContainer,
+                                    color = importFg,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 )
                             }

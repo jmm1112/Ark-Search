@@ -856,16 +856,17 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                 Text("Update site extractors".t, style = MaterialTheme.typography.titleMedium)
                                 val ver = ytdlpVersion?.takeIf { it.isNotBlank() }
                                 if (ver != null) {
+                                    val (verBg, verFg) = primaryBadgeColors(cs)
                                     Surface(
                                         shape = CircleShape,
-                                        color = cs.secondaryContainer,
+                                        color = verBg,
                                         modifier = Modifier.testTag("download_ytdlp_version_label"),
                                     ) {
                                         Text(
                                             "yt-dlp v$ver",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = cs.onSecondaryContainer,
+                                            color = verFg,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }

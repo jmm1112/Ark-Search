@@ -811,12 +811,13 @@ private fun AudioEntryRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
         ) {
+            val (trackBg, trackFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(if (isCurrent) cs.primary else cs.secondaryContainer),
+                    .background(if (isCurrent) cs.primary else trackBg),
             ) {
                 if (thumb != null) {
                     Image(
@@ -829,7 +830,7 @@ private fun AudioEntryRow(
                     Icon(
                         PlayerIcons.MusicNote,
                         null,
-                        tint = if (isCurrent) cs.onPrimary else cs.onSecondaryContainer,
+                        tint = if (isCurrent) cs.onPrimary else trackFg,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -919,18 +920,19 @@ private fun FolderRowCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
+            val (folderBg, folderFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(rd(14.dp)))
-                    .background(if (isDownloads) cs.primaryContainer else cs.secondaryContainer),
+                    .background(if (isDownloads) cs.primaryContainer else folderBg),
             ) {
                 MIcon(
                     if (isDownloads) Sym.Download else Sym.FolderOpen,
                     null,
                     Modifier.size(22.dp),
-                    tint = if (isDownloads) cs.onPrimaryContainer else cs.onSecondaryContainer,
+                    tint = if (isDownloads) cs.onPrimaryContainer else folderFg,
                 )
             }
             Spacer(Modifier.width(12.dp))

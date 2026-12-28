@@ -744,11 +744,12 @@ private fun SavedItemRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (badge != null) {
-                        Surface(shape = CircleShape, color = cs.secondaryContainer) {
+                        val (badgeBg, badgeFg) = primaryBadgeColors(cs)
+                        Surface(shape = CircleShape, color = badgeBg) {
                             Text(
                                 badge,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSecondaryContainer,
+                                color = badgeFg,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }

@@ -117,7 +117,7 @@ internal fun resolvePrivateSheetScheme(
 ): ColorScheme = if (isDarkNeutralPrivateTheme(privateThemePref)) ArkIncognitoDarkScheme else privateTertiarySheetScheme(base)
 
 internal val ArkLight = lightColorScheme(
-    primary = Color(0xFF9C4300), onPrimary = Color.White, primaryContainer = Color(0xFFFFDBCA), onPrimaryContainer = Color(0xFF341100),
+    primary = Color(0xFF9C4300), onPrimary = Color.White, primaryContainer = Color(0xFFFFB68E), onPrimaryContainer = Color(0xFF341100),
     secondary = Color(0xFF765848), onSecondary = Color.White, secondaryContainer = Color(0xFFFFDBCA), onSecondaryContainer = Color(0xFF2B160B),
     tertiary = Color(0xFF636032), onTertiary = Color.White, tertiaryContainer = Color(0xFFEAE5AB), onTertiaryContainer = Color(0xFF1E1C00),
     background = Color(0xFFFFFBFF), onBackground = Color(0xFF201A17), surface = Color(0xFFFFFBFF), onSurface = Color(0xFF201A17),
@@ -154,7 +154,7 @@ internal val ArkDark = darkColorScheme(
 
 internal val ArkMonochromeLight = lightColorScheme(
     primary = Color(0xFF18181B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE4E4E7), onPrimaryContainer = Color(0xFF121215),
+    primaryContainer = Color(0xFFC8C8D2), onPrimaryContainer = Color(0xFF121215),
     secondary = Color(0xFF3F3F46), onSecondary = Color.White,
     secondaryContainer = Color(0xFFEBEBEE), onSecondaryContainer = Color(0xFF18181B),
     tertiary = Color(0xFF52525B), onTertiary = Color.White,
@@ -178,7 +178,7 @@ internal val ArkMonochromeLight = lightColorScheme(
 
 internal val ArkMonochromeDark = darkColorScheme(
     primary = Color(0xFFE4E4E7), onPrimary = Color(0xFF141416),
-    primaryContainer = Color(0xFF2F2F34), onPrimaryContainer = Color(0xFFF4F4F5),
+    primaryContainer = Color(0xFFD4D4D8), onPrimaryContainer = Color(0xFF121215),
     secondary = Color(0xFFC4C4CC), onSecondary = Color(0xFF1B1B1E),
     secondaryContainer = Color(0xFF26262B), onSecondaryContainer = Color(0xFFE4E4E7),
     tertiary = Color(0xFFA1A1AA), onTertiary = Color(0xFF1C1C20),
@@ -251,6 +251,29 @@ fun resolveArkColorScheme(ctx: Context, dark: Boolean = isAppDark(ctx)): ColorSc
     if (dark) scheme = scheme.unbrown()
     if (dark && Prefs.oled) scheme = scheme.oled()
     return scheme
+}
+
+/**
+ * Resolves high-visibility primary container & content colors for icon badges and status pills
+ * across every theme color (Ark orange, wallpaper dynamic, custom, monochrome) in both light and dark mode.
+ */
+internal fun primaryBadgeColors(cs: ColorScheme): Pair<Color, Color> {
+    fun colorDist(a: Color, b: Color): Float {
+        val dr = a.red - b.red
+        val dg = a.green - b.green
+        val db = a.blue - b.blue
+        return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+    }
+    val card = cs.surfaceContainerHighest
+    val baseBg = cs.primaryContainer
+    val baseFg = cs.onPrimaryContainer
+    if (colorDist(baseBg, card) >= 0.11f) return baseBg to baseFg
+    val fixedBg = cs.primaryFixedDim
+    val fixedFg = cs.onPrimaryFixed
+    if (fixedBg != Color.Unspecified && fixedFg != Color.Unspecified && colorDist(fixedBg, card) > colorDist(baseBg, card)) {
+        return fixedBg to fixedFg
+    }
+    return cs.primary to cs.onPrimary
 }
 
 internal fun Color.toCssHex(): String = "#%06x".format(toArgb() and 0xFFFFFF)

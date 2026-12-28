@@ -688,11 +688,11 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
 /** An icon in one of the Material Expressive shapes, leading a row. */
 @Composable
 internal fun Badge(icon: String, shape: RoundedPolygon, enabled: Boolean = true) {
-    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = primaryBadgeColors(MaterialTheme.colorScheme)
     Box(
-        Modifier.size(40.dp).clip(shape.toShape()).background(cs.secondaryContainer.copy(alpha = if (enabled) 1f else 0.5f)),
+        Modifier.size(40.dp).clip(shape.toShape()).background(bg.copy(alpha = if (enabled) 1f else 0.5f)),
         contentAlignment = Alignment.Center,
-    ) { MIcon(icon, null, Modifier.size(20.dp), tint = cs.onSecondaryContainer.copy(alpha = if (enabled) 1f else 0.5f)) }
+    ) { MIcon(icon, null, Modifier.size(20.dp), tint = fg.copy(alpha = if (enabled) 1f else 0.5f)) }
     Spacer(Modifier.width(14.dp))
 }
 
@@ -960,7 +960,8 @@ internal fun CustomColorDialog(initial: Int, onDismiss: () -> Unit, theme: Boole
                             ) {
                                 Pill("Menu".t, preview.primaryContainer, preview.onPrimaryContainer)
                                 Pill("Private".t, preview.tertiaryContainer, preview.onTertiaryContainer)
-                                Pill("Settings".t, preview.secondaryContainer, preview.onSecondaryContainer)
+                                val (settingsBg, settingsFg) = primaryBadgeColors(preview)
+                                Pill("Settings".t, settingsBg, settingsFg)
                             }
                         }
                     }

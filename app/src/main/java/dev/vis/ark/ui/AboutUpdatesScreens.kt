@@ -259,14 +259,15 @@ fun AboutScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
+                            val (geckoBg, geckoFg) = primaryBadgeColors(cs)
                             Surface(
                                 shape = CircleShape,
-                                color = cs.secondaryContainer,
+                                color = geckoBg,
                             ) {
                                 Text(
                                     "GeckoView %s".t(org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = cs.onSecondaryContainer,
+                                    color = geckoFg,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
