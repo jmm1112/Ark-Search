@@ -411,10 +411,10 @@ fun ArkRoot(activity: MainActivity) {
                     ) {
                         dev.vis.ark.browser.AgentRunner.redirectGoal(spoken)
                     } else {
-                        dev.vis.ark.browser.AgentRunner.continueGoal(spoken, Browser.current?.takeIf { !it.private }, mode)
+                        dev.vis.ark.browser.AgentRunner.continueGoal(spoken, Browser.current?.takeIf { it.private == private }, mode)
                     }
                 } else if (canUseBrowserAgent(private)) {
-                    dev.vis.ark.browser.AgentRunner.start(spoken, Browser.current?.takeIf { !it.private }, mode)
+                    dev.vis.ark.browser.AgentRunner.start(spoken, Browser.current?.takeIf { it.private == private }, mode)
                 }
             },
         )
@@ -800,7 +800,7 @@ fun ArkRoot(activity: MainActivity) {
             "private" -> openNew(true)
             "voice" -> openVoice(private = t?.private == true, newTab = true)
             "agent_text" -> {
-                if (canUseBrowserAgent()) sheet = Sheet.Search(newTab = (t == null), startAgent = true)
+                if (canUseBrowserAgent()) sheet = Sheet.Search(private = (t?.private == true), newTab = (t == null), startAgent = true)
                 else Browser.host?.snack("Switch out of Private mode to use Browser agent".t)
             }
             "agent" -> {
@@ -844,7 +844,7 @@ fun ArkRoot(activity: MainActivity) {
                 else if (t != null && !Prefs.aiHidden) pushScreen(Screen.Summary)
             }
             MenuAction.Agent -> {
-                if (canUseBrowserAgent()) sheet = Sheet.Search(newTab = (t == null), startAgent = true)
+                if (canUseBrowserAgent()) sheet = Sheet.Search(private = (t?.private == true), newTab = (t == null), startAgent = true)
                 else {
                     sheet = null
                     Browser.host?.snack("Switch out of Private mode to use Browser agent".t)

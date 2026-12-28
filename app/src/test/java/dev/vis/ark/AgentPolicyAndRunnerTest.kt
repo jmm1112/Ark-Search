@@ -1203,4 +1203,54 @@ class AgentPolicyAndRunnerTest {
             assertEquals(AgentPolicy.SettingRiskTier.SAFE, AgentPolicy.classifySetting(canonical!!))
         }
     }
+
+    @Test
+    fun menuAgentVisibilityFollowsPrivateTabToggleAndRefillsQuickTiles() {
+        assertTrue(
+            dev.vis.ark.ui.shouldShowAgentInMenu(
+                aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
+                agentEnabledPref = true,
+                isPrivateTab = true,
+                isHandoverLocked = false,
+                aiHidden = false,
+                allowPrivateAgent = true,
+            ),
+        )
+        assertFalse(
+            dev.vis.ark.ui.shouldShowAgentInMenu(
+                aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
+                agentEnabledPref = true,
+                isPrivateTab = true,
+                isHandoverLocked = false,
+                aiHidden = false,
+                allowPrivateAgent = false,
+            ),
+        )
+        assertFalse(
+            dev.vis.ark.ui.shouldShowAgentInMenu(
+                aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
+                agentEnabledPref = false,
+                isPrivateTab = true,
+                isHandoverLocked = false,
+                aiHidden = false,
+                allowPrivateAgent = true,
+            ),
+        )
+        assertTrue(
+            dev.vis.ark.ui.shouldShowAgentInMenu(
+                aiSummaryPref = AiSettingsPolicy.STATE_ENABLED,
+                agentEnabledPref = true,
+                isPrivateTab = false,
+                isHandoverLocked = false,
+                aiHidden = false,
+                allowPrivateAgent = false,
+            ),
+        )
+
+        val knownWithoutAgent = dev.vis.ark.ui.MenuLayout.ALL.toSet() - "agent"
+        val refilled = dev.vis.ark.ui.quickToolIds("summarize,agent,pin,share", knownWithoutAgent)
+        assertEquals(4, refilled.size)
+        assertFalse("agent" in refilled)
+        assertTrue("summarize" in refilled && "pin" in refilled && "share" in refilled)
+    }
 }

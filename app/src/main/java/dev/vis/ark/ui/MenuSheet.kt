@@ -174,12 +174,13 @@ private fun MenuSheetBody(
         // ---- Quick tiles: four by default; hold one to swap it for another tool, or to use two rows of four.
         val pinned = tab != null && Prefs.isPinned(tab.url)
         val installable = tab != null && dev.vis.ark.browser.WebApps.installable(tab)
-        val canAgent = (tab == null || !tab.private) && dev.vis.ark.security.AiSettingsPolicy.canUseAgent(
+        val canAgent = shouldShowAgentInMenu(
             aiSummaryPref = Prefs.aiSummary,
             agentEnabledPref = Prefs.agentEnabled,
             isPrivateTab = tab?.private == true,
             isHandoverLocked = Browser.handover,
             aiHidden = Prefs.aiHidden,
+            allowPrivateAgent = Prefs.agentPrivateEnabled,
         )
         val tools = linkedMapOf<String, QuickTool>().apply {
             if (!Prefs.aiHidden) {
@@ -364,12 +365,30 @@ private class QuickTool(val icon: String, val label: String, val on: Boolean = f
 internal val DEFAULT_QUICK = listOf("summarize", "pin", "find", "share")
 internal val DEFAULT_EXTRA = listOf("translate", "desktop", "reader", "history")
 
+internal fun shouldShowAgentInMenu(
+    aiSummaryPref: Int,
+    agentEnabledPref: Boolean,
+    isPrivateTab: Boolean,
+    isHandoverLocked: Boolean,
+    aiHidden: Boolean,
+    allowPrivateAgent: Boolean,
+): Boolean = dev.vis.ark.security.AiSettingsPolicy.canUseAgent(
+    aiSummaryPref = aiSummaryPref,
+    agentEnabledPref = agentEnabledPref,
+    isPrivateTab = isPrivateTab,
+    isHandoverLocked = isHandoverLocked,
+    aiHidden = aiHidden,
+    allowPrivateAgent = allowPrivateAgent,
+)
+
 internal fun quickToolIds(rawPref: String, known: Set<String>): List<String> {
     val rawParts = rawPref.split(',').filter { it.isNotBlank() }.distinct()
     val ids = rawParts.filter { it in known }
     if (ids.size == 4 || ids.size == 8) return ids
-    // If a saved 4- or 8-tile list lost a single item because AI features were hidden, refill cleanly to 4 or 8.
-    if ((rawParts.size == 4 || rawParts.size == 8) && ids.size == rawParts.size - 1 && "summarize" !in known && "summarize" in rawParts) {
+    // If a saved 4- or 8-tile list lost item(s) because AI/private-tab tools are unavailable, refill cleanly to 4 or 8.
+    if ((rawParts.size == 4 || rawParts.size == 8) && ids.isNotEmpty() && ids.size < rawParts.size &&
+        rawParts.any { it !in known && (it == "summarize" || it == "agent") }
+    ) {
         val fill = (DEFAULT_EXTRA + known).filter { it in known && it !in ids }
         return (ids + fill).take(rawParts.size)
     }
