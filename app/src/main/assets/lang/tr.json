@@ -2407,5 +2407,6 @@
   "words": "kelime",
   "· %s/%s": "· %s/%s",
   "… and more": "… ve daha fazlası",
-  "Seeking isn't supported for this video": "Bu video için ileri/geri sarma desteklenmiyor"
+  "Seeking isn't supported for this video": "Bu video için ileri/geri sarma desteklenmiyor",
+  "Seeking isn't supported for this audio": "Bu ses için ileri/geri sarma desteklenmiyor"
 }

@@ -366,4 +366,26 @@ class MediaPlayerUtilsTest {
         // Non-MP4 bytes -> false
         assertFalse(MediaOutputValidator.isFragmentedMp4Bytes(ByteArray(32)))
     }
+
+    @Test
+    fun audioQueueReuseAndEqFrequencyFormattingWorkAccurately() {
+        val q1 = listOf("content://a/1", "content://a/2", "content://a/3")
+        val q2 = listOf("content://a/1", "content://a/9", "content://a/3")
+
+        assertTrue(PlayerUtils.shouldReuseAudioQueue(true, q1, q1, currentIndex = 0, requestedIndex = 0))
+        assertFalse(PlayerUtils.shouldReuseAudioQueue(false, q1, q1, currentIndex = 0, requestedIndex = 0))
+        // Different track in same queue must reload
+        assertFalse(PlayerUtils.shouldReuseAudioQueue(true, q1, q1, currentIndex = 0, requestedIndex = 2))
+        // Different queue of same size sharing same current URI must NOT reuse stale queue
+        assertFalse(PlayerUtils.shouldReuseAudioQueue(true, q1, q2, currentIndex = 0, requestedIndex = 0))
+
+        assertEquals("0 Hz", PlayerUtils.formatEqFrequency(-100))
+        assertEquals("60 Hz", PlayerUtils.formatEqFrequency(60))
+        assertEquals("230 Hz", PlayerUtils.formatEqFrequency(230))
+        assertEquals("910 Hz", PlayerUtils.formatEqFrequency(910))
+        assertEquals("1 kHz", PlayerUtils.formatEqFrequency(1_000))
+        assertEquals("1.5 kHz", PlayerUtils.formatEqFrequency(1_500))
+        assertEquals("3.6 kHz", PlayerUtils.formatEqFrequency(3_600))
+        assertEquals("14 kHz", PlayerUtils.formatEqFrequency(14_000))
+    }
 }

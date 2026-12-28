@@ -2407,5 +2407,6 @@
   "words": "parole",
   "· %s/%s": "· %s/%s",
   "… and more": "… e altro",
-  "Seeking isn't supported for this video": "La ricerca temporale non è supportata per questo video"
+  "Seeking isn't supported for this video": "La ricerca temporale non è supportata per questo video",
+  "Seeking isn't supported for this audio": "La ricerca temporale non è supportata per questo audio"
 }

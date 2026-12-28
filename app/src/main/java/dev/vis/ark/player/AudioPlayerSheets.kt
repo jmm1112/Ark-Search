@@ -282,11 +282,7 @@ internal fun AudioEqualizerSheet(
                 }
                 Spacer(Modifier.height(4.dp))
                 state.eqBands.forEach { band ->
-                    val freqLabel = if (band.centerFreqHz >= 1000) {
-                        "${band.centerFreqHz / 1000} kHz"
-                    } else {
-                        "${band.centerFreqHz} Hz"
-                    }
+                    val freqLabel = PlayerUtils.formatEqFrequency(band.centerFreqHz)
                     val dbLabel = "%+.1f dB".format(band.levelMb / 100f)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(freqLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(62.dp))

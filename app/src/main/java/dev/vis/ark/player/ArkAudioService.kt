@@ -19,7 +19,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -41,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 data class AudioEqBand(
@@ -75,6 +81,8 @@ data class ArkAudioState(
     val extractedArtist: String = "",
     val extractedAlbum: String = "",
     val bitrateBps: Long = 0L,
+    val seekWarningMessage: String? = null,
+    val seekWarningNonce: Int = 0,
     val errorMessage: String? = null,
     val isFavorite: Boolean = false,
     val isActive: Boolean = false,
@@ -112,6 +120,9 @@ object ArkAudioHub {
     private var metaJob: Job? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    private var lastSeekTargetMs: Long = 0L
+    private var lastSeekAtMs: Long = 0L
+    private var seekWarningShownForUri: String = ""
 
     internal fun attachMediaSession(service: ArkAudioService, session: MediaSession) {
         serviceRef = service
@@ -122,6 +133,11 @@ object ArkAudioHub {
     internal fun detachMediaSession(service: ArkAudioService, session: MediaSession?) {
         if (mediaSessionRef === session) mediaSessionRef = null
         if (serviceRef === service) serviceRef = null
+    }
+
+    internal fun onServiceDestroyed() {
+        mediaSessionRef = null
+        serviceRef = null
     }
 
     internal fun buildLikeButtons(isFavorite: Boolean): List<CommandButton> = listOf(
@@ -206,12 +222,35 @@ object ArkAudioHub {
             if (isPlaying) startProgressLoop() else stopProgressLoop()
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) return
+            val now = System.currentTimeMillis()
+            val pos = newPosition.positionMs.coerceAtLeast(0L)
+            if (PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, pos)) {
+                _state.value = _state.value.copy(positionMs = pos)
+                if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT &&
+                    PlayerUtils.isSeekSnapBack(lastSeekTargetMs, pos)
+                ) {
+                    lastSeekAtMs = 0L
+                    _state.value.currentItem?.uri?.let { emitSeekWarning(it) }
+                }
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             val p = playerRef ?: return
-            val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-            _state.value = _state.value.copy(
+            val cur = _state.value
+            val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: cur.durationMs
+            val now = System.currentTimeMillis()
+            val reportedPos = p.currentPosition.coerceAtLeast(0L)
+            val acceptPos = PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, reportedPos)
+            _state.value = cur.copy(
                 durationMs = dur,
-                positionMs = p.currentPosition.coerceAtLeast(0L),
+                positionMs = if (acceptPos) reportedPos else cur.positionMs,
             )
             if (playbackState == Player.STATE_ENDED) {
                 if (_state.value.sleepAtEndOfTrack) {
@@ -225,30 +264,36 @@ object ArkAudioHub {
             val p = playerRef ?: return
             val idx = p.currentMediaItemIndex
             val cur = _state.value
-            if (cur.sleepAtEndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            lastSeekAtMs = 0L
+            lastSeekTargetMs = 0L
+            seekWarningShownForUri = ""
+            if (cur.sleepAtEndOfTrack &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
                 p.pause()
-                _state.value = cur.copy(
+                _state.value = _state.value.copy(
                     sleepAtEndOfTrack = false,
                     sleepTimerRemainingSec = 0,
                     isPlaying = false,
                 )
             }
             val nextItem = _state.value.queue.getOrNull(idx)
+            val sameUri = nextItem != null && nextItem.uri == cur.currentItem?.uri && reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             _state.value = _state.value.copy(
                 currentIndex = idx.coerceAtLeast(0),
                 currentItem = nextItem,
                 positionMs = 0L,
                 durationMs = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: (nextItem?.durationMs ?: 0L),
-                artwork = null,
-                extractedTitle = "",
-                extractedArtist = "",
-                extractedAlbum = "",
-                bitrateBps = 0L,
+                artwork = if (sameUri) _state.value.artwork else null,
+                extractedTitle = if (sameUri) _state.value.extractedTitle else "",
+                extractedArtist = if (sameUri) _state.value.extractedArtist else "",
+                extractedAlbum = if (sameUri) _state.value.extractedAlbum else "",
+                bitrateBps = if (sameUri) _state.value.bitrateBps else 0L,
                 isFavorite = isItemFavorite(appCtx, nextItem?.uri),
                 errorMessage = null,
             )
             syncMediaButtonPreferences()
-            if (nextItem != null) {
+            if (nextItem != null && !sameUri) {
                 loadMetadataFor(nextItem)
             }
         }
@@ -277,7 +322,15 @@ object ArkAudioHub {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
             .build()
-        val p = ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+        val mediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
+        val p = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(attrs, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -315,6 +368,9 @@ object ArkAudioHub {
         stopProgressLoop()
         sleepJob?.cancel()
         metaJob?.cancel()
+        lastSeekAtMs = 0L
+        lastSeekTargetMs = 0L
+        seekWarningShownForUri = ""
         releaseAudioEffects()
         playerRef?.let {
             it.removeListener(playerListener)
@@ -355,8 +411,15 @@ object ArkAudioHub {
         val current = _state.value
         val targetItem = items[safeIdx]
         val fav = isItemFavorite(ctx, targetItem.uri)
-        // If user re-tapped the exact same loaded track, keep its position & honor autoPlay.
-        if (current.isActive && current.currentItem?.uri == targetItem.uri && current.queue.size == items.size) {
+        // Only reuse the loaded track when the entire queue order and target index actually match.
+        if (PlayerUtils.shouldReuseAudioQueue(
+                isActive = current.isActive,
+                currentUris = current.queue.map { it.uri },
+                requestedUris = items.map { it.uri },
+                currentIndex = current.currentIndex,
+                requestedIndex = safeIdx,
+            )
+        ) {
             var updated = current
             if (current.isFavorite != fav) {
                 updated = updated.copy(isFavorite = fav)
@@ -372,6 +435,9 @@ object ArkAudioHub {
             return
         }
 
+        lastSeekAtMs = 0L
+        lastSeekTargetMs = 0L
+        seekWarningShownForUri = ""
         val mediaItems = items.map { it.toMediaItem() }
         p.setMediaItems(mediaItems, safeIdx, 0L)
         p.prepare()
@@ -421,15 +487,24 @@ object ArkAudioHub {
         val p = playerRef ?: return
         val q = _state.value.queue
         if (index !in q.indices || q.size <= 1) return
+        val prevUri = _state.value.currentItem?.uri
         val mutable = q.toMutableList()
         mutable.removeAt(index)
+        // Update queue before mutating ExoPlayer so synchronous transition callbacks never see stale indices.
+        _state.value = _state.value.copy(queue = mutable)
         p.removeMediaItem(index)
         val newIdx = p.currentMediaItemIndex.coerceIn(0, mutable.lastIndex)
+        val newItem = mutable.getOrNull(newIdx)
         _state.value = _state.value.copy(
             queue = mutable,
             currentIndex = newIdx,
-            currentItem = mutable.getOrNull(newIdx),
+            currentItem = newItem,
+            isFavorite = isItemFavorite(appCtx, newItem?.uri),
         )
+        syncMediaButtonPreferences()
+        if (newItem != null && newItem.uri != prevUri) {
+            loadMetadataFor(newItem)
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -439,6 +514,7 @@ object ArkAudioHub {
         val mutable = q.toMutableList()
         val moved = mutable.removeAt(fromIndex)
         mutable.add(toIndex, moved)
+        _state.value = _state.value.copy(queue = mutable)
         p.moveMediaItem(fromIndex, toIndex)
         val newIdx = p.currentMediaItemIndex.coerceIn(0, mutable.lastIndex)
         _state.value = _state.value.copy(
@@ -461,17 +537,51 @@ object ArkAudioHub {
         }
     }
 
+    private fun emitSeekWarning(uri: String) {
+        if (seekWarningShownForUri == uri) return
+        seekWarningShownForUri = uri
+        val cur = _state.value
+        _state.value = cur.copy(
+            seekWarningMessage = "Seeking isn't supported for this audio".t,
+            seekWarningNonce = cur.seekWarningNonce + 1,
+        )
+    }
+
     fun seekTo(positionMs: Long) {
         val p = playerRef ?: return
+        if (p.currentMediaItem == null || p.playbackState == Player.STATE_IDLE) return
         val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-        val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val clamped = PlayerUtils.computeSafeSeekTarget(positionMs, dur)
+        val curItem = _state.value.currentItem
+        if (clamped > 0L &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_ENDED) &&
+            !p.isCurrentMediaItemSeekable &&
+            curItem != null
+        ) {
+            _state.value = _state.value.copy(positionMs = p.currentPosition.coerceAtLeast(0L))
+            emitSeekWarning(curItem.uri)
+            return
+        }
+        lastSeekTargetMs = clamped
+        lastSeekAtMs = System.currentTimeMillis()
         p.seekTo(clamped)
         _state.value = _state.value.copy(positionMs = clamped)
     }
 
     fun seekBy(deltaMs: Long) {
         val p = playerRef ?: return
-        seekTo(p.currentPosition + deltaMs)
+        if (deltaMs == 0L) return
+        val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
+        val target = PlayerUtils.resolveAccumulatedSkipTarget(
+            currentPosMs = p.currentPosition.coerceAtLeast(0L),
+            lastSeekTargetMs = lastSeekTargetMs,
+            lastSeekAtMs = lastSeekAtMs,
+            nowMs = System.currentTimeMillis(),
+            durationMs = dur,
+            stepMs = kotlin.math.abs(deltaMs),
+            forward = deltaMs > 0L,
+        )
+        seekTo(target)
     }
 
     fun next() {
@@ -483,6 +593,9 @@ object ArkAudioHub {
         } else {
             p.seekTo(0L)
         }
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.play()
+        }
     }
 
     fun previous() {
@@ -491,6 +604,9 @@ object ArkAudioHub {
             p.seekTo(0L)
         } else {
             p.seekToPreviousMediaItem()
+        }
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.play()
         }
     }
 
@@ -537,6 +653,7 @@ object ArkAudioHub {
                     playerRef?.volume = (remaining / 5f).coerceIn(0.15f, 1f)
                 }
             }
+            if (!isActive) return@launch
             playerRef?.pause()
             playerRef?.volume = 1f
             _state.value = _state.value.copy(sleepTimerRemainingSec = 0, sleepAtEndOfTrack = false, isPlaying = false)
@@ -552,6 +669,9 @@ object ArkAudioHub {
     fun stopAndClear() {
         sleepJob?.cancel()
         metaJob?.cancel()
+        lastSeekAtMs = 0L
+        lastSeekTargetMs = 0L
+        seekWarningShownForUri = ""
         stopProgressLoop()
         playerRef?.stop()
         playerRef?.clearMediaItems()
@@ -616,7 +736,9 @@ object ArkAudioHub {
             if (b.index == bandIndex) b.copy(levelMb = clamped.toInt()) else b
         }
         PlayerPrefs.setEqPreset(ctx, EqPreset.CUSTOM)
-        PlayerPrefs.setEqBands(ctx, updated.map { it.levelMb })
+        if (updated.isNotEmpty()) {
+            PlayerPrefs.setEqBands(ctx, updated.map { it.levelMb })
+        }
         _state.value = _state.value.copy(eqPreset = EqPreset.CUSTOM, eqBands = updated)
     }
 
@@ -688,30 +810,62 @@ object ArkAudioHub {
         val ctx = appCtx ?: return
         metaJob?.cancel()
         metaJob = scope.launch {
-            val meta = ArkMediaViewer.extractAudioMetadata(ctx, item.uri)
+            val (meta, artworkBytes) = withContext(Dispatchers.IO) {
+                val m = ArkMediaViewer.extractAudioMetadata(ctx, item.uri)
+                val bytes = m.artwork?.let { bmp ->
+                    runCatching {
+                        val out = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                        out.toByteArray()
+                    }.getOrNull()
+                }
+                m to bytes
+            }
             if (_state.value.currentItem?.uri != item.uri) return@launch
-            _state.value = _state.value.copy(
+            val cur = _state.value
+            val pNow = playerRef
+            val exoDur = pNow?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+            _state.value = cur.copy(
                 artwork = meta.artwork,
                 extractedTitle = meta.title,
                 extractedArtist = meta.artist,
                 extractedAlbum = meta.album,
                 bitrateBps = meta.bitrateBps,
-                durationMs = if (meta.durationMs > 0L) meta.durationMs else _state.value.durationMs,
+                durationMs = when {
+                    exoDur > 0L -> exoDur
+                    meta.durationMs > 0L -> meta.durationMs
+                    else -> cur.durationMs
+                },
             )
             // Update MediaSession metadata so notification & lock-screen display real artwork & artist
+            val sinceSeek = System.currentTimeMillis() - lastSeekAtMs
+            if (lastSeekAtMs > 0L && sinceSeek in 0L..1_000L) {
+                delay((1_050L - sinceSeek).coerceAtLeast(100L))
+            }
+            if (_state.value.currentItem?.uri != item.uri) return@launch
             val p = playerRef ?: return@launch
             val idx = p.currentMediaItemIndex
-            if (idx in 0 until p.mediaItemCount) {
-                val mdBuilder = MediaMetadata.Builder()
-                    .setTitle(meta.title.ifBlank { item.name.substringBeforeLast('.') })
-                    .setArtist(meta.artist.ifBlank { "Ark Audio" })
-                    .setAlbumTitle(meta.album)
-                meta.artwork?.let { bmp ->
-                    val out = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                    mdBuilder.setArtworkData(out.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            if (p.playbackState != Player.STATE_IDLE && idx in 0 until p.mediaItemCount) {
+                val currentMediaItem = p.getMediaItemAt(idx)
+                if (currentMediaItem.mediaId != item.uri) return@launch
+                val resolvedTitle = meta.title.ifBlank { item.name.substringBeforeLast('.') }
+                val resolvedArtist = meta.artist.ifBlank { "Ark Audio" }
+                val curMeta = currentMediaItem.mediaMetadata
+                if (artworkBytes == null &&
+                    curMeta.title?.toString() == resolvedTitle &&
+                    curMeta.artist?.toString() == resolvedArtist &&
+                    curMeta.albumTitle?.toString().orEmpty() == meta.album
+                ) {
+                    return@launch
                 }
-                val updatedItem = p.getMediaItemAt(idx).buildUpon().setMediaMetadata(mdBuilder.build()).build()
+                val mdBuilder = MediaMetadata.Builder()
+                    .setTitle(resolvedTitle)
+                    .setArtist(resolvedArtist)
+                    .setAlbumTitle(meta.album)
+                artworkBytes?.let { bytes ->
+                    mdBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                }
+                val updatedItem = currentMediaItem.buildUpon().setMediaMetadata(mdBuilder.build()).build()
                 runCatching { p.replaceMediaItem(idx, updatedItem) }
             }
         }
@@ -722,9 +876,13 @@ object ArkAudioHub {
         progressJob = scope.launch {
             while (isActive) {
                 val p = playerRef ?: break
-                val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-                _state.value = _state.value.copy(
-                    positionMs = p.currentPosition.coerceAtLeast(0L),
+                val cur = _state.value
+                val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: cur.durationMs
+                val rawPos = p.currentPosition.coerceAtLeast(0L)
+                val now = System.currentTimeMillis()
+                val acceptPos = PlayerUtils.shouldAcceptPositionUpdate(now, lastSeekAtMs, lastSeekTargetMs, rawPos)
+                _state.value = cur.copy(
+                    positionMs = if (acceptPos) rawPos else cur.positionMs,
                     durationMs = dur,
                     bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
                 )
@@ -881,7 +1039,11 @@ class ArkAudioService : MediaSessionService() {
             if (isSessionAdded(it)) removeSession(it)
             it.release()
         }
-        ArkAudioHub.releasePlayer()
+        if (!ArkAudioHub.state.value.isActive) {
+            ArkAudioHub.releasePlayer()
+        } else {
+            ArkAudioHub.onServiceDestroyed()
+        }
         super.onDestroy()
     }
 }

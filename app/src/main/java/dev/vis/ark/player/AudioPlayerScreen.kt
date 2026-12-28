@@ -138,16 +138,33 @@ fun AudioPlayerScreen(
         }
     }
 
-    val spinTransition = rememberInfiniteTransition(label = "artSpin")
-    val spinAngle by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 36_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "angle",
-    )
+    var activeSeekWarning by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.seekWarningNonce) {
+        val msg = state.seekWarningMessage
+        if (state.seekWarningNonce > 0 && !msg.isNullOrBlank()) {
+            activeSeekWarning = msg
+            kotlinx.coroutines.delay(3_000L)
+            activeSeekWarning = null
+        }
+    }
+    LaunchedEffect(currentItem?.uri) {
+        activeSeekWarning = null
+    }
+
+    val spinAngle = if (state.isPlaying) {
+        val spinTransition = rememberInfiniteTransition(label = "artSpin")
+        spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 36_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "angle",
+        ).value
+    } else {
+        0f
+    }
 
     BackHandler(onBack = onCollapse)
 
@@ -377,6 +394,12 @@ fun AudioPlayerScreen(
             state.errorMessage?.let { err ->
                 Spacer(Modifier.height(6.dp))
                 Text(err, style = MaterialTheme.typography.bodySmall, color = cs.error, maxLines = 2)
+            }
+            if (state.errorMessage == null) {
+                activeSeekWarning?.let { warn ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(warn, style = MaterialTheme.typography.bodySmall, color = cs.primary, maxLines = 2)
+                }
             }
 
             Spacer(Modifier.height(14.dp))

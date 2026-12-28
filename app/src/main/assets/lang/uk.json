@@ -2407,5 +2407,6 @@
   "words": "слів",
   "· %s/%s": "· %s/%s",
   "… and more": "… та інше",
-  "Seeking isn't supported for this video": "Перемотування не підтримується для цього відео"
+  "Seeking isn't supported for this video": "Перемотування не підтримується для цього відео",
+  "Seeking isn't supported for this audio": "Перемотування не підтримується для цього аудіо"
 }

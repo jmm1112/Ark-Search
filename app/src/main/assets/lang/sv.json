@@ -2407,5 +2407,6 @@
   "words": "ord",
   "· %s/%s": "· %s/%s",
   "… and more": "… och fler",
-  "Seeking isn't supported for this video": "Spolning stöds inte för den här videon"
+  "Seeking isn't supported for this video": "Spolning stöds inte för den här videon",
+  "Seeking isn't supported for this audio": "Spolning stöds inte för det här ljudet"
 }

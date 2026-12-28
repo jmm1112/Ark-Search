@@ -324,6 +324,24 @@ object PlayerUtils {
         if (queueSize <= 1 || positionMs > 4_000L || currentIndex <= 0) return null
         return currentIndex - 1
     }
+
+    /** Returns true only when an incoming audio queue request matches the exact active queue order and track index. */
+    fun shouldReuseAudioQueue(
+        isActive: Boolean,
+        currentUris: List<String>,
+        requestedUris: List<String>,
+        currentIndex: Int,
+        requestedIndex: Int,
+    ): Boolean = isActive && currentIndex == requestedIndex && currentUris == requestedUris
+
+    /** Formats an equalizer center frequency cleanly (e.g. 230 -> "230 Hz", 3600 -> "3.6 kHz", 14000 -> "14 kHz"). */
+    fun formatEqFrequency(centerFreqHz: Int): String {
+        if (centerFreqHz < 1000) return "${centerFreqHz.coerceAtLeast(0)} Hz"
+        val tenths = ((centerFreqHz / 100.0).roundToInt())
+        val whole = tenths / 10
+        val frac = tenths % 10
+        return if (frac == 0) "$whole kHz" else "$whole.$frac kHz"
+    }
 }
 
 /** Lightweight persistence for playback speed, resume positions, favorites, and equalizer state. */
