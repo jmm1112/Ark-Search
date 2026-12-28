@@ -267,4 +267,45 @@ class SettingsHubTest {
         assertEquals(pastelWallpaperLight.primaryFixedDim, wpBg)
         assertEquals(pastelWallpaperLight.onPrimaryFixed, wpFg)
     }
+
+    @Test
+    fun updateHighlightColorsHaveHighContrastAcrossAllThemesAndModes() {
+        fun relLum(c: Color): Float {
+            fun ch(v: Float): Float = if (v <= 0.03928f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+            return 0.2126f * ch(c.red) + 0.7152f * ch(c.green) + 0.0722f * ch(c.blue)
+        }
+        fun contrastRatio(a: Color, b: Color): Float {
+            val l1 = relLum(a)
+            val l2 = relLum(b)
+            val hi = maxOf(l1, l2)
+            val lo = minOf(l1, l2)
+            return (hi + 0.05f) / (lo + 0.05f)
+        }
+
+        val schemes = buildList {
+            add("ArkLight" to dev.vis.ark.ui.ArkLight)
+            add("ArkDark" to dev.vis.ark.ui.ArkDark.unbrown())
+            add("MonoLight" to dev.vis.ark.ui.ArkMonochromeLight)
+            add("MonoDark" to dev.vis.ark.ui.ArkMonochromeDark)
+            for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
+                for (style in 0..2) {
+                    add("seed=${Integer.toHexString(seed)}_light_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = false, style = style))
+                    add("seed=${Integer.toHexString(seed)}_dark_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = style).unbrown())
+                }
+            }
+        }
+
+        for ((label, cs) in schemes) {
+            val hi = dev.vis.ark.ui.updateHighlightColors(cs)
+            val textContrast = contrastRatio(hi.cardBg, hi.cardFg)
+            val badgeContrast = contrastRatio(hi.cardBg, hi.badgeBg)
+            val badgeIconContrast = contrastRatio(hi.badgeBg, hi.badgeFg)
+            val progressContrast = contrastRatio(hi.cardBg, hi.progress)
+            assertTrue("Update card text contrast too low for $label ($textContrast)", textContrast >= 4.5f)
+            assertTrue("Update badge contrast too low for $label ($badgeContrast)", badgeContrast >= 4.5f)
+            assertTrue("Update badge icon contrast too low for $label ($badgeIconContrast)", badgeIconContrast >= 4.5f)
+            assertTrue("Update progress bar contrast too low for $label ($progressContrast)", progressContrast >= 4.5f)
+            assertTrue("Update progress track alpha must remain subtle", hi.progressTrack.alpha in 0.15f..0.35f)
+        }
+    }
 }

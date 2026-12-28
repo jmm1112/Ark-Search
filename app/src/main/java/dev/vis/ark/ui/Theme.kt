@@ -276,6 +276,31 @@ internal fun primaryBadgeColors(cs: ColorScheme): Pair<Color, Color> {
     return cs.primary to cs.onPrimary
 }
 
+internal data class UpdateHighlightColors(
+    val cardBg: Color,
+    val cardFg: Color,
+    val badgeBg: Color,
+    val badgeFg: Color,
+    val progress: Color,
+    val progressTrack: Color,
+)
+
+/**
+ * Resolves primary highlight card colors paired with a dark/high-contrast badge, CTA button, and
+ * progress indicator that remain crisp across light, dark, OLED, monochrome, and dynamic themes.
+ */
+internal fun updateHighlightColors(cs: ColorScheme): UpdateHighlightColors {
+    val (cardBg, cardFg) = primaryBadgeColors(cs)
+    return UpdateHighlightColors(
+        cardBg = cardBg,
+        cardFg = cardFg,
+        badgeBg = cardFg,
+        badgeFg = cardBg,
+        progress = cardFg,
+        progressTrack = cardFg.copy(alpha = 0.24f),
+    )
+}
+
 internal fun Color.toCssHex(): String = "#%06x".format(toArgb() and 0xFFFFFF)
 
 private val base = Typography()

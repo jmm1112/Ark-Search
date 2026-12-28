@@ -69,35 +69,48 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value ?: return
     val sizeText = Updater.formatSize(ctx, rel.apkSize)
-    Surface(shape = RoundedCornerShape(rd(32.dp)), color = cs.secondaryContainer, modifier = modifier.fillMaxWidth()) {
+    val hi = updateHighlightColors(cs)
+    Surface(
+        shape = RoundedCornerShape(rd(32.dp)),
+        color = hi.cardBg,
+        contentColor = hi.cardFg,
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.secondary), contentAlignment = Alignment.Center) {
-                    MIcon(Sym.Download, null, tint = cs.onSecondary)
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .background(hi.badgeBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon(Sym.Download, null, tint = hi.badgeFg)
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text("Update available".t, style = MaterialTheme.typography.titleLarge, color = cs.onSecondaryContainer)
+                    Text("Update available".t, style = MaterialTheme.typography.titleLarge, color = hi.cardFg)
                     Text(
                         "Ark %s · you have %s".t(rel.version, Updater.currentVersion) +
                             if (sizeText.isNotEmpty()) " · $sizeText" else "",
-                        style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyMedium, color = hi.cardFg.copy(alpha = 0.85f),
                     )
                 }
             }
             Spacer(Modifier.height(16.dp))
-            UpdateAction(onOpenPage = onOpenPage, onSecondaryContainer = true)
+            UpdateAction(onOpenPage = onOpenPage, highlighted = true)
         }
     }
 }
 
 @Composable
-internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Boolean = false) {
+internal fun UpdateAction(onOpenPage: (String) -> Unit, highlighted: Boolean = false) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value
     var showNotes by remember(rel?.version) { mutableStateOf(false) }
-    val statusTextColor = if (onSecondaryContainer) cs.onSecondaryContainer else cs.onSurface
+    val hi = updateHighlightColors(cs)
+    val statusTextColor = if (highlighted) hi.cardFg else cs.onSurface
 
     when (Updater.state.value) {
         UpdateState.DOWNLOADING -> {
@@ -107,7 +120,12 @@ internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Bo
                 color = statusTextColor,
             )
             Spacer(Modifier.height(8.dp))
-            LinearWavyProgressIndicator(progress = { Updater.progress.floatValue }, modifier = Modifier.fillMaxWidth())
+            LinearWavyProgressIndicator(
+                progress = { Updater.progress.floatValue },
+                modifier = Modifier.fillMaxWidth(),
+                color = if (highlighted) hi.progress else cs.primary,
+                trackColor = if (highlighted) hi.progressTrack else cs.primary.copy(alpha = 0.24f),
+            )
         }
         UpdateState.INSTALLING -> Text(
             "Confirm the install in the system dialog.".t,
@@ -116,9 +134,9 @@ internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Bo
         )
         else -> if (rel != null) {
             val sizeText = Updater.formatSize(ctx, rel.apkSize)
-            val secondaryFg = if (onSecondaryContainer) cs.onSecondaryContainer else cs.onSurface
-            val secondaryBg = if (onSecondaryContainer) cs.onSecondaryContainer.copy(alpha = 0.08f) else Color.Transparent
-            val secondaryBorder = if (onSecondaryContainer) cs.onSecondaryContainer.copy(alpha = 0.42f) else cs.outline.copy(alpha = 0.65f)
+            val secondaryFg = if (highlighted) hi.cardFg else cs.onSurface
+            val secondaryBg = if (highlighted) hi.cardFg.copy(alpha = 0.08f) else Color.Transparent
+            val secondaryBorder = if (highlighted) hi.cardFg.copy(alpha = 0.42f) else cs.outline.copy(alpha = 0.65f)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -126,6 +144,11 @@ internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Bo
             ) {
                 Button(
                     onClick = { Updater.install(ctx) },
+                    colors = if (highlighted) {
+                        ButtonDefaults.buttonColors(containerColor = hi.badgeBg, contentColor = hi.badgeFg)
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -168,7 +191,11 @@ internal fun UpdateAction(onOpenPage: (String) -> Unit, onSecondaryContainer: Bo
     }
     if (Updater.message.value.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
-        Text(Updater.message.value, style = MaterialTheme.typography.bodySmall, color = cs.error)
+        Text(
+            Updater.message.value,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (highlighted) hi.cardFg else cs.error,
+        )
     }
 
     if (showNotes && rel != null && rel.notes.isNotBlank()) {
@@ -287,7 +314,7 @@ fun UpdateSection(
                 }
                 if (state == UpdateState.AVAILABLE || state == UpdateState.DOWNLOADING || state == UpdateState.INSTALLING) {
                     Spacer(Modifier.height(14.dp))
-                    UpdateAction(onOpenPage = onOpenPage, onSecondaryContainer = false)
+                    UpdateAction(onOpenPage = onOpenPage, highlighted = false)
                 } else if (state == UpdateState.ERROR && Updater.message.value.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(Updater.message.value, style = MaterialTheme.typography.bodySmall, color = cs.error)
