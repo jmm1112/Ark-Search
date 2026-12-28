@@ -104,7 +104,7 @@ internal fun VideoSpeedSheet(
             Spacer(Modifier.height(12.dp))
             Slider(
                 value = speed,
-                onValueChange = { onSpeedChange(((it * 20).toInt() / 20f).coerceIn(0.25f, 3f)) },
+                onValueChange = { onSpeedChange(PlayerUtils.snapVideoSpeed(it)) },
                 valueRange = 0.25f..3f,
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,9 +151,13 @@ fun VideoPlayerScreen(
     var controlsLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var hideNonce by remember { mutableIntStateOf(0) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPreviewMs by remember { mutableLongStateOf(0L) }
 
     var videoZoom by remember { mutableFloatStateOf(1f) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentBoxSize by rememberUpdatedState(boxSize)
     var brightnessLevel by remember {
         val current = activity?.window?.attributes?.screenBrightness ?: -1f
         mutableFloatStateOf(if (current in 0f..1f) current else 0.5f)
@@ -274,7 +279,7 @@ fun VideoPlayerScreen(
     }
 
     // Auto-hide controls & system bars for immersive cinema feel
-    LaunchedEffect(controlsVisible, isPlaying, hideNonce, controlsLocked, inPip) {
+    LaunchedEffect(controlsVisible, isPlaying, hideNonce, controlsLocked, inPip, isScrubbing) {
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (controlsVisible && !controlsLocked && !inPip) {
@@ -282,7 +287,7 @@ fun VideoPlayerScreen(
         } else {
             controller?.hide(WindowInsetsCompat.Type.systemBars())
         }
-        if (controlsVisible && isPlaying && !showSpeedSheet && !showAudioTracksSheet && !showSubtitleSheet && !showOptionsSheet) {
+        if (controlsVisible && isPlaying && !isScrubbing && !showSpeedSheet && !showAudioTracksSheet && !showSubtitleSheet && !showOptionsSheet) {
             delay(4000L)
             controlsVisible = false
         }
@@ -422,7 +427,7 @@ fun VideoPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(controlsLocked, durationMs) {
+                    .pointerInput(controlsLocked) {
                         detectTapGestures(
                             onTap = {
                                 controlsVisible = !controlsVisible
@@ -430,7 +435,7 @@ fun VideoPlayerScreen(
                             },
                             onDoubleTap = { pos ->
                                 if (controlsLocked) return@detectTapGestures
-                                val w = boxSize.width.toFloat().coerceAtLeast(1f)
+                                val w = currentBoxSize.width.toFloat().coerceAtLeast(1f)
                                 when {
                                     pos.x < w * 0.34f -> {
                                         val now = System.currentTimeMillis()
@@ -466,16 +471,19 @@ fun VideoPlayerScreen(
                                 showHud(PlayerIcons.Forward10, "2.0× Speed".t)
                             },
                             onPress = {
-                                tryAwaitRelease()
-                                if (tempSpeedBoost) {
-                                    tempSpeedBoost = false
-                                    ArkVideoHub.setTempSpeedBoost(false)
-                                    hudVisible = false
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    if (tempSpeedBoost) {
+                                        tempSpeedBoost = false
+                                        ArkVideoHub.setTempSpeedBoost(false)
+                                        hudVisible = false
+                                    }
                                 }
                             },
                         )
                     }
-                    .pointerInput(controlsLocked, durationMs, boxSize) {
+                    .pointerInput(controlsLocked) {
                         if (controlsLocked) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -512,7 +520,7 @@ fun VideoPlayerScreen(
                                     mode = if (abs(accumX) > abs(accumY) * 1.25f) {
                                         startPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                                         ActiveGestureMode.SEEK
-                                    } else if (down.position.x < boxSize.width / 2f) {
+                                    } else if (down.position.x < currentBoxSize.width / 2f) {
                                         ActiveGestureMode.BRIGHTNESS
                                     } else {
                                         gestureVolumeLevel = (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
@@ -527,7 +535,7 @@ fun VideoPlayerScreen(
                                         brightnessLevel = PlayerUtils.computeSwipeLevel(
                                             brightnessLevel,
                                             dy,
-                                            boxSize.height.toFloat().coerceAtLeast(1f),
+                                            currentBoxSize.height.toFloat().coerceAtLeast(1f),
                                         )
                                         activity?.window?.let { win ->
                                             val lp = win.attributes
@@ -545,7 +553,7 @@ fun VideoPlayerScreen(
                                         gestureVolumeLevel = PlayerUtils.computeSwipeLevel(
                                             gestureVolumeLevel,
                                             dy,
-                                            boxSize.height.toFloat().coerceAtLeast(1f),
+                                            currentBoxSize.height.toFloat().coerceAtLeast(1f),
                                         )
                                         val targetVol = PlayerUtils.computeTargetVolumeStep(gestureVolumeLevel, maxVol)
                                         if (targetVol != lastAppliedIntVol) {
@@ -567,9 +575,9 @@ fun VideoPlayerScreen(
                                         change.consume()
                                         val target = PlayerUtils.computeHorizontalSeekTarget(
                                             startPosMs = startPosMs,
-                                            durationMs = durationMs,
+                                            durationMs = currentDurationMs,
                                             dragDeltaPx = accumX,
-                                            screenWidthPx = boxSize.width.toFloat().coerceAtLeast(1f),
+                                            screenWidthPx = currentBoxSize.width.toFloat().coerceAtLeast(1f),
                                         )
                                         pendingSeekTargetMs = target
                                         val delta = target - startPosMs
@@ -981,13 +989,18 @@ fun VideoPlayerScreen(
                             ArkVideoHub.seekTo(target)
                             hideNonce++
                         },
+                        onScrubStateChange = { scrubbing, previewMs ->
+                            isScrubbing = scrubbing
+                            scrubPreviewMs = previewMs
+                            if (!scrubbing) hideNonce++
+                        },
                     )
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     ) {
                         Text(
-                            text = PlayerUtils.formatTimeMs(positionMs),
+                            text = PlayerUtils.formatTimeMs(if (isScrubbing) scrubPreviewMs else positionMs),
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                         )

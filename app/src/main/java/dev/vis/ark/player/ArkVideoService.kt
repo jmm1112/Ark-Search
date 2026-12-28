@@ -16,7 +16,6 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -110,7 +109,6 @@ object ArkVideoHub {
     private var seekCheckJob: Job? = null
     private var resumeAppliedForUri: String = ""
     private var userSeekedForUri: String = ""
-    private var lastLoadedKey: String = ""
     private var tempSpeedActive: Boolean = false
     private var lastSeekTargetMs: Long = 0L
     private var lastSeekAtMs: Long = 0L
@@ -127,13 +125,6 @@ object ArkVideoHub {
     internal fun detachMediaSession(service: ArkVideoService, session: MediaSession?) {
         if (mediaSessionRef === session) mediaSessionRef = null
         if (serviceRef === service) serviceRef = null
-    }
-
-    internal fun onServiceDestroyed() {
-        // Only clear session refs here; releasing the ExoPlayer happens via stopAndClear()
-        // so turning Background Playback OFF mid-video removes the notification without stopping UI playback.
-        mediaSessionRef = null
-        serviceRef = null
     }
 
     internal fun buildLikeButtons(isFavorite: Boolean): List<CommandButton> = listOf(
@@ -284,6 +275,8 @@ object ArkVideoHub {
                 }
             } else if (playbackState == Player.STATE_ENDED && !cur.loopEnabled) {
                 val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: cur.durationMs
+                lastSeekAtMs = 0L
+                seekCheckJob?.cancel()
                 val c = appCtx
                 if (c != null && curItem != null) {
                     PlayerPrefs.saveResumePosition(c, curItem.uri, 0L, dur)
@@ -294,6 +287,7 @@ object ArkVideoHub {
                     _state.value = _state.value.copy(
                         isBuffering = false,
                         isPlaying = false,
+                        positionMs = dur.takeIf { it > 0L } ?: p.currentPosition.coerceAtLeast(0L),
                         endedWithoutNextNonce = cur.endedWithoutNextNonce + 1,
                     )
                 }
@@ -366,10 +360,16 @@ object ArkVideoHub {
         val targetItem = request.items[safeIdx]
         val bgEnabled = PlayerPrefs.getBackgroundVideoAudio(context)
         val savedSpeed = PlayerPrefs.getVideoSpeed(context)
-        val reqKey = "${targetItem.uri}#${request.items.size}#$safeIdx"
         val cur = _state.value
 
-        if (cur.isActive && cur.currentItem?.uri == targetItem.uri && lastLoadedKey == reqKey) {
+        if (PlayerUtils.shouldReuseAudioQueue(
+                isActive = cur.isActive,
+                currentUris = cur.queue.map { it.uri },
+                requestedUris = request.items.map { it.uri },
+                currentIndex = cur.currentIndex,
+                requestedIndex = safeIdx,
+            )
+        ) {
             val fav = isItemFavorite(context, targetItem.uri)
             if (cur.backgroundAudio != bgEnabled || cur.isFavorite != fav) {
                 _state.value = cur.copy(backgroundAudio = bgEnabled, isFavorite = fav)
@@ -382,7 +382,6 @@ object ArkVideoHub {
         // Persist progress from any previous video before switching
         saveResumeNow(context)
 
-        lastLoadedKey = reqKey
         tempSpeedActive = false
         _state.value = _state.value.copy(
             queue = request.items,
@@ -417,6 +416,8 @@ object ArkVideoHub {
         val q = _state.value.queue
         val item = q.getOrNull(index) ?: return
         val ctx = appCtx
+        seekCheckJob?.cancel()
+        seekCheckJob = null
         resumeAppliedForUri = ""
         userSeekedForUri = ""
         lastSeekAtMs = 0L
@@ -424,7 +425,6 @@ object ArkVideoHub {
         lastSeekForward = true
         seekRecoveryAttemptedForUri = ""
         seekWarningShownForUri = ""
-        lastLoadedKey = "${item.uri}#${q.size}#$index"
 
         val cur = _state.value
         _state.value = cur.copy(
@@ -459,7 +459,12 @@ object ArkVideoHub {
     fun play() {
         val p = playerRef ?: return
         appCtx?.let { if (_state.value.backgroundAudio && serviceRef == null) startServiceIfEnabled(it) }
-        if (p.playbackState == Player.STATE_ENDED) seekTo(0L, fromUser = false)
+        if (p.playbackState == Player.STATE_IDLE && _state.value.currentItem != null) {
+            _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
+            p.prepare()
+        } else if (p.playbackState == Player.STATE_ENDED) {
+            seekTo(0L, fromUser = false)
+        }
         p.play()
     }
 
@@ -573,12 +578,19 @@ object ArkVideoHub {
             emitSeekWarning(curItem.uri)
             return
         }
-        val forward = clamped >= p.currentPosition.coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        val forward = PlayerUtils.resolveSeekDirection(
+            targetMs = clamped,
+            currentPosMs = p.currentPosition.coerceAtLeast(0L),
+            lastSeekTargetMs = lastSeekTargetMs,
+            lastSeekAtMs = lastSeekAtMs,
+            nowMs = now,
+        )
         if (curItem != null && seekRecoveryAttemptedForUri == curItem.uri) {
             p.setSeekParameters(if (forward) SeekParameters.NEXT_SYNC else SeekParameters.CLOSEST_SYNC)
         }
         lastSeekTargetMs = clamped
-        lastSeekAtMs = System.currentTimeMillis()
+        lastSeekAtMs = now
         lastSeekForward = forward
         p.seekTo(clamped)
         _state.value = _state.value.copy(positionMs = clamped)
@@ -641,35 +653,66 @@ object ArkVideoHub {
     }
 
     fun setMuted(muted: Boolean) {
-        playerRef?.volume = if (muted) 0f else 1f
+        val p = playerRef
+        if (p != null) {
+            p.volume = if (muted) 0f else 1f
+            if (!muted && C.TRACK_TYPE_AUDIO in p.trackSelectionParameters.disabledTrackTypes) {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .build()
+            }
+        }
         _state.value = _state.value.copy(isMuted = muted)
     }
 
     fun loadExternalSubtitle(ctx: Context, subUri: Uri) {
-        val p = playerRef ?: return
+        val appContext = ctx.applicationContext
         val curItem = _state.value.currentItem ?: return
-        ArkMediaViewer.persistReadPermission(ctx, subUri)
-        val mimeGuess = when (subUri.toString().substringAfterLast('.', "").lowercase()) {
-            "vtt" -> MimeTypes.TEXT_VTT
-            "ass", "ssa" -> MimeTypes.TEXT_SSA
-            "ttml" -> MimeTypes.APPLICATION_TTML
-            else -> MimeTypes.APPLICATION_SUBRIP
+        ArkMediaViewer.persistReadPermission(appContext, subUri)
+        scope.launch {
+            val mimeGuess = withContext(Dispatchers.IO) {
+                val displayName = runCatching {
+                    ArkMediaViewer.buildPlayerItemFromUri(appContext, subUri).name
+                }.getOrDefault(subUri.toString())
+                val contentType = runCatching {
+                    appContext.contentResolver.getType(subUri).orEmpty()
+                }.getOrDefault("")
+                PlayerUtils.guessSubtitleMime(displayName, contentType)
+            }
+            val p = playerRef ?: return@launch
+            if (_state.value.currentItem?.uri != curItem.uri) return@launch
+            val now = System.currentTimeMillis()
+            val pos = if (lastSeekAtMs > 0L && (now - lastSeekAtMs) in 0L..700L) {
+                lastSeekTargetMs
+            } else {
+                p.currentPosition.coerceAtLeast(0L)
+            }
+            val wasPlaying = p.playWhenReady
+            seekCheckJob?.cancel()
+            seekCheckJob = null
+            lastSeekAtMs = 0L
+            lastSeekTargetMs = 0L
+            userSeekedForUri = curItem.uri
+            resumeAppliedForUri = curItem.uri
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                .setMimeType(mimeGuess)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            val existingMeta = p.currentMediaItem?.mediaMetadata ?: curItem.toMediaItem().mediaMetadata
+            val updated = MediaItem.Builder()
+                .setUri(Uri.parse(curItem.uri))
+                .setMediaId(curItem.uri)
+                .setMediaMetadata(existingMeta)
+                .setSubtitleConfigurations(listOf(subConfig))
+                .build()
+            p.setSeekParameters(SeekParameters.EXACT)
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+            p.setMediaItem(updated, pos)
+            p.prepare()
+            p.playWhenReady = wasPlaying
         }
-        val pos = p.currentPosition.coerceAtLeast(0L)
-        val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
-            .setMimeType(mimeGuess)
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
-        val existingMeta = p.currentMediaItem?.mediaMetadata ?: curItem.toMediaItem().mediaMetadata
-        val updated = MediaItem.Builder()
-            .setUri(Uri.parse(curItem.uri))
-            .setMediaId(curItem.uri)
-            .setMediaMetadata(existingMeta)
-            .setSubtitleConfigurations(listOf(subConfig))
-            .build()
-        p.setMediaItem(updated, pos)
-        p.prepare()
-        p.play()
     }
 
     fun saveResumeNow(ctx: Context? = appCtx) {
@@ -677,7 +720,13 @@ object ArkVideoHub {
         val p = playerRef ?: return
         val item = _state.value.currentItem ?: return
         val dur = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-        PlayerPrefs.saveResumePosition(c, item.uri, p.currentPosition.coerceAtLeast(0L), dur.coerceAtLeast(0L))
+        val now = System.currentTimeMillis()
+        val pos = if (p.isCurrentMediaItemSeekable && lastSeekAtMs > 0L && (now - lastSeekAtMs) in 0L..700L) {
+            lastSeekTargetMs
+        } else {
+            p.currentPosition.coerceAtLeast(0L)
+        }
+        PlayerPrefs.saveResumePosition(c, item.uri, pos, dur.coerceAtLeast(0L))
     }
 
     fun stopAndClear() {
@@ -698,7 +747,6 @@ object ArkVideoHub {
         lastSeekForward = true
         seekRecoveryAttemptedForUri = ""
         seekWarningShownForUri = ""
-        lastLoadedKey = ""
         p?.let {
             it.removeListener(playerListener)
             it.stop()
@@ -836,9 +884,12 @@ object ArkVideoHub {
                         )
                     } else bmp
                     val out = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
-                    if (scaled !== bmp) scaled.recycle()
-                    bmp.recycle()
+                    try {
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                    } finally {
+                        if (scaled !== bmp) scaled.recycle()
+                        bmp.recycle()
+                    }
                     out.toByteArray()
                 }
                 Triple(title, artist, bytes)
@@ -986,7 +1037,6 @@ class ArkVideoService : MediaSessionService() {
             if (isSessionAdded(it)) removeSession(it)
             it.release()
         }
-        ArkVideoHub.onServiceDestroyed()
         super.onDestroy()
     }
 }

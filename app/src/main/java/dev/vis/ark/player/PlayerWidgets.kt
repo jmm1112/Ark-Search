@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,22 +86,32 @@ fun WavySeekSlider(
     val fraction = if (dragging) dragFraction else baseFraction
     val bufferedFraction = if (durationMs > 0L) (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentPositionMs by rememberUpdatedState(positionMs)
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentOnScrubStateChange by rememberUpdatedState(onScrubStateChange)
+
     val ampFactor by animateFloatAsState(
         targetValue = if (isPlaying && !dragging) 1f else if (dragging) 0.35f else 0f,
         animationSpec = tween(260),
         label = "waveAmp",
     )
 
-    val phaseTransition = rememberInfiniteTransition(label = "wavePhase")
-    val phase by phaseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase",
-    )
+    val phase = if (isPlaying || dragging || ampFactor > 0.001f) {
+        val phaseTransition = rememberInfiniteTransition(label = "wavePhase")
+        val animatedPhase by phaseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "phase",
+        )
+        animatedPhase
+    } else {
+        0f
+    }
 
     val thumbRadiusFactor by animateFloatAsState(
         targetValue = if (dragging) 1.35f else 1f,
@@ -113,42 +124,47 @@ fun WavySeekSlider(
             .fillMaxWidth()
             .height(if (showFilledWave) 52.dp else 40.dp)
             .semantics { contentDescription = "Seek bar".t }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    if (durationMs > 0L && size.width > 0) {
+                    val dur = currentDurationMs
+                    if (dur > 0L && size.width > 0) {
                         val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeek((f * durationMs).toLong())
+                        currentOnSeek((f * dur).toLong())
                     }
                 }
             }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        if (durationMs > 0L && size.width > 0) {
+                        val dur = currentDurationMs
+                        if (dur > 0L && size.width > 0) {
                             dragging = true
                             val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                             dragFraction = f
-                            onScrubStateChange(true, (f * durationMs).toLong())
+                            currentOnScrubStateChange(true, (f * dur).toLong())
                         }
                     },
                     onHorizontalDrag = { change, _ ->
-                        if (durationMs > 0L && size.width > 0) {
+                        val dur = currentDurationMs
+                        if (dur > 0L && size.width > 0) {
                             change.consume()
                             val f = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             dragFraction = f
-                            onScrubStateChange(true, (f * durationMs).toLong())
+                            currentOnScrubStateChange(true, (f * dur).toLong())
                         }
                     },
                     onDragEnd = {
-                        if (durationMs > 0L) {
-                            onSeek((dragFraction * durationMs).toLong())
+                        val dur = currentDurationMs
+                        val targetMs = if (dur > 0L) (dragFraction * dur).toLong() else currentPositionMs
+                        if (dur > 0L) {
+                            currentOnSeek(targetMs)
                         }
                         dragging = false
-                        onScrubStateChange(false, positionMs)
+                        currentOnScrubStateChange(false, targetMs)
                     },
                     onDragCancel = {
                         dragging = false
-                        onScrubStateChange(false, positionMs)
+                        currentOnScrubStateChange(false, currentPositionMs)
                     },
                 )
             },

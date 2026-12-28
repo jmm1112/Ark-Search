@@ -388,4 +388,52 @@ class MediaPlayerUtilsTest {
         assertEquals("3.6 kHz", PlayerUtils.formatEqFrequency(3_600))
         assertEquals("14 kHz", PlayerUtils.formatEqFrequency(14_000))
     }
+
+    @Test
+    fun videoDeepAuditHelpersWorkAccurately() {
+        // Rapid +10s, +10s, -10s while decoder still reports 0ms must detect backward direction on -10s
+        assertTrue(
+            PlayerUtils.resolveSeekDirection(
+                targetMs = 20_000L,
+                currentPosMs = 0L,
+                lastSeekTargetMs = 10_000L,
+                lastSeekAtMs = 1_000L,
+                nowMs = 1_300L,
+            ),
+        )
+        assertFalse(
+            PlayerUtils.resolveSeekDirection(
+                targetMs = 10_000L,
+                currentPosMs = 0L,
+                lastSeekTargetMs = 20_000L,
+                lastSeekAtMs = 1_300L,
+                nowMs = 1_600L,
+            ),
+        )
+        // After window expires, compare against real player position
+        assertFalse(
+            PlayerUtils.resolveSeekDirection(
+                targetMs = 25_000L,
+                currentPosMs = 40_000L,
+                lastSeekTargetMs = 10_000L,
+                lastSeekAtMs = 1_000L,
+                nowMs = 4_000L,
+            ),
+        )
+
+        // Video speed snapping must round instead of truncating downward
+        assertEquals(1.0f, PlayerUtils.snapVideoSpeed(0.99f), 0.001f)
+        assertEquals(1.5f, PlayerUtils.snapVideoSpeed(1.48f), 0.001f)
+        assertEquals(0.25f, PlayerUtils.snapVideoSpeed(0.10f), 0.001f)
+        assertEquals(3.0f, PlayerUtils.snapVideoSpeed(3.50f), 0.001f)
+
+        // Subtitle MIME detection handles display filenames and content types (opaque SAF URIs)
+        assertEquals("text/vtt", PlayerUtils.guessSubtitleMime("movie.VTT", ""))
+        assertEquals("text/vtt", PlayerUtils.guessSubtitleMime("content://docs/1234", "text/vtt"))
+        assertEquals("text/x-ssa", PlayerUtils.guessSubtitleMime("anime.ass", "application/octet-stream"))
+        assertEquals("text/x-ssa", PlayerUtils.guessSubtitleMime("anime.ssa", ""))
+        assertEquals("application/ttml+xml", PlayerUtils.guessSubtitleMime("caption.ttml", ""))
+        assertEquals("application/x-subrip", PlayerUtils.guessSubtitleMime("subtitles.srt", ""))
+        assertEquals("application/x-subrip", PlayerUtils.guessSubtitleMime("content://docs/999", ""))
+    }
 }

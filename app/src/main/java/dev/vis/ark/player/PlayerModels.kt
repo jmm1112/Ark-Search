@@ -342,6 +342,39 @@ object PlayerUtils {
         val frac = tenths % 10
         return if (frac == 0) "$whole kHz" else "$whole.$frac kHz"
     }
+
+    /**
+     * Resolves whether a seek is moving forward relative to the active pending seek target
+     * (when inside the rapid-skip window) instead of a stale pre-seek decoder position.
+     */
+    fun resolveSeekDirection(
+        targetMs: Long,
+        currentPosMs: Long,
+        lastSeekTargetMs: Long,
+        lastSeekAtMs: Long,
+        nowMs: Long,
+        windowMs: Long = 1_200L,
+    ): Boolean {
+        val usePending = lastSeekAtMs > 0L && (nowMs - lastSeekAtMs) in 0L..windowMs
+        val basePos = if (usePending) lastSeekTargetMs else currentPosMs.coerceAtLeast(0L)
+        return targetMs >= basePos
+    }
+
+    /** Snaps video speed slider values to the nearest 0.05× step without downward truncation bias. */
+    fun snapVideoSpeed(rawSpeed: Float): Float =
+        ((rawSpeed * 20f).roundToInt() / 20f).coerceIn(0.25f, 3f)
+
+    /** Resolves subtitle MIME type using the display filename first (for opaque SAF URIs), then content type. */
+    fun guessSubtitleMime(nameOrUri: String, contentType: String = ""): String {
+        val ext = nameOrUri.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+        val mime = contentType.substringBefore(';').trim().lowercase()
+        return when {
+            ext == "vtt" || mime == "text/vtt" -> "text/vtt"
+            ext == "ass" || ext == "ssa" || mime == "text/x-ssa" || mime == "text/x-ass" -> "text/x-ssa"
+            ext == "ttml" || ext == "xml" || mime == "application/ttml+xml" -> "application/ttml+xml"
+            else -> "application/x-subrip"
+        }
+    }
 }
 
 /** Lightweight persistence for playback speed, resume positions, favorites, and equalizer state. */
