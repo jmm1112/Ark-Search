@@ -1,48 +1,284 @@
-name: Build & Sign Release APK
+name: Build, Verify & Release APK
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  JAVA_VERSION: '17'
+  APK_ASSET_NAME: 'Ark-arm64-v8a.apk'
 
 jobs:
-  build:
+  verify:
+    name: Verify translations & unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
-      contents: write
+      contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Checkout Code
+      - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate translations
+        run: |
+          set -euo pipefail
+          python3 tools/lang/lang.py > /tmp/lang-check.log || {
+            tail -n 100 /tmp/lang-check.log
+            exit 1
+          }
+          grep -E '^[a-z]{2}: ' /tmp/lang-check.log
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
 
-      - name: Decode Keystore & Configure Signing
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Run unit tests
         run: |
-          mkdir -p ~/.ark-signing
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > ~/.ark-signing/release.keystore
-          cat <<EOF > ~/.ark-signing/signing.properties
-          new.store=/home/runner/.ark-signing/release.keystore
-          new.alias=${{ secrets.KEY_ALIAS }}
-          new.pass=${{ secrets.KEY_PASSWORD }}
-          EOF
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
 
-      - name: Build Release APK
-        run: ./gradlew assembleRelease
+  build:
+    name: Build & sign release APK
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Prepare Release Asset
+      - name: Check tag matches app versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Ark-arm64-v8a.apk
+          set -euo pipefail
+          TAG_VER="${TAG_NAME#v}"
+          APP_VER="$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "Tag version: $TAG_VER | App versionName: $APP_VER"
+          if [[ -z "$APP_VER" ]]; then
+            echo "::error::Could not read versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          if [[ "$TAG_VER" != "$APP_VER" && "$TAG_VER" != "${APP_VER}-"* ]]; then
+            echo "::error::Tag $TAG_NAME does not match versionName $APP_VER in app/build.gradle.kts"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK platform & licenses
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-37.2" >/dev/null 2>&1 || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Decode keystore & configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          if [[ -z "${KEYSTORE_BASE64}" || -z "${KEY_ALIAS}" || -z "${KEY_PASSWORD}" ]]; then
+            echo "::error::Missing one or more required secrets: KEYSTORE_BASE64, KEY_ALIAS, KEY_PASSWORD"
+            exit 1
+          fi
+          if [[ "$KEY_ALIAS" == *$'\n'* || "$KEY_ALIAS" == *$'\r'* || "$KEY_PASSWORD" == *$'\n'* || "$KEY_PASSWORD" == *$'\r'* ]]; then
+            echo "::error::KEY_ALIAS and KEY_PASSWORD must not contain newline characters"
+            exit 1
+          fi
+
+          SIGNING_DIR="$HOME/.ark-signing"
+          KEYSTORE_PATH="$SIGNING_DIR/release.keystore"
+          PROPS_PATH="$SIGNING_DIR/signing.properties"
+
+          mkdir -p "$SIGNING_DIR"
+          chmod 700 "$SIGNING_DIR"
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error::Decoded keystore is empty"
+            exit 1
+          fi
+
+          # Confirm the keystore opens with the supplied password and contains the alias.
+          KEY_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env KEY_PASSWORD -alias "$KEY_ALIAS")"
+          EXPECTED_SHA256="$(printf '%s\n' "$KEY_INFO" | awk -F'SHA256:' '/SHA256:/ {gsub(/[[:space:]:]/, "", $2); print tolower($2); exit}')"
+          if [[ -z "$EXPECTED_SHA256" ]]; then
+            echo "::error::Failed to extract SHA-256 fingerprint for alias from keystore"
+            exit 1
+          fi
+          echo "EXPECTED_CERT_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+
+          # Escape backslashes for Java .properties format (app/build.gradle.kts reads new.store / new.alias / new.pass).
+          ESC_STORE="${KEYSTORE_PATH//\\/\\\\}"
+          ESC_ALIAS="${KEY_ALIAS//\\/\\\\}"
+          ESC_PASS="${KEY_PASSWORD//\\/\\\\}"
+          {
+            printf 'new.store=%s\n' "$ESC_STORE"
+            printf 'new.alias=%s\n' "$ESC_ALIAS"
+            printf 'new.pass=%s\n' "$ESC_PASS"
+          } > "$PROPS_PATH"
+          chmod 600 "$PROPS_PATH"
+
+      - name: Build release APK
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature & package asset
+        env:
+          EXPECTED_CERT_SHA256: ${{ env.EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          RAW_APK="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -s "$RAW_APK" ]]; then
+            echo "::error::Release APK missing or empty: $RAW_APK"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found in Android SDK build-tools"
+            exit 1
+          fi
+
+          VERIFY_OUT="$("$APKSIGNER" verify --print-certs "$RAW_APK")"
+          ACTUAL_SHA256="$(printf '%s\n' "$VERIFY_OUT" | awk -F'SHA-256 digest:' '/SHA-256 digest:/ {gsub(/[[:space:]:]/, "", $2); print tolower($2); exit}')"
+          if [[ -z "$ACTUAL_SHA256" ]]; then
+            echo "::error::Could not read APK signer SHA-256 digest"
+            exit 1
+          fi
+          if [[ "$ACTUAL_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::APK signer fingerprint does not match the release keystore!"
+            exit 1
+          fi
+          echo "Verified APK signature matches release keystore."
+
+          mkdir -p dist
+          cp "$RAW_APK" "dist/${APK_ASSET_NAME}"
+          (cd dist && sha256sum "${APK_ASSET_NAME}" > "${APK_ASSET_NAME}.sha256")
+          cat "dist/${APK_ASSET_NAME}.sha256"
+
+      - name: Upload verified APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: |
+            dist/${{ env.APK_ASSET_NAME }}
+            dist/${{ env.APK_ASSET_NAME }}.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Clean up signing files
+        if: always()
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$HOME/.ark-signing"
+          if [[ -d "$SIGNING_DIR" ]]; then
+            find "$SIGNING_DIR" -type f -exec sh -c 'command -v shred >/dev/null 2>&1 && shred -u "$1" || rm -f "$1"' _ {} \;
+            rm -rf "$SIGNING_DIR"
+          fi
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download verified APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
+
+      - name: Verify checksum & release metadata
+        id: meta
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c "${APK_ASSET_NAME}.sha256")
+          if [[ "$TAG_NAME" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/Ark-arm64-v8a.apk
+          files: |
+            dist/${{ env.APK_ASSET_NAME }}
+            dist/${{ env.APK_ASSET_NAME }}.sha256
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
