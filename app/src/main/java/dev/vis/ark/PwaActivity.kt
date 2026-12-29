@@ -177,13 +177,14 @@ class PwaActivity : ComponentActivity(), Host {
                             cancelled = authCancelled,
                         )
                     } else {
-                        val theme = a.theme?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer
-                        val onTheme = if (theme.luminance() > 0.5f) Color.Black else Color.White
+                        val cs = androidx.compose.material3.MaterialTheme.colorScheme
+                        val theme = dev.vis.ark.ui.barColor(a.theme?.let { Color(it) }, cs.surface.luminance() < 0.5f, cs.surfaceContainer)
+                        val onTheme = if (dev.vis.ark.ui.darkIconsOn(theme)) Color.Black else Color.White
                         var splash by remember { mutableStateOf(true) }
                         LaunchedEffect(t.progress, t.loading) { if (t.progress >= 70 || (!t.loading && t.progress >= 100)) splash = false }
                         LaunchedEffect(Unit) { kotlinx.coroutines.delay(5_000); splash = false }
                         val ctl = WindowCompat.getInsetsController(window, window.decorView)
-                        ctl.isAppearanceLightStatusBars = theme.luminance() > 0.5f
+                        ctl.isAppearanceLightStatusBars = dev.vis.ark.ui.darkIconsOn(theme)
 
                         BackHandler {
                             when {

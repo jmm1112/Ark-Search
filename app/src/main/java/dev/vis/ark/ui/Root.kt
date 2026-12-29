@@ -547,15 +547,17 @@ fun ArkRoot(activity: MainActivity) {
     val mediaViewer = dev.vis.ark.player.ArkMediaViewer.current
     val mediaCoversScreen = mediaViewer != null && !MainActivity.inPip
     val addonPanel = dev.vis.ark.browser.AddonActions.panel
-    val statusColor = if (tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !dev.vis.ark.browser.Restyler.matches(tab)) tab.themeColor ?: cs.surfaceContainer else cs.surface
+    val tools = dev.vis.ark.browser.DevTools.current
+    val toolsFullScreen = tools?.fullScreen == true
+    val statusColor = if (tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !toolsFullScreen && !dev.vis.ark.browser.Restyler.matches(tab)) barColor(tab.themeColor, dark, cs.surfaceContainer) else cs.surface
     SideEffect {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         c.isAppearanceLightStatusBars = if (mediaCoversScreen) {
             if (mediaViewer?.kind == dev.vis.ark.player.MediaViewerKind.VIDEO) false else !dark
-        } else if (switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || tab == null || addonPanel != null) {
+        } else if (switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || tab == null || addonPanel != null || toolsFullScreen) {
             !dark
         } else {
-            statusColor.luminance() > 0.5f
+            darkIconsOn(statusColor)
         }
         c.isAppearanceLightNavigationBars = if (mediaCoversScreen && mediaViewer?.kind == dev.vis.ark.player.MediaViewerKind.VIDEO) false else !dark
     }
@@ -645,6 +647,7 @@ fun ArkRoot(activity: MainActivity) {
             sheet = null
             when (key) {
                 "downloads" -> pushScreen(Screen.Downloads)
+                "download_settings" -> pushScreen(Screen.DownloadSettings)
                 "downloader" -> Browser.current?.let { sheet = Sheet.MediaGrabber(it.id) }
                 "local_media" -> pushScreen(Screen.LocalMedia)
                 "saved" -> pushScreen(Screen.Saved)
@@ -1314,7 +1317,7 @@ fun ArkRoot(activity: MainActivity) {
                                 onVoice = { openVoice(private = false, newTab = true) },
                                 onAddPin = { pushScreen(Screen.AddPin) },
                                 onAgent = if (canUseBrowserAgent(false) && Prefs.agentShowSearchIcon) ({ sheet = Sheet.Search(newTab = true, startAgent = true) }) else null,
-                                isInteractive = topScreen == Screen.None && !switcher && sheet == null && !showingBrowseAiTab && voiceRequest == null && addonPanel == null && customizing == null,
+                                isInteractive = topScreen == Screen.None && !switcher && sheet == null && !showingBrowseAiTab && voiceRequest == null && addonPanel == null && customizing == null && tools == null,
                                 contentScale = { homeScale },
                                 contentAlpha = { homeAlpha },
                                 under = with(density) { homeUnder.toDp() },
@@ -1748,6 +1751,15 @@ fun ArkRoot(activity: MainActivity) {
             },
             onClose = { customizing = null },
         )
+
+        // ---- Developer tools: they belong to one page, and stop with it
+        LaunchedEffect(tools, tab, handover, privateTabLocked, switcher, topScreen, showingBrowseAiTab) {
+            if (tools != null && (tab !== tools.tab || handover || privateTabLocked || switcher || topScreen != Screen.None || showingBrowseAiTab)) {
+                dev.vis.ark.browser.DevTools.shut()
+            }
+        }
+        LaunchedEffect(tools) { if (tools != null) customizing = null }
+        DevToolsPanel(tools)
 
         // ---- Full-screen pages (real back stack + scroll/state preservation across nested navigation)
         val motion = MaterialTheme.motionScheme

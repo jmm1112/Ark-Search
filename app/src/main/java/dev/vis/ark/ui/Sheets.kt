@@ -339,8 +339,19 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                 })
                 onDone()
             }) { MIcon(Sym.Delete, null); Spacer(Modifier.width(8.dp)); Text("Clear site data".t) }
-            OutlinedButton(onClick = { Browser.newTab("view-source:" + tab.url, tab.private); onDone() }) {
+            OutlinedButton(
+                onClick = { Browser.newTab("view-source:" + tab.url, tab.private); onDone() },
+                modifier = Modifier.testTag("site_settings_source_button"),
+            ) {
                 MIcon(Sym.Code, null); Spacer(Modifier.width(8.dp)); Text("Source".t)
+            }
+            if (tab.url.startsWith("http")) {
+                OutlinedButton(
+                    onClick = { dev.vis.ark.browser.DevTools.open(tab); onDone() },
+                    modifier = Modifier.testTag("site_settings_devtools_button"),
+                ) {
+                    MIcon(Sym.Terminal, null); Spacer(Modifier.width(8.dp)); Text("DevTools".t)
+                }
             }
         }
         Spacer(Modifier.height(10.dp))

@@ -294,11 +294,11 @@ object AgentPolicy {
     )
 
     private val KNOWN_SCREENS = setOf(
-        "downloads", "downloader", "local_media", "saved", "history", "settings", "ai", "extensions", "passwords", "sync", "profiles", "tabs", "summary", "customize",
+        "downloads", "download_settings", "downloader", "local_media", "saved", "history", "settings", "ai", "extensions", "passwords", "sync", "profiles", "tabs", "summary", "customize",
     )
 
     private val APP_SETTING_GOAL_HINT_REGEX = Regex(
-        """\b(setting|settings|theme|dark|light|oled|dynamic color|darken|font|text size|zoom|scale|search engine|google|duckduckgo|brave|home|weather|wiki|hacker news|hn|recent|bottom|layout|tab view|cards|grid|list|group|sleep|autoplay|desktop mode|summary depth|browse depth|voice|speak|pinch|ad ?block|tracker|tracking|https|dns|doh|safe browsing|javascript|fire mode|lock|screenshot|speed|pitch|aspect|stretch|crop|16:9|4:3|equalizer|eq|bass|shuffle|repeat|loop|background audio|video player|audio player|player controls|skip button|previous|next|10s)\b""",
+        """\b(setting|settings|theme|dark|light|oled|dynamic color|palette|balanced|vibrant|expressive|auto.?rename|duplicate|darken|font|text size|zoom|scale|search engine|google|duckduckgo|brave|home|weather|wiki|hacker news|hn|recent|bottom|layout|tab view|cards|grid|list|group|sleep|autoplay|desktop mode|summary depth|browse depth|voice|speak|pinch|ad ?block|tracker|tracking|https|dns|doh|safe browsing|javascript|fire mode|lock|screenshot|speed|pitch|aspect|stretch|crop|16:9|4:3|equalizer|eq|bass|shuffle|repeat|loop|background audio|video player|audio player|player controls|skip button|previous|next|10s)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -377,6 +377,7 @@ object AgentPolicy {
         "bass_boost",
         "video_skip_as_prev_next",
         "video_visible_controls",
+        "download_auto_rename_dupes",
     )
 
     private val SENSITIVE_SETTING_KEYS = setOf(
@@ -696,7 +697,7 @@ object AgentPolicy {
         if (g.isEmpty() || Regex("""\b(and|then|change|set|enable|disable|turn|toggle|delete|clear|remove|search|find)\b""").containsMatchIn(g)) {
             return false
         }
-        return Regex("""^(?:please\s+)?(?:open|show|go to|launch|view)\s+(?:my\s+|the\s+)?(?:app\s+|ark\s+)?(?:settings?|downloads?|downloader|media grabber|local media|local files?|video player|audio player|music player|image viewer|photo viewer|history|saved|bookmarks?|reading list|extensions?|add-ons?|passwords?|sync|local sync|profiles?|tabs?|ai settings?|ark ai)\b""").containsMatchIn(g)
+        return Regex("""^(?:please\s+)?(?:open|show|go to|launch|view)\s+(?:my\s+|the\s+)?(?:app\s+|ark\s+)?(?:settings?|download settings?|downloads?|downloader|media grabber|local media|local files?|video player|audio player|music player|image viewer|photo viewer|history|saved|bookmarks?|reading list|extensions?|add-ons?|passwords?|sync|local sync|profiles?|tabs?|ai settings?|ark ai)\b""").containsMatchIn(g)
     }
 
     /** Merges planner checklist proposals and completion updates cleanly, keeping at most one active step. */
@@ -823,6 +824,7 @@ object AgentPolicy {
             "add_ons", "addons" -> "extensions"
             "ai_settings", "ark_ai" -> "ai"
             "local_sync" -> "sync"
+            "download_settings", "downloads_settings", "download_preferences" -> "download_settings"
             "ark_downloader", "media_grabber", "grabber", "download_media", "video_downloader", "audio_downloader" -> "downloader"
             "open_local_media", "local_files", "local_player", "media_player", "video_player", "audio_player", "music_player", "image_viewer", "photo_viewer", "local_video", "local_audio", "local_photos" -> "local_media"
             "theme", "appearance", "privacy", "search_settings" -> "settings"
@@ -916,6 +918,7 @@ object AgentPolicy {
             "bassboost", "bass_boost", "bass" -> "bass_boost"
             "videoskipasprevnext", "video_skip_as_prev_next", "skip_as_prev_next", "replace_10s_skip", "prev_next_buttons" -> "video_skip_as_prev_next"
             "videovisiblecontrols", "video_visible_controls", "visible_video_controls", "player_controls" -> "video_visible_controls"
+            "downloadautorenamedupes", "download_auto_rename_dupes", "auto_rename_duplicates", "auto_rename_dupes", "rename_duplicates" -> "download_auto_rename_dupes"
             else -> null
         }
     }

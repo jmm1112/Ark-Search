@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.util.Rational
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -25,10 +26,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.mp4.FragmentedMp4Extractor
-import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -342,8 +342,6 @@ object ArkVideoHub {
             .setEnableDecoderFallback(true)
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
-            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
             .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
         val mediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
         val p = ExoPlayer.Builder(context, renderersFactory)
@@ -354,8 +352,32 @@ object ArkVideoHub {
             .build()
         p.setSeekParameters(SeekParameters.EXACT)
         p.addListener(playerListener)
+        p.addAnalyticsListener(audioDiagnosticsListener)
         playerRef = p
         return p
+    }
+
+    private val audioDiagnosticsListener = object : AnalyticsListener {
+        override fun onAudioEnabled(eventTime: AnalyticsListener.EventTime, decoderCounters: androidx.media3.exoplayer.DecoderCounters) {
+            Log.d("ArkVideoAudio", "audioEnabled pos=${eventTime.eventPlaybackPositionMs}ms")
+        }
+
+        override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+            Log.d("ArkVideoAudio", "audioPositionAdvancing pos=${eventTime.eventPlaybackPositionMs}ms playoutStart=$playoutStartSystemTimeMs")
+        }
+
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long,
+        ) {
+            Log.w("ArkVideoAudio", "audioUnderrun buf=${bufferSize}B/${bufferSizeMs}ms stall=${elapsedSinceLastFeedMs}ms")
+        }
+
+        override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+            Log.w("ArkVideoAudio", "audioSinkError: ${audioSinkError.message}", audioSinkError)
+        }
     }
 
     fun openSession(ctx: Context, request: MediaViewerRequest): ExoPlayer {

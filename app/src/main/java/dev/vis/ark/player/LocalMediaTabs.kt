@@ -893,9 +893,8 @@ private fun AudioEntryRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            val expressive = dev.vis.ark.ui.isExpressivePalette()
             val (trackBg, trackFg) = dev.vis.ark.ui.primaryBadgeColors(cs)
-            val trackShape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else RoundedCornerShape(rd(14.dp))
+            val trackShape = MaterialShapes.Cookie9Sided.toShape()
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1088,7 +1087,7 @@ private fun PlaylistRowCard(
         ) {
             val expressive = dev.vis.ark.ui.isExpressivePalette()
             val (playlistBg, playlistFg) = dev.vis.ark.ui.expressiveBadgeColors(cs, slot = 1, expressive = expressive)
-            val playlistShape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else RoundedCornerShape(rd(14.dp))
+            val playlistShape = MaterialShapes.Clover4Leaf.toShape()
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

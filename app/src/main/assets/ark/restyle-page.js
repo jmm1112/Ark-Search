@@ -80,10 +80,12 @@
 
   // The registry: every colour met so far, by use.
   const seen = new Map();
-  const cap = () => (data.filter && data.filter.match ? 1200 : 600);
+  // The engine's own maths is a last resort: every use of it is worked out again for each element, each time the page
+  // is styled. GitHub's stylesheets, with a palette for each of its nine themes, have some three thousand colours.
+  const CAP = 8000;
   const name = (use, c, channels) => {
     const n = "--rf_" + (channels ? "c" : "") + use + "_" + c.hex + (c.a < 1000 ? "_" + c.a : "");
-    if (!seen.has(n)) { if (seen.size >= cap()) return null; seen.set(n, { use, rgb: rgbOf(c.hex), a: c.a / 1000, channels }); dirty(); }
+    if (!seen.has(n)) { if (seen.size >= CAP) return null; seen.set(n, { use, rgb: rgbOf(c.hex), a: c.a / 1000, channels }); dirty(); }
     return n;
   };
   // For what no script can read: the engine runs the same maths. Exactly one of --rf_off and --rf_on is a space.
@@ -194,8 +196,7 @@
   const CUT = /mask(-image)?\s*:[^;]*url\(/, masks = new Set();
   // Whether any of it can be a colour. An element moved by a script gets a new transform every frame: that isn't one.
   const QUICK = /color|fill|stroke|background|border|shadow|outline|column-rule|text-(decoration|emphasis)|filter|--/;
-  const style = (s, live, inElement) => {
-    const text = s.cssText;
+  const style = (s, live, inElement, text = s.cssText) => {
     if (!text || !QUICK.test(text)) return;
     let list = null;
     for (const [prop, val, prio] of split(text)) {
@@ -243,9 +244,21 @@
       if (layer === null && job === style) {
         if (r.nameList && r.nameList.length) layer = r.nameList[0]; else if (window.CSSLayerBlockRule && r instanceof CSSLayerBlockRule && r.name) layer = r.name;
       }
-      if (r.style) { if (!lightDark && job === style && r.style.cssText.includes("light-dark(")) lightDark = true; if (job === style && r.selectorText && masks.size < 1500 && !r.selectorText.includes("&") && CUT.test(r.style.cssText)) masks.add(r.selectorText); job(r.style); }
-      if (r.cssRules && r.cssRules.length) yield* rules(r.cssRules, job);
-      yield;
+      const st = r.style;
+      if (st) {
+        // Asking for a rule's text is most of the work here, and a big site has 25,000 of them: once is enough.
+        const text = st.cssText;
+        if (text && job === style) {
+          if (!lightDark && text.includes("light-dark(")) lightDark = true;
+          if (text.includes("color-scheme")) schemes++;
+          if (masks.size < 1500 && text.includes("mask") && CUT.test(text) && r.selectorText && !r.selectorText.includes("&")) masks.add(r.selectorText);
+          if (QUICK.test(text)) job(st, false, false, text);
+        } else if (text) job(st);
+      }
+      const inside = r.cssRules;
+      if (inside && inside.length) yield* rules(inside, job);
+      // Every so many: stopping to ask whether time is up costs more than most rules do.
+      if ((i & 15) === 15) yield;
     }
   }
   /** Runs a walk to its end, or a slice at a time on pages that are already showing. */
@@ -335,9 +348,20 @@
   };
 
   // ---------------------------------------------------------------- what the variables are now
-  let map = null, isDirty = false, queued = false, stillTimer = 0, bodyPaints = false, canvasDark = false, roles = null;
+  let map = null, isDirty = false, queued = false, stillTimer = 0, stillMost = 0, bodyPaints = false, canvasDark = false, roles = null;
   const dirty = () => { isDirty = true; if (!queued) { queued = true; soon(() => { queued = false; if (isDirty) flush(); }); } };
   const OFF = ":root{--rf_on: ;}";
+  let worked = null, values = new Map();
+  /** What a colour is now, worked out once for as long as [map] stays the same. */
+  const value = (n, c, use) => {
+    if (worked !== map) { worked = map; values = new Map(); }
+    const k = use ? use + n : n; let v = values.get(k);
+    if (!v) {
+      const [r, g, b] = map.map(use || c.use, c.rgb, c.a);
+      values.set(k, v = c.channels ? `${r} ${g} ${b}` : c.a < 1 || use ? `rgb(${r} ${g} ${b}/${c.a})` : "#" + hexOf([r, g, b]));
+    }
+    return v;
+  };
   const matching = () => (data.filter && data.filter.match) || null;
   const mapper = () => {
     const f = data.filter;
@@ -352,14 +376,11 @@
     if (!map) { fill(vars, OFF); fill(base, ""); fill(look, lookCss(false, false)); return; }
     let css = ":root{--rf_off: ;";
     for (const u of USES) { const f = map.formulas(u); css += `--rf_l${u}:${f.l};--rf_a${u}:${f.a};--rf_b${u}:${f.b};`; if (u === "u") css += `--rf_r:${f.r};--rf_g:${f.g};--rf_u:${f.u};`; }
-    for (const [n, c] of seen) {
-      const [r, g, b] = map.map(c.use, c.rgb, c.a);
-      css += c.channels ? `${n}:${r} ${g} ${b};` : c.a < 1 ? `${n}:rgb(${r} ${g} ${b}/${c.a});` : `${n}:#${hexOf([r, g, b])};`;
-    }
+    for (const [n, c] of seen) css += n + ":" + value(n, c) + ";";
     css += "}";
     if (masks.size) {
       css += [...masks].join(",") + "{";
-      for (const [n, c] of seen) if (c.use === "b" && !c.channels) { const [r, g, b] = map.map("t", c.rgb, c.a); css += `${n}:rgb(${r} ${g} ${b}/${c.a});`; }
+      for (const [n, c] of seen) if (c.use === "b" && !c.channels) css += n + ":" + value(n, c, "t") + ";";
       for (const [n, w] of wants) if (w.has("b")) { want(n, "t"); css += `${twin("b", n)}:var(${twin("t", n)});`; }
       css += "}";
     }
@@ -375,7 +396,10 @@
   };
   const STILL = "*,*::before,*::after{transition:none!important}";
   /** No transitions while colours change: hundreds of them fading at once is slow, and looks like a mistake. */
-  const hush = () => { fill(still, STILL); never(stillTimer); stillTimer = later(() => fill(still, ""), 250); };
+  const hush = () => { fill(still, STILL); unhush(); };
+  // Having transitions back is the dearest change of all: the engine then goes through every element's. So it waits
+  // for what is about to change the colours again, but not for long: some pages wait for a transition to end.
+  const unhush = () => { never(stillTimer); stillTimer = later(() => { if ((measureTimer || gauging) && now() < stillMost) unhush(); else { stillMost = 0; fill(still, ""); } }, loaded ? 250 : 1000); if (!stillMost) stillMost = now() + 2500; };
 
   // ---------------------------------------------------------------- font, letters, focus, the user's own CSS
   let face = null;
@@ -505,19 +529,34 @@
     else if (!loaded && pages.length) roles = roles || pages[0];
     else if (!roles || !near(roles.canvas, c)) roles = R.guess(c);
   };
-  let peeks = 0, peekTimer = 0, peekAfter = 0;
+  let peeks = 0, peekTimer = 0, peekAfter = 0, looked = null, schemes = 0;
+  /** All that [canvas] and [choose] go by, as it is with Ark's colours on: asking for it styles nothing twice. */
+  const signs = () => {
+    let s = "" + schemes;
+    for (const el of [doc.documentElement, doc.body]) { s += "|" + computed(el).backgroundColor; for (const a of el.attributes) s += " " + a.name + "=" + a.value; }
+    const m = doc.querySelector('meta[name="color-scheme" i]');
+    return m ? s + "|" + m.content : s;
+  };
   const peek = () => {
     never(peekTimer); peekTimer = 0;
     if (!on || !data.filter || !doc.body) return;
     const t = now();
-    asIs(() => { const c = canvas(); if (matching()) { choose(c); map = mapper(); } });
+    // The same page, in the same colours: nothing new to see.
+    if (map && looked && looked.map === map && looked.signs === signs()) {
+      // Once it is all there, what it looks like counts for more than what is known about the site.
+      if (loaded && !looked.whole && matching()) { const was = roles; choose(looked.canvas); if (roles !== was) { map = mapper(); flush(); hush(); } }
+      looked.whole = loaded; looked.map = map;
+      return;
+    }
+    let c; asIs(() => { c = canvas(); if (matching()) { choose(c); map = mapper(); } });
     // It styles the whole page twice. The first few come at once, so the page is right from the start; after that
     // they may take a small part of the time, however many stylesheets keep coming in.
+    looked = { map, signs: signs(), canvas: c, whole: loaded };
     peekAfter = ++peeks < 4 ? 0 : now() + Math.max(150, (now() - t) * 20);
   };
   const peekSoon = () => { const left = peekAfter - now(); if (left <= 0) peek(); else if (!peekTimer) peekTimer = later(peek, left); };
   let count = 0, measureTimer = 0, gauging = false, lastSent = "", spent = 0, measured = -1e9;
-  const measureSoon = () => { if (!on || !matching()) return; never(measureTimer); measureTimer = later(measure, Math.max(400, measured + spent * 40 - now())); }; // the longer it takes, the rarer
+  const measureSoon = () => { if (!on || !matching()) return; never(measureTimer); measureTimer = later(() => { measureTimer = 0; measure(); }, Math.max(400, measured + spent * 40 - now())); }; // the longer it takes, the rarer
   const measure = () => {
     if (!on || !matching() || !doc.body || gauging || count >= 6) return;
     if (!isTop) { peek(); return; }

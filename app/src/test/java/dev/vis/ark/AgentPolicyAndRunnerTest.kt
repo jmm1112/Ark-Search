@@ -1,5 +1,6 @@
 package dev.vis.ark
 
+import dev.vis.ark.browser.AgentPlanner
 import dev.vis.ark.browser.AgentPolicy
 import dev.vis.ark.browser.AgentPolicy.LoopDetector.Decision
 import dev.vis.ark.security.AiSettingsPolicy
@@ -1135,6 +1136,8 @@ class AgentPolicyAndRunnerTest {
         val page = sampleShoppingSnapshot()
         val ctx = sampleBrowserContext()
 
+        assertEquals("download_settings", AgentPolicy.normalizeScreenName("download_settings"))
+        assertEquals("download_settings", AgentPolicy.normalizeScreenName("download_preferences"))
         assertEquals("downloader", AgentPolicy.normalizeScreenName("ark_downloader"))
         assertEquals("downloader", AgentPolicy.normalizeScreenName("media_grabber"))
         assertEquals("local_media", AgentPolicy.normalizeScreenName("video_player"))
@@ -1143,6 +1146,7 @@ class AgentPolicyAndRunnerTest {
         assertEquals("downloader", AgentPolicy.normalizePageTool("grab_media"))
         assertEquals("downloader", AgentPolicy.normalizePageTool("ark_downloader"))
 
+        assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open download settings"))
         assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open ark downloader"))
         assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open local media"))
         assertTrue(AgentPolicy.isSingleIntentScreenOpenGoal("open video player"))
@@ -1196,12 +1200,16 @@ class AgentPolicyAndRunnerTest {
             "audio_repeat_mode", "audio_shuffle", "video_bg_audio",
             "eq_enabled", "eq_preset", "bass_boost",
             "video_skip_as_prev_next", "video_visible_controls",
+            "download_auto_rename_dupes", "palette_style",
         )
         for (key in playerKeys) {
             val canonical = AgentPolicy.canonicalSettingKey(key)
             assertEquals(key, canonical)
             assertEquals(AgentPolicy.SettingRiskTier.SAFE, AgentPolicy.classifySetting(canonical!!))
         }
+        assertEquals("download_auto_rename_dupes", AgentPolicy.canonicalSettingKey("auto_rename_duplicates"))
+        assertEquals("download_auto_rename_dupes", AgentPolicy.canonicalSettingKey("downloadAutoRenameDupes"))
+        assertEquals("download_settings", AgentPlanner.shortcut("open download settings", null, 0)?.screen)
     }
 
     @Test

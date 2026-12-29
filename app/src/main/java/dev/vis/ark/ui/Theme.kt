@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -612,6 +613,16 @@ fun ArkTheme(content: @Composable () -> Unit) {
 
 /** A corner radius scaled by Settings › Appearance › Corners. */
 fun rd(v: Dp): Dp = v * Prefs.roundness
+
+/**
+ * What goes behind the status bar over a page that asks for [page]. With Ark in dark, a light one is left out: some
+ * phones' own themes keep the clock and icons pale whatever an app asks for, and pale on light can't be read.
+ */
+fun barColor(page: Color?, dark: Boolean, own: Color): Color =
+    page?.takeIf { !dark || !darkIconsOn(it) } ?: own
+
+/** Whether dark icons are the ones that can be read on [bar]. */
+fun darkIconsOn(bar: Color): Boolean = bar.luminance() > 0.35f
 
 /** Non-default fork accent presets (used for icon/splash palette matching). */
 val ACCENTS = listOf(

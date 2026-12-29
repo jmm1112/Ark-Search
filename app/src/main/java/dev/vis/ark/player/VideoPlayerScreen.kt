@@ -33,16 +33,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -75,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -614,6 +623,12 @@ fun VideoPlayerScreen(
             } else {
                 18.dp
             }
+            val layoutDir = LocalLayoutDirection.current
+            val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
+            val symmetricCutoutH = maxOf(
+                cutoutInsets.calculateLeftPadding(layoutDir),
+                cutoutInsets.calculateRightPadding(layoutDir),
+            )
 
             // Loading Spinner (only standalone when controls are hidden/locked; inside SquirclePlayButton otherwise)
             if (isBuffering && errorMsg == null && !inPip && (!controlsVisible || controlsLocked)) {
@@ -997,18 +1012,36 @@ fun VideoPlayerScreen(
             errorMsg?.let { msg ->
                 if (!inPip) {
                     val dark = dev.vis.ark.ui.isAppDark()
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = dev.vis.ark.ui.arcSheetContainerColor(cs, dark),
-                        contentColor = cs.onSurface,
-                        border = androidx.compose.foundation.BorderStroke(
+                    val glass = dev.vis.ark.ui.glassOn()
+                    val baseColor = dev.vis.ark.ui.arcSheetContainerColor(cs, dark)
+                    val cardColor = if (glass) {
+                        baseColor.copy(
+                            alpha = dev.vis.ark.ui.computePopupGlassContainerAlpha(
+                                dev.vis.ark.data.Prefs.glassStrength,
+                                dev.vis.ark.data.Prefs.glassFade,
+                                blurActive = false,
+                            ),
+                        )
+                    } else {
+                        baseColor
+                    }
+                    val cardBorder = if (glass) {
+                        dev.vis.ark.ui.glassPopupBorder(dark = dark)
+                    } else {
+                        androidx.compose.foundation.BorderStroke(
                             1.dp,
                             if (dark) Color.White.copy(alpha = 0.12f) else cs.outlineVariant.copy(alpha = 0.55f),
-                        ),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = cardColor,
+                        contentColor = cs.onSurface,
+                        border = cardBorder,
                         shadowElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .displayCutoutPadding()
+                            .padding(horizontal = symmetricCutoutH)
                             .padding(24.dp),
                     ) {
                         Column(
@@ -1034,8 +1067,10 @@ fun VideoPlayerScreen(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
+                    )
+                    .padding(horizontal = symmetricCutoutH)
                     .padding(top = hudTopPadding),
             ) {
                 GestureHudPill(

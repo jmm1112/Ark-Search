@@ -12,7 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** All steps, including local ones, still pass through evaluateStep. */
 internal object AgentPlanner {
     private val openScreen = Regex(
-        """(?:please\s+)?(?:open|show|go to|view|launch)\s+(?:(?:my|the|ark)\s+)?(downloads|downloader|ark downloader|media grabber|local media|video player|audio player|music player|image viewer|photo viewer|settings|history|bookmarks|saved|tabs|reading list|extensions|passwords|profiles|sync|ai settings)[.!]?""",
+        """(?:please\s+)?(?:open|show|go to|view|launch)\s+(?:(?:my|the|ark)\s+)?(download settings|downloads|downloader|ark downloader|media grabber|local media|video player|audio player|music player|image viewer|photo viewer|settings|history|bookmarks|saved|tabs|reading list|extensions|passwords|profiles|sync|ai settings)[.!]?""",
         RegexOption.IGNORE_CASE,
     )
     private val openDownloadedMedia = Regex(

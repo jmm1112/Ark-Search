@@ -13,6 +13,8 @@ object Sym {
     const val Check = "\uE668" // check
     const val Close = "\uE5CD" // close
     const val Code = "\uE86F" // code
+    const val Terminal = "\uEB8E" // terminal
+    const val AdsClick = "\uE762" // ads_click
     const val Comment = "\uE0B9" // comment
     const val ContentCopy = "\uE14D" // content_copy
     const val ContentPaste = "\uE14F" // content_paste
