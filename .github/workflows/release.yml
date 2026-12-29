@@ -36,16 +36,13 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
-      - name: Prepare Release Assets
+      - name: Prepare Release Asset
         run: |
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Ark.apk
           cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Ark-arm64-v8a.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            app/build/outputs/apk/release/Ark.apk
-            app/build/outputs/apk/release/Ark-arm64-v8a.apk
+          files: app/build/outputs/apk/release/Ark-arm64-v8a.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
