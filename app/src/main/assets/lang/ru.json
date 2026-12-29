@@ -2437,5 +2437,22 @@
   "Sent": "Отправлено",
   "Cookies": "Файлы cookie",
   "Local storage": "Локальное хранилище",
-  "Session storage": "Хранилище сеанса"
+  "Session storage": "Хранилище сеанса",
+  "Ark %s is skipped": "Ark %s пропущена",
+  "Notifications for this version are muted.": "Уведомления для этой версии отключены.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Автоматически проверяет релизы на GitHub в фоне и при открытии Ark. Вы получите уведомление, когда выйдет новая версия.",
+  "Only check on Wi‑Fi": "Проверять только по Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Запускать автоматическую проверку обновлений только в безлимитных сетях Wi‑Fi.",
+  "Ready to install": "Готово к установке",
+  "Verifying checksum…": "Проверка контрольной суммы…",
+  "%s left": "осталось %s",
+  "Checksum verified": "Контрольная сумма подтверждена",
+  "Install update": "Установить обновление",
+  "Resume download": "Возобновить загрузку",
+  "Skip": "Пропустить",
+  "Download paused. Tap Resume to continue.": "Загрузка приостановлена. Нажмите Возобновить, чтобы продолжить.",
+  "Not enough free storage to download this update (need %s).": "Недостаточно свободного места для загрузки обновления (нужно %s).",
+  "Tap Install update if the system dialog didn't appear.": "Нажмите Установить обновление, если системное окно не появилось.",
+  "the download checksum didn't match": "контрольная сумма загруженного файла не совпала",
+  "Update cancelled. The verified update is ready to install again.": "Обновление отменено. Проверенное обновление снова готово к установке."
 }

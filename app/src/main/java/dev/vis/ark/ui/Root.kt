@@ -448,9 +448,9 @@ fun ArkRoot(activity: MainActivity) {
             MainActivity.pendingSearch = null
         }
     }
-    // "Update available" notification → Settings, where the update card lives.
+    // "Update available" notification → Updates screen directly.
     LaunchedEffect(MainActivity.pendingUpdate) {
-        if (MainActivity.pendingUpdate) { sheet = null; switcher = false; pushScreen(Screen.Settings); MainActivity.pendingUpdate = false }
+        if (MainActivity.pendingUpdate) { sheet = null; switcher = false; pushScreen(Screen.Updates); MainActivity.pendingUpdate = false }
     }
     // Download summary / failed notification → Downloads screen.
     LaunchedEffect(MainActivity.pendingDownloads) {
@@ -1967,11 +1967,14 @@ fun ArkRoot(activity: MainActivity) {
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.96f),
         ) {
             (voiceRequest ?: lastVoiceRequest)?.let { req ->
-                VoiceSearchOverlay(
-                    activity = activity,
-                    request = req,
-                    onDismiss = { voiceRequest = null },
-                )
+                val voiceCs = if (req.private) resolvePrivateScheme(cs, Prefs.privateTheme) else cs
+                MaterialTheme(colorScheme = voiceCs) {
+                    VoiceSearchOverlay(
+                        activity = activity,
+                        request = req,
+                        onDismiss = { voiceRequest = null },
+                    )
+                }
             }
         }
 

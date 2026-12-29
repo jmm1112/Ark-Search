@@ -2437,5 +2437,22 @@
   "Sent": "Skickat",
   "Cookies": "Kakor",
   "Local storage": "Lokal lagring",
-  "Session storage": "Sessionslagring"
+  "Session storage": "Sessionslagring",
+  "Ark %s is skipped": "Ark %s hoppades över",
+  "Notifications for this version are muted.": "Aviseringar för den här versionen är avstängda.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Söker automatiskt efter GitHub-utgåvor i bakgrunden och när du öppnar Ark. Du får en avisering när en ny version släpps.",
+  "Only check on Wi‑Fi": "Sök endast via Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Kör automatiska uppdateringskontroller endast på obegränsade Wi‑Fi-nätverk.",
+  "Ready to install": "Redo att installera",
+  "Verifying checksum…": "Verifierar kontrollsumma…",
+  "%s left": "%s kvar",
+  "Checksum verified": "Kontrollsumma verifierad",
+  "Install update": "Installera uppdatering",
+  "Resume download": "Återuppta nedladdning",
+  "Skip": "Hoppa över",
+  "Download paused. Tap Resume to continue.": "Nedladdningen pausades. Tryck på Återuppta för att fortsätta.",
+  "Not enough free storage to download this update (need %s).": "Inte tillräckligt med ledigt utrymme för att ladda ned uppdateringen (%s behövs).",
+  "Tap Install update if the system dialog didn't appear.": "Tryck på Installera uppdatering om systemdialogen inte visades.",
+  "the download checksum didn't match": "nedladdningens kontrollsumma stämde inte",
+  "Update cancelled. The verified update is ready to install again.": "Uppdateringen avbröts. Den verifierade uppdateringen är redo att installeras igen."
 }

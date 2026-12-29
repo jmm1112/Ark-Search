@@ -2437,5 +2437,22 @@
   "Sent": "Enviado",
   "Cookies": "Cookies",
   "Local storage": "Almacenamiento local",
-  "Session storage": "Almacenamiento de sesión"
+  "Session storage": "Almacenamiento de sesión",
+  "Ark %s is skipped": "Ark %s está omitida",
+  "Notifications for this version are muted.": "Las notificaciones para esta versión están silenciadas.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Comprueba automáticamente las versiones de GitHub en segundo plano y al abrir Ark. Recibirás una notificación cuando salga una nueva versión.",
+  "Only check on Wi‑Fi": "Comprobar solo con Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Ejecutar comprobaciones automáticas solo en redes Wi‑Fi sin límite de datos.",
+  "Ready to install": "Listo para instalar",
+  "Verifying checksum…": "Verificando suma de comprobación…",
+  "%s left": "quedan %s",
+  "Checksum verified": "Suma verificada",
+  "Install update": "Instalar actualización",
+  "Resume download": "Reanudar descarga",
+  "Skip": "Omitir",
+  "Download paused. Tap Resume to continue.": "Descarga en pausa. Toca Reanudar para continuar.",
+  "Not enough free storage to download this update (need %s).": "No hay suficiente espacio libre para descargar esta actualización (se necesitan %s).",
+  "Tap Install update if the system dialog didn't appear.": "Toca Instalar actualización si no apareció el diálogo del sistema.",
+  "the download checksum didn't match": "la suma de comprobación de la descarga no coincide",
+  "Update cancelled. The verified update is ready to install again.": "Actualización cancelada. La actualización verificada está lista para instalarse de nuevo."
 }

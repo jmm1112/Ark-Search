@@ -2437,5 +2437,22 @@
   "Sent": "보낸 데이터",
   "Cookies": "쿠키",
   "Local storage": "로컬 저장소",
-  "Session storage": "세션 저장소"
+  "Session storage": "세션 저장소",
+  "Ark %s is skipped": "Ark %s 건너뜀",
+  "Notifications for this version are muted.": "이 버전의 알림이 음소거되었습니다.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "백그라운드와 Ark를 열 때 GitHub 릴리스를 자동으로 확인합니다. 새 버전이 나오면 알림을 받습니다.",
+  "Only check on Wi‑Fi": "Wi‑Fi에서만 확인",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "데이터 제한이 없는 Wi‑Fi 네트워크에서만 자동 업데이트를 확인합니다.",
+  "Ready to install": "설치 준비 완료",
+  "Verifying checksum…": "체크섬 확인 중…",
+  "%s left": "%s 남음",
+  "Checksum verified": "체크섬 확인됨",
+  "Install update": "업데이트 설치",
+  "Resume download": "다운로드 이어받기",
+  "Skip": "건너뛰기",
+  "Download paused. Tap Resume to continue.": "다운로드가 일시 중지되었습니다. 계속하려면 재개를 탭하세요.",
+  "Not enough free storage to download this update (need %s).": "이 업데이트를 다운로드할 저장 공간이 부족합니다(%s 필요).",
+  "Tap Install update if the system dialog didn't appear.": "시스템 대화상자가 나타나지 않으면 업데이트 설치를 탭하세요.",
+  "the download checksum didn't match": "다운로드 파일의 체크섬이 일치하지 않습니다",
+  "Update cancelled. The verified update is ready to install again.": "업데이트가 취소되었습니다. 검증된 업데이트를 다시 설치할 수 있습니다."
 }

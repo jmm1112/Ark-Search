@@ -76,6 +76,11 @@ fun BottomBar(
     val cs = MaterialTheme.colorScheme
     val private = tab?.private == true
     val privateCs = if (private) resolvePrivateScheme(cs, dev.vis.ark.data.Prefs.privateTheme) else cs
+    val (privatePillBg, privatePillFg) = if (private && !isDarkNeutralPrivateTheme(dev.vis.ark.data.Prefs.privateTheme)) {
+        privateTertiaryPillColors(cs)
+    } else {
+        privateCs.tertiary to privateCs.onTertiary
+    }
     val bg by animateColorAsState(if (private) privateCs.tertiaryContainer else cs.surfaceContainer, label = "bar")
     val low = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     val barH = if (low) 60.dp else 82.dp
@@ -201,7 +206,7 @@ fun BottomBar(
                     .width(118.dp).height(pillH)
                     .clip(CircleShape)
                     .background(
-                        if (private) privateCs.tertiary
+                        if (private) privatePillBg
                         else cs.surfaceContainerHighest.copy(alpha = if (LocalGlass.current != null) 0.55f else 1f),
                     )
                     .combinedClickable(
@@ -216,7 +221,7 @@ fun BottomBar(
                         },
                     ),
                 contentAlignment = Alignment.Center,
-            ) { MIcon(Sym.Add, "New tab".t, Modifier.size(if (low) 28.dp else 34.dp), tint = if (private) privateCs.onTertiary else cs.onSurface) }
+            ) { MIcon(Sym.Add, "New tab".t, Modifier.size(if (low) 28.dp else 34.dp), tint = if (private) privatePillFg else cs.onSurface) }
 
             Box(
                 Modifier

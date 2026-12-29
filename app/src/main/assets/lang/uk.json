@@ -2437,5 +2437,22 @@
   "Sent": "Надіслано",
   "Cookies": "Файли cookie",
   "Local storage": "Локальне сховище",
-  "Session storage": "Сховище сеансу"
+  "Session storage": "Сховище сеансу",
+  "Ark %s is skipped": "Ark %s пропущено",
+  "Notifications for this version are muted.": "Сповіщення для цієї версії вимкнено.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Автоматично перевіряє релізи на GitHub у фоні та під час відкриття Ark. Ви отримаєте сповіщення, коли вийде нова версія.",
+  "Only check on Wi‑Fi": "Перевіряти лише через Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Виконувати автоматичні перевірки оновлень лише в безлімітних мережах Wi‑Fi.",
+  "Ready to install": "Готово до встановлення",
+  "Verifying checksum…": "Перевірка контрольної суми…",
+  "%s left": "залишилось %s",
+  "Checksum verified": "Контрольну суму підтверджено",
+  "Install update": "Встановити оновлення",
+  "Resume download": "Продовжити завантаження",
+  "Skip": "Пропустити",
+  "Download paused. Tap Resume to continue.": "Завантаження призупинено. Торкніться Продовжити, щоб відновити.",
+  "Not enough free storage to download this update (need %s).": "Недостатньо вільного місця для завантаження оновлення (потрібно %s).",
+  "Tap Install update if the system dialog didn't appear.": "Торкніться Встановити оновлення, якщо системне вікно не з'явилося.",
+  "the download checksum didn't match": "контрольна сума завантаженого файлу не збіглася",
+  "Update cancelled. The verified update is ready to install again.": "Оновлення скасовано. Перевірене оновлення знову готове до встановлення."
 }

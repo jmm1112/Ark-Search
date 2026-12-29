@@ -312,10 +312,17 @@ object Prefs {
     var askedNotifications by Pref("askedNotifications", false)
     var autoUpdate by Pref("autoUpdate", true)
     var updateIncludePreRelease by Pref("updateIncludePreRelease", false)
+    var updateWifiOnly by Pref("updateWifiOnly", false)
+    var updateSkippedVersion by Pref("updateSkippedVersion", "")
     var updateLastCheck by Pref("updateLastCheck", "0")
     var updateLastFailure by Pref("updateLastFailure", "0")
     var updateCachedRelease by Pref("updateCachedRelease", "")
     var updateNotifiedVersion by Pref("updateNotifiedVersion", "")
+    var updateEtag by Pref("updateEtag", "")
+    var updateEtagChannel by Pref("updateEtagChannel", "")
+    var updateChangelogEtag by Pref("updateChangelogEtag", "")
+    var updateDownloadedVersion by Pref("updateDownloadedVersion", "")
+    var updateDownloadedSha256 by Pref("updateDownloadedSha256", "")
 
     // Customize site (see Looks, Restyler)
     var webLook by Pref("webLook", 0)              // every website: 0 as it was made, 1 in Ark's colours, 2 tinted
@@ -342,6 +349,7 @@ object Prefs {
 
     private val NON_PORTABLE_KEYS = setOf(
         "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "updateCachedRelease", "updateNotifiedVersion",
+        "updateEtag", "updateEtagChannel", "updateChangelogEtag", "updateDownloadedVersion", "updateDownloadedSha256",
         "adBlockChecked", "downloadsActive",
         "downloads", "askedNotifications", "tabs", "handover", "siteRoles",
         "syncEnabled", "syncLastAt", "syncEngines", "syncDeviceName", "syncDeviceId", "syncProfileIds", "syncSettingsUpdatedAt",
@@ -639,6 +647,8 @@ object Prefs {
         val oldSiteFocus = siteFocus
         val oldIncludePreRelease = updateIncludePreRelease
         val oldAutoUpdate = autoUpdate
+        val oldUpdateWifiOnly = updateWifiOnly
+        val oldUpdateSkippedVersion = updateSkippedVersion
         val oldDownloadSpeedLimit = downloadSpeedLimitKbps
         val oldDownloadMaxConcurrent = downloadMaxConcurrent
         val oldBackgroundPlay = backgroundPlay
@@ -674,6 +684,8 @@ object Prefs {
             siteFocusChanged = siteFocus != oldSiteFocus,
             preReleaseChanged = updateIncludePreRelease != oldIncludePreRelease,
             autoUpdateEnabled = autoUpdate && !oldAutoUpdate,
+            updateScheduleChanged = autoUpdate != oldAutoUpdate || updateWifiOnly != oldUpdateWifiOnly,
+            updateSkippedChanged = updateSkippedVersion != oldUpdateSkippedVersion,
             downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
             downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
@@ -708,6 +720,8 @@ object Prefs {
         siteFocusChanged: Boolean,
         preReleaseChanged: Boolean = false,
         autoUpdateEnabled: Boolean = false,
+        updateScheduleChanged: Boolean = false,
+        updateSkippedChanged: Boolean = false,
         downloadSpeedChanged: Boolean = false,
         downloadConcurrentChanged: Boolean = false,
         backgroundPlayChanged: Boolean = false,
@@ -745,6 +759,12 @@ object Prefs {
             }
             if (backgroundPlayChanged) {
                 runCatching { dev.vis.ark.browser.Browser.applyBackgroundPlay() }
+            }
+            if (updateScheduleChanged) {
+                runCatching { dev.vis.ark.update.Updater.syncBackgroundSchedule() }
+            }
+            if (updateSkippedChanged) {
+                runCatching { dev.vis.ark.update.Updater.onSkippedVersionChanged() }
             }
             if (preReleaseChanged) {
                 runCatching { dev.vis.ark.update.Updater.onPreReleaseChannelChanged(updateIncludePreRelease) }

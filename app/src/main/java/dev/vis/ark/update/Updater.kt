@@ -9,11 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import dev.vis.ark.BuildConfig
 import dev.vis.ark.MainActivity
@@ -41,11 +44,13 @@ data class Release(
     val page: String,
     val isPreRelease: Boolean = false,
     val publishedAt: String = "",
+    val sha256: String = "",
+    val sha256Url: String = "",
 )
 
 enum class UpdateState { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INSTALLING, ERROR }
 
-/** Checks GitHub releases for a newer version and installs it with the system package installer. */
+/** Checks GitHub releases for a newer version, verifies integrity & signature, and installs via PackageInstaller. */
 object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
     private const val API_LIST = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=15"
@@ -55,13 +60,27 @@ object Updater {
     const val LATEST_PAGE = "$RELEASES/latest"
     internal const val CHECK_INTERVAL = 60 * 60 * 1000L
     internal const val RETRY_INTERVAL = 15 * 60 * 1000L
+    private const val INSTALL_TIMEOUT_MS = 60_000L
     private val STABLE_TAG = Regex("""v?[0-9]+\.[0-9]+\.[0-9]+""")
     private const val CHANNEL = "updates"
+    private const val NOTIFY_ID = 0x41524B
     const val ACTION_SHOW = "jm.ark.search.SHOW_UPDATE"
+    const val ACTION_DOWNLOAD_FROM_NOTIFY = "jm.ark.search.DOWNLOAD_UPDATE"
+    const val ACTION_SKIP_VERSION = "jm.ark.search.SKIP_UPDATE"
+    const val EXTRA_VERSION = "version"
 
     val state = mutableStateOf(UpdateState.IDLE)
     val latest = mutableStateOf<Release?>(null)
     val progress = mutableFloatStateOf(0f)
+    val downloadedBytes = mutableLongStateOf(0L)
+    val totalBytes = mutableLongStateOf(0L)
+    val speedBytesPerSec = mutableLongStateOf(0L)
+    val etaSeconds = mutableLongStateOf(-1L)
+    val isVerifying = mutableStateOf(false)
+    val isReadyToInstall = mutableStateOf(false)
+    val verifiedSha256 = mutableStateOf("")
+    val hasResumableDownload = mutableStateOf(false)
+    val resumableBytes = mutableLongStateOf(0L)
     val message = mutableStateOf("")
     val changelog = mutableStateOf<List<Release>>(emptyList())
     val changelogLoading = mutableStateOf(false)
@@ -72,17 +91,110 @@ object Updater {
     private lateinit var ctx: Context
     @Volatile private var checkedThisSession = false
     private var foregroundWatchJob: Job? = null
+    private var checkJob: Job? = null
+    private var downloadJob: Job? = null
+    private var installWatchdogJob: Job? = null
+    private var downloadSession: UpdateDownloader.Session? = null
 
     fun init(c: Context) {
-        if (!::ctx.isInitialized) {
+        val firstInit = !::ctx.isInitialized
+        if (firstInit) {
             ctx = c.applicationContext
-            val old = File(ctx.cacheDir, "update")
-            kotlin.concurrent.thread(name = "ark-update-clean") { runCatching { old.deleteRecursively() } }
         }
-        if (Prefs.isReady) restoreCachedRelease()
+        if (Prefs.isReady) {
+            restoreCachedRelease()
+            syncBackgroundSchedule()
+        }
+        if (firstInit) {
+            val appCtx = ctx
+            kotlin.concurrent.thread(name = "ark-update-clean") {
+                runCatching { pruneCache(appCtx) }
+            }
+        } else {
+            refreshLocalArtifactState()
+        }
+    }
+
+    private fun pruneCache(appCtx: Context) {
+        val cur = latest.value
+        val eligible = cur != null && Prefs.isReady &&
+            isEligibleRelease(cur, currentVersion, Prefs.updateIncludePreRelease)
+        if (!eligible) {
+            UpdateDownloader.clearAll(appCtx)
+            if (Prefs.isReady) {
+                Prefs.updateDownloadedVersion = ""
+                Prefs.updateDownloadedSha256 = ""
+            }
+            scope.launch {
+                isReadyToInstall.value = false
+                verifiedSha256.value = ""
+                hasResumableDownload.value = false
+                resumableBytes.longValue = 0L
+            }
+            return
+        }
+        val apk = UpdateDownloader.apkFile(appCtx)
+        val cachedMatches = apk.exists() && apk.length() > 0L &&
+            Prefs.updateDownloadedVersion == cur!!.version &&
+            (cur.apkSize <= 0L || apk.length() == cur.apkSize)
+        if (!cachedMatches && apk.exists()) {
+            apk.delete()
+            Prefs.updateDownloadedVersion = ""
+            Prefs.updateDownloadedSha256 = ""
+        }
+        val st = UpdateDownloader.readResumeState(appCtx)
+        val partValid = st != null && st.version == cur!!.version && st.url == cur.apkUrl
+        if (!partValid) {
+            UpdateDownloader.clearPartFiles(appCtx)
+        }
+        refreshLocalArtifactState()
+    }
+
+    internal fun refreshLocalArtifactState() {
+        if (!::ctx.isInitialized) return
+        val rel = latest.value
+        val apk = UpdateDownloader.apkFile(ctx)
+        val ready = rel != null && Prefs.isReady &&
+            Prefs.updateDownloadedVersion == rel.version &&
+            apk.exists() && apk.length() > 0L &&
+            (rel.apkSize <= 0L || apk.length() == rel.apkSize)
+        val resumeBytes = if (!ready && rel != null) UpdateDownloader.resumableBytesFor(ctx, rel) else 0L
+        scope.launch {
+            isReadyToInstall.value = ready
+            verifiedSha256.value = if (ready && Prefs.isReady) Prefs.updateDownloadedSha256 else ""
+            hasResumableDownload.value = resumeBytes > 0L
+            resumableBytes.longValue = resumeBytes
+            if (ready) {
+                progress.floatValue = 1f
+                downloadedBytes.longValue = apk.length()
+                totalBytes.longValue = apk.length()
+            } else if (resumeBytes > 0L && rel != null && rel.apkSize > 0L) {
+                downloadedBytes.longValue = resumeBytes
+                totalBytes.longValue = rel.apkSize
+                progress.floatValue = (resumeBytes.toFloat() / rel.apkSize).coerceIn(0f, 1f)
+            }
+        }
     }
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
+
+    internal fun isSkippedVersion(version: String, skippedVersion: String): Boolean {
+        val v = version.trim().removePrefix("v")
+        val s = skippedVersion.trim().removePrefix("v")
+        return v.isNotEmpty() && s.isNotEmpty() && v == s
+    }
+
+    internal fun shouldOfferRelease(
+        rel: Release,
+        installedVersion: String,
+        includePreReleases: Boolean,
+        skippedVersion: String = "",
+        ignoreSkipped: Boolean = false,
+    ): Boolean {
+        if (!isEligibleRelease(rel, installedVersion, includePreReleases)) return false
+        if (!ignoreSkipped && isSkippedVersion(rel.version, skippedVersion)) return false
+        return true
+    }
 
     internal fun encodeReleaseJson(rel: Release): String = JSONObject()
         .put("version", rel.version)
@@ -92,6 +204,8 @@ object Updater {
         .put("page", rel.page)
         .put("isPreRelease", rel.isPreRelease)
         .put("publishedAt", rel.publishedAt)
+        .put("sha256", rel.sha256)
+        .put("sha256Url", rel.sha256Url)
         .toString()
 
     internal fun decodeReleaseJson(raw: String): Release? {
@@ -109,6 +223,8 @@ object Updater {
                 page = o.optString("page", ""),
                 isPreRelease = o.optBoolean("isPreRelease", false),
                 publishedAt = o.optString("publishedAt", ""),
+                sha256 = o.optString("sha256", "").trim().lowercase(),
+                sha256Url = o.optString("sha256Url", "").trim(),
             )
         }.getOrNull()
     }
@@ -125,19 +241,88 @@ object Updater {
     internal fun restoreCachedRelease(
         installedVersion: String = currentVersion,
         includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
+        skippedVersion: String = if (Prefs.isReady) Prefs.updateSkippedVersion else "",
     ) {
         val raw = Prefs.updateCachedRelease
         val cached = decodeReleaseJson(raw)
         if (cached != null && isEligibleRelease(cached, installedVersion, includePreReleases)) {
             if (latest.value == null) latest.value = cached
-            if (state.value == UpdateState.IDLE) state.value = UpdateState.AVAILABLE
+            if (state.value == UpdateState.IDLE) {
+                state.value = if (isSkippedVersion(cached.version, skippedVersion)) UpdateState.IDLE else UpdateState.AVAILABLE
+            }
+            // Clear stale skip if a newer version superseded it.
+            if (Prefs.isReady && skippedVersion.isNotBlank() && isNewer(cached.version, skippedVersion)) {
+                Prefs.updateSkippedVersion = ""
+            }
         } else {
             if (raw.isNotBlank()) Prefs.updateCachedRelease = ""
             if (Prefs.updateNotifiedVersion.isNotBlank() && !isNewer(Prefs.updateNotifiedVersion, installedVersion)) {
                 Prefs.updateNotifiedVersion = ""
             }
+            if (Prefs.updateSkippedVersion.isNotBlank() && !isNewer(Prefs.updateSkippedVersion, installedVersion)) {
+                Prefs.updateSkippedVersion = ""
+            }
         }
     }
+
+    /** True if the active update is skipped by the user (hides home/settings banners until un-skipped or superseded). */
+    fun isCurrentUpdateSkipped(): Boolean {
+        val rel = latest.value ?: return false
+        return Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)
+    }
+
+    fun skipVersion(version: String) {
+        val clean = version.trim().removePrefix("v")
+        if (clean.isEmpty()) return
+        if (Prefs.isReady) Prefs.updateSkippedVersion = clean
+        if (::ctx.isInitialized) {
+            runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
+        }
+        if (latest.value?.version?.removePrefix("v") == clean &&
+            state.value == UpdateState.AVAILABLE
+        ) {
+            state.value = UpdateState.IDLE
+        }
+        message.value = ""
+    }
+
+    fun clearSkippedVersion() {
+        if (Prefs.isReady) Prefs.updateSkippedVersion = ""
+        val cur = latest.value
+        if (cur != null && Prefs.isReady &&
+            isEligibleRelease(cur, currentVersion, Prefs.updateIncludePreRelease) &&
+            state.value != UpdateState.DOWNLOADING && state.value != UpdateState.INSTALLING
+        ) {
+            state.value = UpdateState.AVAILABLE
+        }
+        message.value = ""
+    }
+
+    fun onSkippedVersionChanged() {
+        val cur = latest.value ?: return
+        if (!Prefs.isReady) return
+        if (state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
+        if (isSkippedVersion(cur.version, Prefs.updateSkippedVersion)) {
+            if (state.value == UpdateState.AVAILABLE) state.value = UpdateState.IDLE
+            if (::ctx.isInitialized) {
+                runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
+            }
+        } else if (isEligibleRelease(cur, currentVersion, Prefs.updateIncludePreRelease)) {
+            state.value = UpdateState.AVAILABLE
+        }
+    }
+
+    fun syncBackgroundSchedule() {
+        if (!::ctx.isInitialized || !Prefs.isReady) return
+        UpdateJobService.sync(ctx, enabled = Prefs.autoUpdate, wifiOnly = Prefs.updateWifiOnly)
+    }
+
+    fun isOnUnmeteredNetwork(context: Context = ctx): Boolean = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(false)
 
     internal fun isDue(
         now: Long,
@@ -174,18 +359,19 @@ object Updater {
         }
     }
 
-    /** Called when MainActivity leaves the foreground so periodic checks consume zero battery while backgrounded. */
+    /** Called when MainActivity leaves the foreground so foreground watcher consumes zero battery while backgrounded. */
     fun onBackground() {
         foregroundWatchJob?.cancel()
         foregroundWatchJob = null
     }
 
     /**
-     * Automatic background check: checks once when opening Ark, then refreshes hourly while in use
-     * (retrying after 15 minutes if the last attempt failed).
+     * Automatic check: checks once when opening Ark, then refreshes hourly while in use
+     * (retrying after 15 minutes if the last attempt failed), respecting Wi-Fi-only.
      */
     fun checkIfDue() {
         if (!Prefs.isReady || !Prefs.autoUpdate) return
+        if (Prefs.updateWifiOnly && ::ctx.isInitialized && !isOnUnmeteredNetwork(ctx)) return
         val now = System.currentTimeMillis()
         val lastSuccess = Prefs.updateLastCheck.toLongOrNull() ?: 0L
         val lastFailure = Prefs.updateLastFailure.toLongOrNull() ?: 0L
@@ -201,7 +387,14 @@ object Updater {
             if (Prefs.isReady) {
                 Prefs.updateCachedRelease = ""
                 Prefs.updateNotifiedVersion = ""
+                Prefs.updateDownloadedVersion = ""
+                Prefs.updateDownloadedSha256 = ""
             }
+            if (::ctx.isInitialized) UpdateDownloader.clearAll(ctx)
+        }
+        if (Prefs.isReady) {
+            Prefs.updateEtag = ""
+            Prefs.updateEtagChannel = ""
         }
         changelogFetchedForPreRelease = null
         if (changelog.value.isNotEmpty()) {
@@ -212,37 +405,79 @@ object Updater {
         }
     }
 
+    fun cancelBackgroundCheck() {
+        checkJob?.cancel()
+        checkJob = null
+    }
+
+    private sealed interface FetchOutcome {
+        data class Ok(val release: Release?, val etag: String?) : FetchOutcome
+        data object NotModified : FetchOutcome
+    }
+
     fun check(
         notify: Boolean = false,
         includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
-    ) {
-        if (state.value == UpdateState.CHECKING || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
-        checkedThisSession = true
+        isBackground: Boolean = false,
+        onComplete: ((needsReschedule: Boolean) -> Unit)? = null,
+    ): Boolean {
+        if (state.value == UpdateState.CHECKING || state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) {
+            return false
+        }
+        if (isBackground && Prefs.isReady && Prefs.updateWifiOnly && ::ctx.isInitialized && !isOnUnmeteredNetwork(ctx)) {
+            onComplete?.invoke(true)
+            return false
+        }
+        if (!isBackground) checkedThisSession = true
         val prevState = state.value
         val prevLatest = latest.value
+        val channel = if (includePreReleases) "pre" else "stable"
+        val savedEtag = if (Prefs.isReady && Prefs.updateEtagChannel == channel) Prefs.updateEtag else ""
+        val skipped = if (Prefs.isReady) Prefs.updateSkippedVersion else ""
         val keepBannerVisible = notify && prevState == UpdateState.AVAILABLE && prevLatest != null &&
-            isEligibleRelease(prevLatest, currentVersion, includePreReleases)
-        if (!keepBannerVisible) state.value = UpdateState.CHECKING
+            shouldOfferRelease(prevLatest, currentVersion, includePreReleases, skipped)
+        if (!keepBannerVisible && !isBackground) state.value = UpdateState.CHECKING
         if (!notify) message.value = ""
-        scope.launch {
+
+        checkJob = scope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (includePreReleases) fetchFromReleasesApi(includePreReleases = true)
-                    else fetchLatest()
+                    if (includePreReleases) fetchFromReleasesApi(includePreReleases = true, etag = savedEtag)
+                    else fetchLatestOutcome(etag = savedEtag)
                 }
             }
             val now = System.currentTimeMillis().toString()
-            r.onSuccess { rel ->
+            var needsReschedule = false
+            r.onSuccess { outcome ->
                 if (Prefs.isReady) {
                     Prefs.updateLastCheck = now
                     Prefs.updateLastFailure = "0"
                 }
+                val rel = when (outcome) {
+                    is FetchOutcome.NotModified -> prevLatest
+                    is FetchOutcome.Ok -> {
+                        if (Prefs.isReady && !outcome.etag.isNullOrBlank()) {
+                            Prefs.updateEtag = outcome.etag
+                            Prefs.updateEtagChannel = channel
+                        }
+                        outcome.release
+                    }
+                }
                 if (rel != null && isEligibleRelease(rel, currentVersion, includePreReleases)) {
                     if (Prefs.isReady) Prefs.updateCachedRelease = encodeReleaseJson(rel)
+                    if (Prefs.isReady && Prefs.updateSkippedVersion.isNotBlank() && isNewer(rel.version, Prefs.updateSkippedVersion)) {
+                        Prefs.updateSkippedVersion = ""
+                    }
                     latest.value = rel
-                    state.value = UpdateState.AVAILABLE
-                    message.value = ""
-                    if (notify) notifyAvailable(rel)
+                    val nowSkipped = Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)
+                    if (notify && nowSkipped) {
+                        state.value = UpdateState.IDLE
+                    } else {
+                        state.value = UpdateState.AVAILABLE
+                        message.value = ""
+                        if (notify) notifyAvailable(rel)
+                    }
+                    refreshLocalArtifactState()
                 } else {
                     if (Prefs.isReady) {
                         Prefs.updateCachedRelease = ""
@@ -250,10 +485,13 @@ object Updater {
                     }
                     latest.value = rel
                     state.value = UpdateState.UP_TO_DATE
+                    refreshLocalArtifactState()
                 }
             }.onFailure {
+                needsReschedule = true
                 if (Prefs.isReady) Prefs.updateLastFailure = now
-                val hasCachedUpdate = prevLatest != null && isEligibleRelease(prevLatest, currentVersion, includePreReleases)
+                val hasCachedUpdate = prevLatest != null &&
+                    shouldOfferRelease(prevLatest, currentVersion, includePreReleases, skipped, ignoreSkipped = !notify)
                 if (hasCachedUpdate) {
                     latest.value = prevLatest
                     state.value = UpdateState.AVAILABLE
@@ -265,7 +503,9 @@ object Updater {
                     state.value = UpdateState.ERROR
                 }
             }
+            onComplete?.invoke(needsReschedule)
         }
+        return true
     }
 
     internal fun fetchLatest(
@@ -273,21 +513,33 @@ object Updater {
         web: () -> Release? = ::fetchFromWeb,
     ): Release? = runCatching { api() }.getOrElse { web() }
 
+    private fun fetchLatestOutcome(etag: String): FetchOutcome {
+        return runCatching { fetchFromApiOutcome(etag) }.getOrElse {
+            FetchOutcome.Ok(fetchFromWeb(), etag = null)
+        }
+    }
+
     private fun parseReleaseJsonObject(
         json: JSONObject,
         abis: Array<String> = Build.SUPPORTED_ABIS,
         probeSize: (String) -> Long? = ::probeApkSize,
     ): Release? {
         val assets = json.optJSONArray("assets") ?: return null
-        val apks = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
-            .filter { it.optString("name").endsWith(".apk") }
+        val allAssets = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+        val apks = allAssets.filter { it.optString("name").endsWith(".apk") }
         val asset = pickAsset(apks, abis) ?: return null
+        val apkName = asset.optString("name", "")
         val apkUrl = asset.optString("browser_download_url", "").trim()
         if (apkUrl.isEmpty()) return null
         val rawSize = asset.optLong("size", 0L)
         val apkSize = if (rawSize > 0L) rawSize else probeSize(apkUrl) ?: 0L
         val tag = json.optString("tag_name", "").trim()
         if (tag.isEmpty()) return null
+        val shaAsset = allAssets.firstOrNull {
+            val n = it.optString("name", "")
+            n.equals("$apkName.sha256", ignoreCase = true) || n.equals("SHA256SUMS", ignoreCase = true)
+        }
+        val sha256Url = shaAsset?.optString("browser_download_url", "")?.trim().orEmpty()
         return Release(
             version = tag.removePrefix("v"),
             notes = json.optString("body", ""),
@@ -296,6 +548,7 @@ object Updater {
             page = json.optString("html_url", ""),
             isPreRelease = json.optBoolean("prerelease", false),
             publishedAt = json.optString("published_at", ""),
+            sha256Url = sha256Url,
         )
     }
 
@@ -350,6 +603,9 @@ object Updater {
         if (!force && changelog.value.isNotEmpty() && changelogFetchedForPreRelease == includePreReleases) return
         changelogLoading.value = true
         changelogError.value = ""
+        val savedEtag = if (!force && Prefs.isReady && changelogFetchedForPreRelease == includePreReleases) {
+            Prefs.updateChangelogEtag
+        } else ""
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -358,10 +614,15 @@ object Updater {
                         readTimeout = 15_000
                         setRequestProperty("Accept", "application/vnd.github+json")
                         setRequestProperty("User-Agent", "Ark/$currentVersion")
+                        if (savedEtag.isNotBlank()) setRequestProperty("If-None-Match", savedEtag)
                     }
                     try {
-                        if (conn.responseCode == 404) return@runCatching emptyList()
-                        if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+                        val code = conn.responseCode
+                        if (code == 304) return@runCatching null
+                        if (code == 404) return@runCatching emptyList<Release>()
+                        if (code != 200) error("HTTP $code")
+                        val newEtag = conn.getHeaderField("ETag")?.trim().orEmpty()
+                        if (Prefs.isReady && newEtag.isNotBlank()) Prefs.updateChangelogEtag = newEtag
                         val raw = conn.inputStream.bufferedReader().use { it.readText() }
                         parseChangelogFromJson(raw, includePreReleases)
                     } finally {
@@ -371,7 +632,7 @@ object Updater {
             }
             changelogLoading.value = false
             result.onSuccess { list ->
-                changelog.value = list
+                if (list != null) changelog.value = list
                 changelogFetchedForPreRelease = includePreReleases
                 changelogError.value = ""
             }.onFailure {
@@ -400,33 +661,46 @@ object Updater {
         return best
     }
 
-    private fun fetchFromApi(): Release? {
+    private fun fetchFromApi(): Release? = (fetchFromApiOutcome("") as FetchOutcome.Ok).release
+
+    private fun fetchFromApiOutcome(etag: String): FetchOutcome {
         val conn = (URL(API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "Ark/$currentVersion")
+            if (etag.isNotBlank()) setRequestProperty("If-None-Match", etag)
         }
         try {
-            if (conn.responseCode == 404) return null
-            if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+            val code = conn.responseCode
+            if (code == 304) return FetchOutcome.NotModified
+            if (code == 404) return FetchOutcome.Ok(null, null)
+            if (code != 200) error("HTTP $code")
+            val newEtag = conn.getHeaderField("ETag")?.trim()
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            return parseReleaseJsonObject(json)
+            return FetchOutcome.Ok(parseReleaseJsonObject(json), newEtag)
         } finally {
             conn.disconnect()
         }
     }
 
-    private fun fetchFromReleasesApi(includePreReleases: Boolean): Release? {
+    private fun fetchFromReleasesApi(includePreReleases: Boolean, etag: String): FetchOutcome {
         val conn = (URL(API_LIST).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "Ark/$currentVersion")
+            if (etag.isNotBlank()) setRequestProperty("If-None-Match", etag)
         }
         try {
-            if (conn.responseCode == 404) return null
-            if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+            val code = conn.responseCode
+            if (code == 304) return FetchOutcome.NotModified
+            if (code == 404) return FetchOutcome.Ok(null, null)
+            if (code != 200) error("HTTP $code")
+            val newEtag = conn.getHeaderField("ETag")?.trim()
             val raw = conn.inputStream.bufferedReader().use { it.readText() }
-            return pickLatestReleaseFromJson(raw, includePreReleases, probeSize = ::probeApkSize)
+            return FetchOutcome.Ok(
+                pickLatestReleaseFromJson(raw, includePreReleases, probeSize = ::probeApkSize),
+                newEtag,
+            )
         } finally {
             conn.disconnect()
         }
@@ -455,7 +729,18 @@ object Updater {
         for (name in apkCandidateNames(Build.SUPPORTED_ABIS)) {
             val url = "$RELEASES/download/$rawTag/$name"
             val size = probeApkSize(url)
-            if (size != null) return Release(version, "", url, size, page)
+            if (size != null) {
+                val shaUrl = "$url.sha256"
+                val hasSha = probeApkSize(shaUrl) != null
+                return Release(
+                    version = version,
+                    notes = "",
+                    apkUrl = url,
+                    apkSize = size,
+                    page = page,
+                    sha256Url = if (hasSha) shaUrl else "",
+                )
+            }
         }
         return null
     }
@@ -518,9 +803,6 @@ object Updater {
         add("app-release.apk")
     }.distinct()
 
-    /**
-     * The APK built for this device's CPU, or the universal APK when only a universal build is published.
-     */
     internal fun pickAsset(apks: List<JSONObject>, abis: Array<String> = Build.SUPPORTED_ABIS): JSONObject? {
         for (name in apkCandidateNames(abis)) {
             apks.firstOrNull { it.optString("name") == name }?.let { return it }
@@ -561,7 +843,21 @@ object Updater {
         return false
     }
 
-    /** Downloads the release APK and hands it to the system installer. */
+    fun cancelDownload() {
+        val session = downloadSession ?: return
+        session.cancel()
+        downloadJob?.cancel()
+        downloadJob = null
+        downloadSession = null
+        isVerifying.value = false
+        speedBytesPerSec.longValue = 0L
+        etaSeconds.longValue = -1L
+        state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.IDLE
+        message.value = "Download paused. Tap Resume to continue.".t
+        refreshLocalArtifactState()
+    }
+
+    /** Downloads (or resumes), verifies SHA-256 + signing cert, and hands the APK to PackageInstaller. */
     fun install(activity: Context) {
         val rel = latest.value ?: return
         if (state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
@@ -573,191 +869,156 @@ object Updater {
             )
             return
         }
+        if (::ctx.isInitialized) {
+            runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
+        }
         message.value = ""
+        isVerifying.value = false
+        speedBytesPerSec.longValue = 0L
+        etaSeconds.longValue = -1L
+
+        val cachedApk = UpdateDownloader.apkFile(ctx)
+        val alreadyVerified = Prefs.isReady &&
+            Prefs.updateDownloadedVersion == rel.version &&
+            cachedApk.exists() && cachedApk.length() > 0L &&
+            (rel.apkSize <= 0L || cachedApk.length() == rel.apkSize)
+
+        if (alreadyVerified) {
+            state.value = UpdateState.INSTALLING
+            progress.floatValue = 1f
+            startInstallWatchdog()
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        verifySignature(cachedApk)
+                        commit(cachedApk)
+                    }
+                }
+                res.onFailure {
+                    cancelInstallWatchdog()
+                    Prefs.updateDownloadedVersion = ""
+                    Prefs.updateDownloadedSha256 = ""
+                    isReadyToInstall.value = false
+                    fail("Update failed: %s".t(it.message ?: it.javaClass.simpleName))
+                }
+            }
+            return
+        }
+
+        val resumedBytes = UpdateDownloader.resumableBytesFor(ctx, rel)
+        val freeBytes = UpdateDownloader.availableCacheBytes(ctx)
+        if (!UpdateDownloader.hasEnoughStorage(freeBytes, rel.apkSize, resumedBytes)) {
+            val need = UpdateDownloader.requiredStorageBytes(rel.apkSize, resumedBytes)
+            message.value = "Not enough free storage to download this update (need %s).".t(formatSize(ctx, need))
+            state.value = UpdateState.AVAILABLE
+            return
+        }
+
         state.value = UpdateState.DOWNLOADING
-        progress.floatValue = 0f
-        scope.launch {
+        if (resumedBytes > 0L && rel.apkSize > 0L) {
+            downloadedBytes.longValue = resumedBytes
+            totalBytes.longValue = rel.apkSize
+            progress.floatValue = (resumedBytes.toFloat() / rel.apkSize).coerceIn(0f, 1f)
+        } else {
+            downloadedBytes.longValue = 0L
+            totalBytes.longValue = rel.apkSize
+            progress.floatValue = 0f
+        }
+
+        val session = UpdateDownloader.Session()
+        downloadSession = session
+        downloadJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val apk = download(rel)
-                    verify(apk)
+                    val apk = UpdateDownloader.download(
+                        ctx = ctx,
+                        rel = rel,
+                        userAgent = "Ark/$currentVersion",
+                        session = session,
+                    ) { p ->
+                        scope.launch {
+                            downloadedBytes.longValue = p.downloadedBytes
+                            if (p.totalBytes > 0L) {
+                                totalBytes.longValue = p.totalBytes
+                                progress.floatValue = (p.downloadedBytes.toFloat() / p.totalBytes).coerceIn(0f, 1f)
+                            }
+                            speedBytesPerSec.longValue = p.speedBytesPerSec
+                            etaSeconds.longValue = p.etaSeconds
+                        }
+                    }
+                    scope.launch {
+                        isVerifying.value = true
+                        speedBytesPerSec.longValue = 0L
+                        etaSeconds.longValue = -1L
+                        progress.floatValue = 1f
+                    }
+                    val actualSha256 = verifyIntegrityAndSignature(apk, rel)
+                    if (Prefs.isReady) {
+                        Prefs.updateDownloadedVersion = rel.version
+                        Prefs.updateDownloadedSha256 = actualSha256
+                    }
+                    scope.launch {
+                        isVerifying.value = false
+                        isReadyToInstall.value = true
+                        verifiedSha256.value = actualSha256
+                        hasResumableDownload.value = false
+                        resumableBytes.longValue = 0L
+                    }
                     commit(apk)
                 }
             }
-            result.onSuccess { state.value = UpdateState.INSTALLING }
-                .onFailure { fail("Update failed: %s".t(it.message ?: it.javaClass.simpleName)) }
-        }
-    }
-
-    private const val DL_PARTS = 8
-    private const val DL_CHUNK = 4L * 1024 * 1024
-
-    private fun download(rel: Release): File {
-        val dir = File(ctx.cacheDir, "update").apply { mkdirs() }
-        val out = File(dir, "update.apk")
-        out.delete()
-        if (!downloadInParts(rel, out)) downloadWhole(rel, out)
-        if (rel.apkSize > 0 && out.length() != rel.apkSize) error("download incomplete".t)
-        return out
-    }
-
-    /** Follows GitHub's redirect chain and opens a GET connection, optionally for a byte range. */
-    private fun openRange(startUrl: String, from: Long = -1, to: Long = -1): HttpURLConnection {
-        var url = URL(startUrl)
-        repeat(8) {
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 15_000; readTimeout = 30_000
-                setRequestProperty("User-Agent", "Ark/$currentVersion")
-                if (from >= 0 && to >= from) setRequestProperty("Range", "bytes=$from-$to")
-            }
-            val code = conn.responseCode
-            if (code in 300..399) {
-                val loc = conn.getHeaderField("Location") ?: run { conn.disconnect(); error("HTTP $code") }
-                url = URL(url, loc)
-                conn.disconnect()
-                return@repeat
-            }
-            if (code != 200 && code != 206) { conn.disconnect(); error("HTTP $code") }
-            return conn
-        }
-        error("too many redirects")
-    }
-
-    /**
-     * Fetches the APK over up to 8 parallel ranged connections (4 MiB chunks) and drops any worker whose
-     * throughput falls below a third of the peer average after 5 seconds. Falls back to single-stream download
-     * if the server doesn't honour Range requests.
-     */
-    private fun downloadInParts(rel: Release, out: File): Boolean {
-        val probe = runCatching { openRange(rel.apkUrl, 0, 0) }.getOrNull() ?: return false
-        val total: Long
-        val directUrl: String
-        try {
-            if (probe.responseCode != 206) return false
-            val cr = probe.getHeaderField("Content-Range") ?: return false
-            total = cr.substringAfter('/', "").toLongOrNull()?.takeIf { it > DL_CHUNK } ?: return false
-            directUrl = probe.url.toString()
-        } finally {
-            probe.disconnect()
-        }
-
-        val queue = java.util.concurrent.ConcurrentLinkedDeque<LongRange>()
-        var pos = 0L
-        while (pos < total) {
-            val end = minOf(pos + DL_CHUNK - 1, total - 1)
-            queue.add(pos..end)
-            pos = end + 1
-        }
-
-        java.io.RandomAccessFile(out, "rw").use { it.setLength(total) }
-        val done = java.util.concurrent.atomic.AtomicLong(0)
-        val lastPct = java.util.concurrent.atomic.AtomicInteger(-1)
-        val aborted = java.util.concurrent.atomic.AtomicBoolean(false)
-        val errorRef = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
-        val startedAt = System.nanoTime()
-
-        val workers = Array(minOf(DL_PARTS, queue.size)) { idx ->
-            kotlin.concurrent.thread(name = "ark-upd-$idx") {
-                val buf = ByteArray(128 * 1024)
-                java.io.RandomAccessFile(out, "rw").use { raf ->
-                    while (!aborted.get()) {
-                        val range = queue.pollFirst() ?: break
-                        var cur = range.first
-                        val end = range.last
-                        var conn: HttpURLConnection? = null
-                        var droppedSlow = false
-                        try {
-                            conn = openRange(directUrl, cur, end)
-                            if (conn.responseCode != 206) {
-                                aborted.set(true)
-                                return@use
-                            }
-                            raf.seek(cur)
-                            val chunkStart = System.nanoTime()
-                            var chunkRead = 0L
-                            conn.inputStream.use { input ->
-                                while (!aborted.get() && cur <= end) {
-                                    val n = input.read(buf, 0, minOf(buf.size.toLong(), end - cur + 1).toInt())
-                                    if (n < 0) break
-                                    raf.write(buf, 0, n)
-                                    cur += n
-                                    chunkRead += n
-                                    val soFar = done.addAndGet(n.toLong())
-                                    val pct = (soFar * 100 / total).toInt().coerceIn(0, 100)
-                                    val prevPct = lastPct.get()
-                                    if (pct != prevPct && lastPct.compareAndSet(prevPct, pct)) {
-                                        val p = soFar.toFloat() / total
-                                        scope.launch { progress.floatValue = p }
-                                    }
-                                    val chunkSec = (System.nanoTime() - chunkStart) / 1e9
-                                    val totalSec = (System.nanoTime() - startedAt) / 1e9
-                                    if (chunkSec >= 5.0 && totalSec >= 5.0) {
-                                        val mine = chunkRead / chunkSec
-                                        val usual = (soFar / totalSec) / DL_PARTS
-                                        if (usual > 32 * 1024 && mine < usual / 3.0) {
-                                            droppedSlow = true
-                                            break
-                                        }
-                                    }
-                                }
-                            }
-                        } catch (t: Throwable) {
-                            if (cur <= end) queue.addFirst(cur..end)
-                            if (errorRef.get() == null) errorRef.set(t)
-                            break
-                        } finally {
-                            conn?.disconnect()
-                        }
-                        if (droppedSlow && cur <= end) {
-                            queue.addFirst(cur..end)
-                            break
-                        }
-                        if (cur <= end && !aborted.get()) {
-                            queue.addFirst(cur..end)
-                            break
-                        }
-                    }
+            downloadSession = null
+            downloadJob = null
+            isVerifying.value = false
+            result.onSuccess {
+                state.value = UpdateState.INSTALLING
+                startInstallWatchdog()
+            }.onFailure { err ->
+                if (err is DownloadCancelledException || session.cancelled.get()) {
+                    state.value = UpdateState.AVAILABLE
+                    message.value = "Download paused. Tap Resume to continue.".t
+                    refreshLocalArtifactState()
+                } else {
+                    refreshLocalArtifactState()
+                    fail("Update failed: %s".t(err.message ?: err.javaClass.simpleName))
                 }
             }
         }
-        workers.forEach { it.join() }
-
-        if (aborted.get() || queue.isNotEmpty() || done.get() != total) {
-            out.delete()
-            return false
-        }
-        return true
     }
 
-    private fun downloadWhole(rel: Release, out: File) {
-        val conn = openRange(rel.apkUrl)
-        try {
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: rel.apkSize
-            var lastPosted = -1
-            conn.inputStream.use { input ->
-                out.outputStream().use { output ->
-                    val buf = ByteArray(128 * 1024)
-                    var done = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                            if (pct != lastPosted) { lastPosted = pct; val p = done.toFloat() / total; scope.launch { progress.floatValue = p } }
-                        }
-                    }
-                }
+    private fun startInstallWatchdog() {
+        installWatchdogJob?.cancel()
+        installWatchdogJob = scope.launch {
+            delay(INSTALL_TIMEOUT_MS)
+            if (state.value == UpdateState.INSTALLING) {
+                state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.IDLE
+                message.value = "Tap Install update if the system dialog didn't appear.".t
+                refreshLocalArtifactState()
             }
-        } finally {
-            conn.disconnect()
         }
+    }
+
+    internal fun cancelInstallWatchdog() {
+        installWatchdogJob?.cancel()
+        installWatchdogJob = null
+    }
+
+    private fun verifyIntegrityAndSignature(apk: File, rel: Release): String {
+        val expectedSha = rel.sha256.trim().lowercase().ifEmpty {
+            val fileName = rel.apkUrl.substringAfterLast('/').substringBefore('?')
+            UpdateDownloader.fetchSha256(rel.sha256Url, fileName, "Ark/$currentVersion").orEmpty()
+        }
+        val actualSha = UpdateDownloader.computeFileSha256(apk)
+        if (expectedSha.isNotEmpty() && actualSha != expectedSha) {
+            apk.delete()
+            error("the download checksum didn't match".t)
+        }
+        verifySignature(apk)
+        return actualSha
     }
 
     /** Refuses an APK that isn't signed with the same key as this installed app (or the pinned release cert). */
-    private fun verify(apk: File) {
+    private fun verifySignature(apk: File) {
         val pm = ctx.packageManager
         @Suppress("DEPRECATION")
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
@@ -808,13 +1069,26 @@ object Updater {
         }
     }
 
+    internal fun onInstallAborted() {
+        cancelInstallWatchdog()
+        message.value = "Update cancelled. The verified update is ready to install again.".t
+        state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.IDLE
+        refreshLocalArtifactState()
+    }
+
     internal fun fail(msg: String) {
+        cancelInstallWatchdog()
         message.value = msg
         state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.ERROR
     }
 
     fun formatSize(context: Context, bytes: Long): String =
         if (bytes > 0L) Formatter.formatShortFileSize(context, bytes) else ""
+
+    fun formatSpeed(context: Context, bytesPerSec: Long): String =
+        UpdateDownloader.formatSpeed(context, bytesPerSec)
+
+    fun formatEta(seconds: Long): String = UpdateDownloader.formatEta(seconds)
 
     internal fun shouldNotify(version: String, notifiedVersion: String): Boolean =
         version.isNotBlank() && version != notifiedVersion
@@ -836,6 +1110,7 @@ object Updater {
     }
 
     private fun notifyAvailable(rel: Release) {
+        if (Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)) return
         if (Prefs.isReady && !shouldNotify(rel.version, Prefs.updateNotifiedVersion)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -844,6 +1119,19 @@ object Updater {
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).setAction(ACTION_SHOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val downloadIntent = PendingIntent.getActivity(
+            ctx, 1,
+            Intent(ctx, MainActivity::class.java).setAction(ACTION_DOWNLOAD_FROM_NOTIFY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val skipIntent = PendingIntent.getBroadcast(
+            ctx, 2,
+            Intent(ctx, UpdateReceiver::class.java)
+                .setAction(ACTION_SKIP_VERSION)
+                .setPackage(ctx.packageName)
+                .putExtra(EXTRA_VERSION, rel.version),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val sizeText = formatSize(ctx, rel.apkSize)
@@ -855,23 +1143,41 @@ object Updater {
             .setContentText(summary)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .addAction(android.app.Notification.Action.Builder(null, "Update".t, downloadIntent).build())
+            .addAction(android.app.Notification.Action.Builder(null, "Skip".t, skipIntent).build())
         if (notesExcerpt.isNotEmpty()) {
             b.setStyle(android.app.Notification.BigTextStyle().bigText("$summary\n$notesExcerpt"))
         }
-        nm.notify(0x41524B, b.build())
+        nm.notify(NOTIFY_ID, b.build())
         if (Prefs.isReady) Prefs.updateNotifiedVersion = rel.version
     }
 
     internal fun clearCachedReleaseOnInstall() {
+        cancelInstallWatchdog()
+        if (::ctx.isInitialized) UpdateDownloader.clearAll(ctx)
         if (Prefs.isReady) {
             Prefs.updateCachedRelease = ""
             Prefs.updateNotifiedVersion = ""
+            Prefs.updateDownloadedVersion = ""
+            Prefs.updateDownloadedSha256 = ""
+            Prefs.updateSkippedVersion = ""
         }
+        isReadyToInstall.value = false
+        verifiedSha256.value = ""
+        hasResumableDownload.value = false
+        resumableBytes.longValue = 0L
     }
 }
 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Updater.ACTION_SKIP_VERSION) {
+            Prefs.init(context.applicationContext)
+            Updater.init(context.applicationContext)
+            val version = intent.getStringExtra(Updater.EXTRA_VERSION).orEmpty()
+            if (version.isNotEmpty()) Updater.skipVersion(version)
+            return
+        }
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
@@ -880,7 +1186,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.clearCachedReleaseOnInstall()
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.fail("Update cancelled.".t)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.onInstallAborted()
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
                 Updater.fail("This install was signed with a different key. Uninstall it and install the APK from GitHub once.".t)
             else -> Updater.fail("Update failed (%s)".t(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: status))

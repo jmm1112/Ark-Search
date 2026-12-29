@@ -98,19 +98,55 @@ internal fun resolvePrivateScheme(
     privateThemePref: Int = Prefs.privateTheme,
 ): ColorScheme = if (isDarkNeutralPrivateTheme(privateThemePref)) ArkIncognitoDarkScheme else base
 
-internal fun privateTertiarySheetScheme(base: ColorScheme): ColorScheme = base.copy(
-    surface = base.tertiaryContainer,
-    onSurface = base.onTertiaryContainer,
-    onSurfaceVariant = base.onTertiaryContainer.copy(alpha = 0.72f),
-    surfaceContainer = base.tertiaryContainer,
-    surfaceContainerHigh = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, base.tertiary, 0.12f),
-    surfaceContainerHighest = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, base.tertiary, 0.16f),
-    primary = base.tertiary,
-    onPrimary = base.onTertiary,
-    primaryContainer = base.tertiary,
-    onPrimaryContainer = base.onTertiary,
-    outlineVariant = base.onTertiaryContainer.copy(alpha = 0.24f),
-)
+/**
+ * Resolves the background/content color pair for the private "Theme" mode search pill and bottom
+ * bar `+` button so the pill always stays clearly visible against [cs.tertiaryContainer], including
+ * dark themes where [unbrown] lifts `tertiaryContainer` up to match `tertiary`.
+ */
+internal fun privateTertiaryPillColors(cs: ColorScheme): Pair<Color, Color> {
+    val bg = cs.tertiaryContainer
+    val candidate = cs.tertiary
+    val candidateOn = cs.onTertiary
+    if (colorContrastRatio(candidate, bg) >= 3.0f && colorContrastRatio(candidate, candidateOn) >= 4.5f) {
+        return candidate to candidateOn
+    }
+    val darkInk = Color(0xFF141416)
+    fun bestInk(surface: Color): Color {
+        val w = colorContrastRatio(surface, Color.White)
+        val d = colorContrastRatio(surface, darkInk)
+        return when {
+            w >= d && w >= 4.5f -> Color.White
+            d >= 4.5f -> darkInk
+            else -> if (w >= colorContrastRatio(surface, Color.Black)) Color.White else Color.Black
+        }
+    }
+    for (t in floatArrayOf(0.85f, 0.92f, 1.0f)) {
+        val pillBg = androidx.compose.ui.graphics.lerp(bg, cs.onTertiaryContainer, t)
+        val pillFg = bestInk(pillBg)
+        if (colorContrastRatio(pillBg, bg) >= 3.0f && colorContrastRatio(pillBg, pillFg) >= 4.5f) {
+            return pillBg to pillFg
+        }
+    }
+    val fallbackBg = cs.onTertiaryContainer
+    return fallbackBg to bestInk(fallbackBg)
+}
+
+internal fun privateTertiarySheetScheme(base: ColorScheme): ColorScheme {
+    val (pillBg, pillFg) = privateTertiaryPillColors(base)
+    return base.copy(
+        surface = base.tertiaryContainer,
+        onSurface = base.onTertiaryContainer,
+        onSurfaceVariant = base.onTertiaryContainer.copy(alpha = 0.72f),
+        surfaceContainer = base.tertiaryContainer,
+        surfaceContainerHigh = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, pillBg, 0.14f),
+        surfaceContainerHighest = androidx.compose.ui.graphics.lerp(base.tertiaryContainer, pillBg, 0.20f),
+        primary = pillBg,
+        onPrimary = pillFg,
+        primaryContainer = pillBg,
+        onPrimaryContainer = pillFg,
+        outlineVariant = base.onTertiaryContainer.copy(alpha = 0.24f),
+    )
+}
 
 internal fun resolvePrivateSheetScheme(
     base: ColorScheme,

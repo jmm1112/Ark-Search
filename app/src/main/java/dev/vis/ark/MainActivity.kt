@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity(), Host {
         ): Boolean = !isChangingConfigurations && !keepActive && !leftViaUserHint && screenInteractive && !hasOpenTabs
 
         private val LINK_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH, Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT)
-        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_AUDIO_PLAYER, ACTION_OPEN_VIDEO_PLAYER, dev.vis.ark.update.Updater.ACTION_SHOW)
+        private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_AUDIO_PLAYER, ACTION_OPEN_VIDEO_PLAYER, dev.vis.ark.update.Updater.ACTION_SHOW, dev.vis.ark.update.Updater.ACTION_DOWNLOAD_FROM_NOTIFY)
     }
 
     /** Reference-counted system sheets opened by Ark (file picker, camera, voice, permissions, print, passkey) so returning from them does not trigger a background lock. */
@@ -745,6 +745,13 @@ class MainActivity : ComponentActivity(), Host {
                 }
             }
             dev.vis.ark.update.Updater.ACTION_SHOW -> pendingUpdate = true
+            dev.vis.ark.update.Updater.ACTION_DOWNLOAD_FROM_NOTIFY -> {
+                pendingUpdate = true
+                dev.vis.ark.update.Updater.init(this)
+                if (packageManager.canRequestPackageInstalls()) {
+                    dev.vis.ark.update.Updater.install(this)
+                }
+            }
             ACTION_OPEN_AUDIO_PLAYER -> pendingAudioPlayer = true
             ACTION_OPEN_VIDEO_PLAYER -> pendingVideoPlayer = true
             ACTION_NEW_TAB -> pendingSearch = ""

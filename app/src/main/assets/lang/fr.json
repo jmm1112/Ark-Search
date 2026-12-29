@@ -2437,5 +2437,22 @@
   "Sent": "Envoyé",
   "Cookies": "Cookies",
   "Local storage": "Stockage local",
-  "Session storage": "Stockage de session"
+  "Session storage": "Stockage de session",
+  "Ark %s is skipped": "Ark %s est ignorée",
+  "Notifications for this version are muted.": "Les notifications pour cette version sont désactivées.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Vérifie automatiquement les versions sur GitHub en arrière-plan et à l'ouverture d'Ark. Vous recevez une notification dès qu'une nouvelle version est disponible.",
+  "Only check on Wi‑Fi": "Vérifier uniquement en Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Exécuter les vérifications automatiques uniquement sur les réseaux Wi‑Fi illimités.",
+  "Ready to install": "Prêt à installer",
+  "Verifying checksum…": "Vérification de la somme de contrôle…",
+  "%s left": "%s restant",
+  "Checksum verified": "Somme vérifiée",
+  "Install update": "Installer la mise à jour",
+  "Resume download": "Reprendre le téléchargement",
+  "Skip": "Ignorer",
+  "Download paused. Tap Resume to continue.": "Téléchargement en pause. Appuyez sur Reprendre pour continuer.",
+  "Not enough free storage to download this update (need %s).": "Espace libre insuffisant pour télécharger cette mise à jour (%s requis).",
+  "Tap Install update if the system dialog didn't appear.": "Appuyez sur Installer la mise à jour si la boîte de dialogue système n'est pas apparue.",
+  "the download checksum didn't match": "la somme de contrôle du téléchargement ne correspond pas",
+  "Update cancelled. The verified update is ready to install again.": "Mise à jour annulée. La mise à jour vérifiée est prête à être réinstallée."
 }

@@ -202,7 +202,8 @@ fun VoiceSearchOverlay(
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    val dark = isAppDark()
+    val darkNeutralPrivate = request.private && isDarkNeutralPrivateTheme(Prefs.privateTheme)
+    val dark = isAppDark() || darkNeutralPrivate
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 

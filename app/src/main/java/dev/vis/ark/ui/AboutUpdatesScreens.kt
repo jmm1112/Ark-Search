@@ -657,12 +657,15 @@ fun UpdatesScreen(
     val rel = Updater.latest.value
     val autoCheckOn = Prefs.autoUpdate
     val preReleaseOn = Prefs.updateIncludePreRelease
+    val wifiOnlyOn = Prefs.updateWifiOnly
+    val skippedVer = Prefs.updateSkippedVersion
     val needsNotify = Build.VERSION.SDK_INT >= 33 && autoCheckOn && !hasNotifyPerm
     val hasUpdate = state == UpdateState.AVAILABLE ||
         state == UpdateState.DOWNLOADING ||
         state == UpdateState.INSTALLING
 
-    LaunchedEffect(autoCheckOn) {
+    LaunchedEffect(autoCheckOn, wifiOnlyOn) {
+        Updater.syncBackgroundSchedule()
         if (autoCheckOn) Updater.checkIfDue()
     }
 
@@ -733,6 +736,9 @@ fun UpdatesScreen(
                                     "Pre-release".t,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = hi.cardFg,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
@@ -749,7 +755,7 @@ fun UpdatesScreen(
                         )
                         Spacer(Modifier.height(16.dp))
                         if (hasUpdate) {
-                            UpdateAction(onOpenPage = onOpenPage, highlighted = true)
+                            UpdateAction(onOpenPage = onOpenPage, highlighted = true, centered = true)
                         } else {
                             Button(
                                 onClick = { Updater.check() },
@@ -759,7 +765,12 @@ fun UpdatesScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("updates_check_now_button"),
                             ) {
-                                Text(if (state == UpdateState.CHECKING) "Checking for updates…".t else "Check now".t)
+                                Text(
+                                    if (state == UpdateState.CHECKING) "Checking for updates…".t else "Check now".t,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         if (state == UpdateState.ERROR && Updater.message.value.isNotEmpty()) {
@@ -775,6 +786,65 @@ fun UpdatesScreen(
                                 modifier = Modifier.testTag("updates_error_releases_button"),
                             ) {
                                 Text("GitHub Releases".t)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (skippedVer.isNotBlank() && !hasUpdate) {
+                item(key = "updates_skipped_banner") {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = segmentShape(0, 1),
+                        color = cs.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth().testTag("updates_skipped_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MIcon(
+                                    Sym.SkipNext,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = cs.primary,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Ark %s is skipped".t(skippedVer),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onSurface,
+                                    )
+                                    Text(
+                                        "Notifications for this version are muted.".t,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    Updater.clearSkippedVersion()
+                                    toggleVersion++
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("updates_restore_skipped_button"),
+                            ) {
+                                Text(
+                                    "Restore".t,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -798,26 +868,42 @@ fun UpdatesScreen(
 
             // Update settings
             item(key = "updates_settings_label") { SectionLabel("Update settings".t) }
-            val settingsCount = if (needsNotify) 3 else 2
+            val settingsCount = if (needsNotify) 4 else 3
             item(key = "updates_auto_toggle") {
                 ToggleRow(
                     title = "Automatic update checks".t,
                     checked = autoCheckOn,
                     index = 0,
                     count = settingsCount,
-                    subtitle = "Checks GitHub releases automatically when you open Ark. You get a notification when a new version is out.".t,
+                    subtitle = "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.".t,
                     modifier = Modifier.testTag("updates_auto_toggle"),
                 ) {
                     Prefs.autoUpdate = it
                     toggleVersion++
+                    Updater.syncBackgroundSchedule()
                     if (it) Updater.checkIfDue()
+                }
+            }
+            item(key = "updates_wifi_toggle") {
+                ToggleRow(
+                    title = "Only check on Wi‑Fi".t,
+                    checked = wifiOnlyOn,
+                    index = 1,
+                    count = settingsCount,
+                    subtitle = "Run automatic update checks only on unmetered Wi‑Fi networks.".t,
+                    modifier = Modifier.testTag("updates_wifi_only_toggle"),
+                ) {
+                    Prefs.updateWifiOnly = it
+                    toggleVersion++
+                    Updater.syncBackgroundSchedule()
+                    if (Prefs.autoUpdate) Updater.checkIfDue()
                 }
             }
             item(key = "updates_prerelease_toggle") {
                 ToggleRow(
                     title = "Include pre-release builds".t,
                     checked = preReleaseOn,
-                    index = 1,
+                    index = 2,
                     count = settingsCount,
                     subtitle = "Receive beta and preview releases before they become stable.".t,
                     modifier = Modifier.testTag("updates_prerelease_toggle"),
@@ -830,7 +916,7 @@ fun UpdatesScreen(
             if (needsNotify) {
                 item(key = "updates_notify_row") {
                     Surface(
-                        shape = segmentShape(2, settingsCount),
+                        shape = segmentShape(3, settingsCount),
                         color = cs.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
@@ -843,6 +929,7 @@ fun UpdatesScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
+                            Spacer(Modifier.width(8.dp))
                             TextButton(
                                 onClick = {
                                     activity?.ownSheet(true)
@@ -851,7 +938,12 @@ fun UpdatesScreen(
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("updates_allow_notify_button"),
                             ) {
-                                Text("Allow".t)
+                                Text(
+                                    "Allow".t,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

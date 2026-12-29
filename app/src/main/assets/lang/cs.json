@@ -2437,5 +2437,22 @@
   "Sent": "Odesláno",
   "Cookies": "Cookies",
   "Local storage": "Místní úložiště",
-  "Session storage": "Úložiště relace"
+  "Session storage": "Úložiště relace",
+  "Ark %s is skipped": "Ark %s je přeskočen",
+  "Notifications for this version are muted.": "Oznámení pro tuto verzi jsou ztlumena.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Automaticky kontroluje vydání na GitHubu na pozadí a při otevření Arku. Když vyjde nová verze, dostanete oznámení.",
+  "Only check on Wi‑Fi": "Kontrolovat jen přes Wi‑Fi",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Automatické kontroly aktualizací spouštět jen v neomezených sítích Wi‑Fi.",
+  "Ready to install": "Připraveno k instalaci",
+  "Verifying checksum…": "Ověřování kontrolního součtu…",
+  "%s left": "zbývá %s",
+  "Checksum verified": "Kontrolní součet ověřen",
+  "Install update": "Nainstalovat aktualizaci",
+  "Resume download": "Obnovit stahování",
+  "Skip": "Přeskočit",
+  "Download paused. Tap Resume to continue.": "Stahování pozastaveno. Klepnutím na Obnovit pokračujte.",
+  "Not enough free storage to download this update (need %s).": "Pro stažení aktualizace není dostatek volného místa (potřeba %s).",
+  "Tap Install update if the system dialog didn't appear.": "Pokud se systémové okno nezobrazilo, klepněte na Nainstalovat aktualizaci.",
+  "the download checksum didn't match": "kontrolní součet staženého souboru nesouhlasí",
+  "Update cancelled. The verified update is ready to install again.": "Aktualizace zrušena. Ověřená aktualizace je znovu připravena k instalaci."
 }

@@ -926,7 +926,19 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         toggle = { Prefs.autoUpdate },
         onToggle = { on, _ ->
             Prefs.autoUpdate = on
+            dev.vis.ark.update.Updater.syncBackgroundSchedule()
             if (on) dev.vis.ark.update.Updater.checkIfDue()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Only check on Wi‑Fi".t, subtitle = "Updates".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "wifi wi-fi unmetered metered mobile data update check background",
+        directScreen = Screen.Updates, englishTitle = "Only check on Wi-Fi",
+        toggle = { Prefs.updateWifiOnly },
+        onToggle = { on, _ ->
+            Prefs.updateWifiOnly = on
+            dev.vis.ark.update.Updater.syncBackgroundSchedule()
+            if (Prefs.autoUpdate) dev.vis.ark.update.Updater.checkIfDue()
         },
     ))
     add(SettingsSearchEntry(

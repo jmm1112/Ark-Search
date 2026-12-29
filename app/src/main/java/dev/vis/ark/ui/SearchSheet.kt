@@ -307,10 +307,11 @@ fun SearchSheetContent(
     }
 
     val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
-    val incognitoPill = if (darkNeutralPrivate) Color(0xFF2F2F33) else cs.tertiary
-    val incognitoFieldText = if (darkNeutralPrivate) Color.White else cs.onTertiary
-    val incognitoFg = if (darkNeutralPrivate) Color(0xFFD5D5DB) else cs.onTertiary
-    val incognitoPillMuted = if (darkNeutralPrivate) Color(0xFF9C9CA6) else cs.onTertiary.copy(alpha = 0.72f)
+    val (themePrivatePill, themePrivateOnPill) = privateTertiaryPillColors(cs)
+    val incognitoPill = if (darkNeutralPrivate) Color(0xFF2F2F33) else themePrivatePill
+    val incognitoFieldText = if (darkNeutralPrivate) Color.White else themePrivateOnPill
+    val incognitoFg = if (darkNeutralPrivate) Color(0xFFD5D5DB) else themePrivateOnPill
+    val incognitoPillMuted = if (darkNeutralPrivate) Color(0xFF9C9CA6) else themePrivateOnPill.copy(alpha = 0.72f)
     val incognitoBodyMuted = if (darkNeutralPrivate) Color(0xFF9C9CA6) else cs.onTertiaryContainer.copy(alpha = 0.78f)
 
     val pillColor by animateColorAsState(
@@ -454,7 +455,7 @@ fun SearchSheetContent(
                                         contentDescription = "Browser agent".t,
                                         modifier = Modifier.size(24.dp),
                                         tint = if (agentMode && private) {
-                                            if (darkNeutralPrivate) cs.primary else cs.onTertiary
+                                            if (darkNeutralPrivate) cs.primary else themePrivateOnPill
                                         } else {
                                             iconTint
                                         },
@@ -542,7 +543,7 @@ fun SearchSheetContent(
             ) {
                 val agentHeaderTint = when {
                     private && darkNeutralPrivate -> Color(0xFFD5D5DB)
-                    private -> cs.tertiary
+                    private -> themePrivatePill
                     else -> cs.primary
                 }
                 Row(

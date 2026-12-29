@@ -2437,5 +2437,22 @@
   "Sent": "Gönderilen",
   "Cookies": "Çerezler",
   "Local storage": "Yerel depolama",
-  "Session storage": "Oturum depolaması"
+  "Session storage": "Oturum depolaması",
+  "Ark %s is skipped": "Ark %s atlandı",
+  "Notifications for this version are muted.": "Bu sürüm için bildirimler sessize alındı.",
+  "Checks GitHub releases automatically in the background and when you open Ark. You get a notification when a new version is out.": "Arka planda ve Ark açıldığında GitHub sürümlerini otomatik kontrol eder. Yeni bir sürüm çıktığında bildirim alırsınız.",
+  "Only check on Wi‑Fi": "Yalnızca Wi‑Fi ile kontrol et",
+  "Run automatic update checks only on unmetered Wi‑Fi networks.": "Otomatik güncelleme kontrollerini yalnızca sınırsız Wi‑Fi ağlarında çalıştır.",
+  "Ready to install": "Yüklemeye hazır",
+  "Verifying checksum…": "Sağlama toplamı doğrulanıyor…",
+  "%s left": "%s kaldı",
+  "Checksum verified": "Sağlama doğrulandı",
+  "Install update": "Güncellemeyi yükle",
+  "Resume download": "İndirmeyi sürdür",
+  "Skip": "Atla",
+  "Download paused. Tap Resume to continue.": "İndirme duraklatıldı. Devam etmek için Sürdür'e dokunun.",
+  "Not enough free storage to download this update (need %s).": "Bu güncellemeyi indirmek için yeterli boş alan yok (%s gerekli).",
+  "Tap Install update if the system dialog didn't appear.": "Sistem penceresi görünmediyse Güncellemeyi yükle'ye dokunun.",
+  "the download checksum didn't match": "indirme sağlama toplamı eşleşmedi",
+  "Update cancelled. The verified update is ready to install again.": "Güncelleme iptal edildi. Doğrulanmış güncelleme yeniden yüklemeye hazır."
 }

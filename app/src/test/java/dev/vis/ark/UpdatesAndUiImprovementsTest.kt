@@ -284,6 +284,60 @@ class UpdatesAndUiImprovementsTest {
         assertEquals("2026-12-26", Updater.formatReleaseDate("2026-12-26-invalid"))
     }
 
+    @Test
+    fun updaterParsesSha256AndVerifiesPortabilityOfSyncAndBackupPrefs() {
+        val hash = "a".repeat(64)
+        val other = "b".repeat(64)
+        assertEquals(hash, dev.vis.ark.update.UpdateDownloader.parseSha256Text("$hash  Ark-arm64-v8a.apk\n", "Ark-arm64-v8a.apk"))
+        assertEquals(hash, dev.vis.ark.update.UpdateDownloader.parseSha256Text("$other  other.apk\n$hash *Ark-arm64-v8a.apk\n", "Ark-arm64-v8a.apk"))
+        assertEquals(hash, dev.vis.ark.update.UpdateDownloader.parseSha256Text(hash.uppercase(), "Ark-arm64-v8a.apk"))
+        assertNull(dev.vis.ark.update.UpdateDownloader.parseSha256Text("not-a-hash  Ark.apk", "Ark.apk"))
+        assertNull(dev.vis.ark.update.UpdateDownloader.parseSha256Text(""))
+
+        // Portable prefs (included in Local Sync & encrypted .arkbackup)
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("autoUpdate"))
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateIncludePreRelease"))
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateWifiOnly"))
+        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateSkippedVersion"))
+
+        // Device-local updater cache/bookkeeping (excluded from sync & backup)
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateEtag"))
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateEtagChannel"))
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateChangelogEtag"))
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateDownloadedVersion"))
+        assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateDownloadedSha256"))
+    }
+
+    @Test
+    fun updaterResumeStateStorageCheckEtaAndSkippedVersionLogicWork() {
+        val state = dev.vis.ark.update.ResumeState(
+            version = "1.3.6",
+            url = "https://github.com/jmm1112/Ark-Search/releases/download/v1.3.6/Ark-arm64-v8a.apk",
+            total = 84_000_000L,
+            mode = "parts",
+            completedChunks = setOf(0, 2, 5),
+        )
+        val encoded = dev.vis.ark.update.UpdateDownloader.encodeResumeState(state)
+        assertEquals(state, dev.vis.ark.update.UpdateDownloader.decodeResumeState(encoded))
+        assertNull(dev.vis.ark.update.UpdateDownloader.decodeResumeState("{}"))
+
+        assertFalse(dev.vis.ark.update.UpdateDownloader.hasEnoughStorage(availableBytes = 100L * 1024 * 1024, apkSize = 80L * 1024 * 1024))
+        assertTrue(dev.vis.ark.update.UpdateDownloader.hasEnoughStorage(availableBytes = 250L * 1024 * 1024, apkSize = 80L * 1024 * 1024))
+        assertTrue(dev.vis.ark.update.UpdateDownloader.hasEnoughStorage(availableBytes = 110L * 1024 * 1024, apkSize = 80L * 1024 * 1024, alreadyDownloaded = 70L * 1024 * 1024))
+
+        assertEquals("", Updater.formatEta(-1L))
+        assertEquals("45s", Updater.formatEta(45L))
+        assertEquals("2m 5s", Updater.formatEta(125L))
+        assertEquals("1h 10m", Updater.formatEta(4200L))
+
+        val rel = Release("1.3.6", "notes", "https://example.com/a.apk", 100L, "https://example.com", sha256 = "c".repeat(64))
+        assertEquals(rel, Updater.decodeReleaseJson(Updater.encodeReleaseJson(rel)))
+        assertTrue(Updater.isSkippedVersion("v1.3.6", "1.3.6"))
+        assertFalse(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.6"))
+        assertTrue(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.6", ignoreSkipped = true))
+        assertTrue(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.4"))
+    }
+
     // ------------------------------------------------------------------ Independent Interface Text Scaling
 
     @Test
