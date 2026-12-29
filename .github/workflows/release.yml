@@ -1,0 +1,49 @@
+name: Build & Sign Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Decode Keystore & Configure Signing
+        run: |
+          mkdir -p ~/.ark-signing
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > ~/.ark-signing/release.keystore
+          cat <<EOF > ~/.ark-signing/signing.properties
+          new.store=/home/runner/.ark-signing/release.keystore
+          new.alias=${{ secrets.KEY_ALIAS }}
+          new.pass=${{ secrets.KEY_PASSWORD }}
+          EOF
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
+
+      - name: Prepare Release Assets
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Ark.apk
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Ark-arm64-v8a.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/build/outputs/apk/release/Ark.apk
+            app/build/outputs/apk/release/Ark-arm64-v8a.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
