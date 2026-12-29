@@ -252,6 +252,13 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/releases
+
       - name: Download verified APK artifact
         uses: actions/download-artifact@v4
         with:
@@ -270,8 +277,31 @@ jobs:
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
+          if [[ "$TAG_NAME" =~ ^v[0-9A-Za-z._-]+$ && -s "docs/releases/${TAG_NAME}.md" ]]; then
+            cp "docs/releases/${TAG_NAME}.md" release-body.md
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+            echo "Using curated release notes from docs/releases/${TAG_NAME}.md"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+            echo "No release notes file found for ${TAG_NAME}; falling back to auto-generated notes."
+          fi
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (with curated notes)
+        if: steps.meta.outputs.has_notes == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ env.APK_ASSET_NAME }}
+            dist/${{ env.APK_ASSET_NAME }}.sha256
+          body_path: release-body.md
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish GitHub Release (auto-generated notes)
+        if: steps.meta.outputs.has_notes != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
