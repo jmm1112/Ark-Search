@@ -25,6 +25,7 @@ internal data class ResumeState(
     val total: Long,
     val mode: String, // "parts" or "whole"
     val completedChunks: Set<Int>,
+    val partialChunks: Map<Int, Long> = emptyMap(), // chunkIdx -> bytes written within chunk
 )
 
 internal class DownloadCancelledException : RuntimeException("Download paused")
@@ -62,6 +63,12 @@ internal object UpdateDownloader {
     fun partFile(ctx: Context): File = File(updateDir(ctx), PART_FILE)
 
     fun stateFile(ctx: Context): File = File(updateDir(ctx), STATE_FILE)
+
+    internal fun apkFileInDir(dir: File): File = File(dir, APK_FILE)
+
+    internal fun partFileInDir(dir: File): File = File(dir, PART_FILE)
+
+    internal fun stateFileInDir(dir: File): File = File(dir, STATE_FILE)
 
     internal fun parseSha256Text(raw: String, expectedFileName: String? = null): String? {
         val lines = raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -115,12 +122,19 @@ internal object UpdateDownloader {
     internal fun encodeResumeState(state: ResumeState): String {
         val arr = JSONArray()
         state.completedChunks.sorted().forEach { arr.put(it) }
+        val partials = JSONObject()
+        state.partialChunks.toSortedMap().forEach { (idx, bytes) ->
+            if (idx >= 0 && bytes > 0L && idx !in state.completedChunks) {
+                partials.put(idx.toString(), bytes)
+            }
+        }
         return JSONObject()
             .put("version", state.version)
             .put("url", state.url)
             .put("total", state.total)
             .put("mode", state.mode)
             .put("completedChunks", arr)
+            .put("partialChunks", partials)
             .toString()
     }
 
@@ -139,45 +153,75 @@ internal object UpdateDownloader {
                 val idx = arr.optInt(i, -1)
                 if (idx >= 0) done += idx
             }
-            ResumeState(version = version, url = url, total = total, mode = mode, completedChunks = done)
+            val partialObj = o.optJSONObject("partialChunks")
+            val partial = mutableMapOf<Int, Long>()
+            if (partialObj != null) {
+                val keys = partialObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val idx = k.toIntOrNull() ?: continue
+                    val bytes = partialObj.optLong(k, 0L)
+                    if (idx >= 0 && bytes > 0L && idx !in done) {
+                        partial[idx] = bytes
+                    }
+                }
+            }
+            ResumeState(version = version, url = url, total = total, mode = mode, completedChunks = done, partialChunks = partial)
         }.getOrNull()
     }
 
-    fun readResumeState(ctx: Context): ResumeState? {
-        val f = stateFile(ctx)
+    fun readResumeState(ctx: Context): ResumeState? = readResumeStateInDir(updateDir(ctx))
+
+    internal fun readResumeStateInDir(dir: File): ResumeState? {
+        val f = stateFileInDir(dir)
         if (!f.exists()) return null
         return runCatching { decodeResumeState(f.readText()) }.getOrNull()
     }
 
-    fun resumableBytesFor(ctx: Context, rel: Release): Long {
-        val part = partFile(ctx)
-        val st = readResumeState(ctx) ?: return 0L
+    internal fun computeResumablePartBytes(state: ResumeState): Long {
+        if (state.total <= 0L) return 0L
+        val totalChunks = ((state.total + DL_CHUNK - 1) / DL_CHUNK).toInt()
+        var bytes = 0L
+        for (idx in state.completedChunks) {
+            if (idx in 0 until totalChunks) {
+                val start = idx.toLong() * DL_CHUNK
+                val end = minOf(start + DL_CHUNK - 1, state.total - 1)
+                bytes += (end - start + 1)
+            }
+        }
+        for ((idx, written) in state.partialChunks) {
+            if (idx in 0 until totalChunks && idx !in state.completedChunks && written > 0L) {
+                val start = idx.toLong() * DL_CHUNK
+                val end = minOf(start + DL_CHUNK - 1, state.total - 1)
+                val chunkLen = end - start + 1
+                bytes += written.coerceIn(0L, chunkLen - 1)
+            }
+        }
+        return bytes.coerceIn(0L, state.total)
+    }
+
+    fun resumableBytesFor(ctx: Context, rel: Release): Long = resumableBytesForDir(updateDir(ctx), rel)
+
+    internal fun resumableBytesForDir(dir: File, rel: Release): Long {
+        val part = partFileInDir(dir)
+        val st = readResumeStateInDir(dir) ?: return 0L
         if (!part.exists() || st.version != rel.version || st.url != rel.apkUrl) return 0L
         return if (st.mode == "parts") {
-            val totalChunks = ((st.total + DL_CHUNK - 1) / DL_CHUNK).toInt()
-            var bytes = 0L
-            for (idx in st.completedChunks) {
-                if (idx in 0 until totalChunks) {
-                    val start = idx.toLong() * DL_CHUNK
-                    val end = minOf(start + DL_CHUNK - 1, st.total - 1)
-                    bytes += (end - start + 1)
-                }
-            }
-            bytes.coerceIn(0L, st.total)
+            computeResumablePartBytes(st)
         } else {
             part.length().coerceIn(0L, st.total)
         }
     }
 
-    private fun saveResumeState(ctx: Context, state: ResumeState) {
+    private fun saveResumeStateInDir(dir: File, state: ResumeState) {
         runCatching {
-            val dir = updateDir(ctx).apply { mkdirs() }
+            dir.mkdirs()
             val tmp = File(dir, "$STATE_FILE.tmp")
             FileOutputStream(tmp).use { out ->
                 out.write(encodeResumeState(state).toByteArray(Charsets.UTF_8))
                 out.fd.sync()
             }
-            val dst = stateFile(ctx)
+            val dst = stateFileInDir(dir)
             if (!tmp.renameTo(dst)) {
                 dst.writeText(encodeResumeState(state))
                 tmp.delete()
@@ -185,10 +229,12 @@ internal object UpdateDownloader {
         }
     }
 
-    fun clearPartFiles(ctx: Context) {
-        runCatching { partFile(ctx).delete() }
-        runCatching { stateFile(ctx).delete() }
-        runCatching { File(updateDir(ctx), "$STATE_FILE.tmp").delete() }
+    fun clearPartFiles(ctx: Context) = clearPartFilesInDir(updateDir(ctx))
+
+    internal fun clearPartFilesInDir(dir: File) {
+        runCatching { partFileInDir(dir).delete() }
+        runCatching { stateFileInDir(dir).delete() }
+        runCatching { File(dir, "$STATE_FILE.tmp").delete() }
     }
 
     fun clearAll(ctx: Context) {
@@ -293,16 +339,24 @@ internal object UpdateDownloader {
         userAgent: String,
         session: Session,
         onProgress: (DownloadProgress) -> Unit,
-    ): File {
-        val dir = updateDir(ctx).apply { mkdirs() }
-        val part = partFile(ctx)
-        val out = apkFile(ctx)
+    ): File = downloadToDir(updateDir(ctx), rel, userAgent, session, onProgress)
 
-        val existingState = readResumeState(ctx)
+    internal fun downloadToDir(
+        dir: File,
+        rel: Release,
+        userAgent: String,
+        session: Session,
+        onProgress: (DownloadProgress) -> Unit,
+    ): File {
+        dir.mkdirs()
+        val part = partFileInDir(dir)
+        val out = apkFileInDir(dir)
+
+        val existingState = readResumeStateInDir(dir)
         val canReusePart = part.exists() && existingState != null &&
             existingState.version == rel.version && existingState.url == rel.apkUrl
         if (!canReusePart) {
-            clearPartFiles(ctx)
+            clearPartFilesInDir(dir)
         }
         out.delete()
 
@@ -311,22 +365,28 @@ internal object UpdateDownloader {
         } else {
             emptySet()
         }
+        val partialParts = if (canReusePart && existingState?.mode == "parts") {
+            existingState.partialChunks
+        } else {
+            emptyMap()
+        }
         val expectedTotal = if (canReusePart) existingState!!.total else rel.apkSize
 
         val partsOk = downloadInParts(
-            ctx = ctx,
+            dir = dir,
             rel = rel,
             part = part,
             userAgent = userAgent,
             session = session,
             previousDoneChunks = completedParts,
+            previousPartialChunks = partialParts,
             previousTotal = expectedTotal,
             onProgress = onProgress,
         )
         if (session.cancelled.get()) throw DownloadCancelledException()
         if (!partsOk) {
             downloadWhole(
-                ctx = ctx,
+                dir = dir,
                 rel = rel,
                 part = part,
                 userAgent = userAgent,
@@ -337,7 +397,7 @@ internal object UpdateDownloader {
             if (session.cancelled.get()) throw DownloadCancelledException()
         }
         if (rel.apkSize > 0 && part.length() != rel.apkSize) {
-            clearPartFiles(ctx)
+            clearPartFilesInDir(dir)
             error("download incomplete")
         }
         if (out.exists()) out.delete()
@@ -345,17 +405,18 @@ internal object UpdateDownloader {
             part.copyTo(out, overwrite = true)
             part.delete()
         }
-        runCatching { stateFile(ctx).delete() }
+        runCatching { stateFileInDir(dir).delete() }
         return out
     }
 
     private fun downloadInParts(
-        ctx: Context,
+        dir: File,
         rel: Release,
         part: File,
         userAgent: String,
         session: Session,
         previousDoneChunks: Set<Int>,
+        previousPartialChunks: Map<Int, Long>,
         previousTotal: Long,
         onProgress: (DownloadProgress) -> Unit,
     ): Boolean {
@@ -373,42 +434,81 @@ internal object UpdateDownloader {
         }
 
         val totalChunks = ((total + DL_CHUNK - 1) / DL_CHUNK).toInt()
-        val validPrevDone = if (previousTotal == total && part.length() == total) {
+        val hasMatchingPartFile = previousTotal == total && part.length() == total
+        val validPrevDone = if (hasMatchingPartFile) {
             previousDoneChunks.filter { it in 0 until totalChunks }.toSet()
         } else {
             emptySet()
         }
+        val validPrevPartial = if (hasMatchingPartFile) {
+            buildMap {
+                for ((idx, written) in previousPartialChunks) {
+                    if (idx in 0 until totalChunks && idx !in validPrevDone && written > 0L) {
+                        val chunkStart = idx.toLong() * DL_CHUNK
+                        val chunkEnd = minOf(chunkStart + DL_CHUNK - 1, total - 1)
+                        val chunkLen = chunkEnd - chunkStart + 1
+                        val clamped = written.coerceIn(0L, chunkLen - 1)
+                        if (clamped > 0L) put(idx, clamped)
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
 
         val doneChunks = ConcurrentHashMap.newKeySet<Int>().apply { addAll(validPrevDone) }
+        val partialChunks = ConcurrentHashMap<Int, Long>().apply { putAll(validPrevPartial) }
         val queue = ConcurrentLinkedDeque<Triple<Int, Long, Long>>()
         var initialBytes = 0L
         for (idx in 0 until totalChunks) {
-            val start = idx.toLong() * DL_CHUNK
-            val end = minOf(start + DL_CHUNK - 1, total - 1)
+            val chunkStart = idx.toLong() * DL_CHUNK
+            val end = minOf(chunkStart + DL_CHUNK - 1, total - 1)
             if (idx in validPrevDone) {
-                initialBytes += (end - start + 1)
+                initialBytes += (end - chunkStart + 1)
             } else {
-                queue.add(Triple(idx, start, end))
+                val prevBytes = validPrevPartial[idx] ?: 0L
+                initialBytes += prevBytes
+                queue.add(Triple(idx, chunkStart + prevBytes, end))
             }
         }
 
-        if (validPrevDone.isEmpty() || part.length() != total) {
+        if ((validPrevDone.isEmpty() && validPrevPartial.isEmpty()) || part.length() != total) {
             RandomAccessFile(part, "rw").use { it.setLength(total) }
         }
         val stateLock = Any()
-        saveResumeState(ctx, ResumeState(rel.version, rel.apkUrl, total, "parts", doneChunks.toSet()))
+        fun syncResumeState() {
+            synchronized(stateLock) {
+                saveResumeStateInDir(
+                    dir,
+                    ResumeState(
+                        version = rel.version,
+                        url = rel.apkUrl,
+                        total = total,
+                        mode = "parts",
+                        completedChunks = doneChunks.toSet(),
+                        partialChunks = partialChunks.toMap(),
+                    ),
+                )
+            }
+        }
+        syncResumeState()
 
         val done = AtomicLong(initialBytes)
         val aborted = AtomicBoolean(false)
         val errorRef = AtomicReference<Throwable?>(null)
         val startedAt = System.nanoTime()
         val lastSampleNs = AtomicLong(startedAt)
+        val lastStateSaveNs = AtomicLong(startedAt)
         val lastSampleBytes = AtomicLong(initialBytes)
         val emaSpeed = AtomicReference(0.0)
         val lastPct = AtomicInteger(-1)
 
         fun reportProgress(soFar: Long, force: Boolean = false) {
             val now = System.nanoTime()
+            val prevSaveNs = lastStateSaveNs.get()
+            if (!force && (now - prevSaveNs) >= 1_000_000_000L && lastStateSaveNs.compareAndSet(prevSaveNs, now)) {
+                syncResumeState()
+            }
             val prevNs = lastSampleNs.get()
             val dtSec = (now - prevNs) / 1e9
             if (!force && dtSec < 0.35) {
@@ -441,6 +541,7 @@ internal object UpdateDownloader {
                     while (!aborted.get() && !session.cancelled.get()) {
                         val item = queue.pollFirst() ?: break
                         val (chunkIdx, start, end) = item
+                        val chunkStart = chunkIdx.toLong() * DL_CHUNK
                         var cur = start
                         var conn: HttpURLConnection? = null
                         var droppedSlow = false
@@ -452,7 +553,7 @@ internal object UpdateDownloader {
                                 return@use
                             }
                             raf.seek(cur)
-                            val chunkStart = System.nanoTime()
+                            val chunkStartNs = System.nanoTime()
                             var chunkRead = 0L
                             conn.inputStream.use { input ->
                                 while (!aborted.get() && !session.cancelled.get() && cur <= end) {
@@ -461,9 +562,12 @@ internal object UpdateDownloader {
                                     raf.write(buf, 0, n)
                                     cur += n
                                     chunkRead += n
+                                    if (cur <= end) {
+                                        partialChunks[chunkIdx] = cur - chunkStart
+                                    }
                                     val soFar = done.addAndGet(n.toLong())
                                     reportProgress(soFar)
-                                    val chunkSec = (System.nanoTime() - chunkStart) / 1e9
+                                    val chunkSec = (System.nanoTime() - chunkStartNs) / 1e9
                                     val totalSec = (System.nanoTime() - startedAt) / 1e9
                                     if (chunkSec >= 5.0 && totalSec >= 5.0) {
                                         val mine = chunkRead / chunkSec
@@ -476,6 +580,7 @@ internal object UpdateDownloader {
                                 }
                             }
                         } catch (t: Throwable) {
+                            if (cur > chunkStart && cur <= end) partialChunks[chunkIdx] = cur - chunkStart
                             if (cur <= end) queue.addFirst(Triple(chunkIdx, cur, end))
                             if (!session.cancelled.get() && errorRef.get() == null) errorRef.set(t)
                             break
@@ -486,50 +591,49 @@ internal object UpdateDownloader {
                             }
                         }
                         if (session.cancelled.get()) {
+                            if (cur > chunkStart && cur <= end) partialChunks[chunkIdx] = cur - chunkStart
                             if (cur <= end) queue.addFirst(Triple(chunkIdx, cur, end))
                             break
                         }
                         if (droppedSlow && cur <= end) {
+                            if (cur > chunkStart) partialChunks[chunkIdx] = cur - chunkStart
                             queue.addFirst(Triple(chunkIdx, cur, end))
                             break
                         }
                         if (cur > end) {
+                            partialChunks.remove(chunkIdx)
                             doneChunks.add(chunkIdx)
-                            synchronized(stateLock) {
-                                saveResumeState(ctx, ResumeState(rel.version, rel.apkUrl, total, "parts", doneChunks.toSet()))
-                            }
+                            syncResumeState()
                         } else if (!aborted.get()) {
+                            if (cur > chunkStart) partialChunks[chunkIdx] = cur - chunkStart
                             queue.addFirst(Triple(chunkIdx, cur, end))
                             break
                         }
                     }
+                    runCatching { raf.channel.force(false) }
                 }
             }
         }
         workers.forEach { it.join() }
 
         if (session.cancelled.get()) {
-            synchronized(stateLock) {
-                saveResumeState(ctx, ResumeState(rel.version, rel.apkUrl, total, "parts", doneChunks.toSet()))
-            }
+            syncResumeState()
             return false
         }
         if (aborted.get() || queue.isNotEmpty() || done.get() != total) {
-            // Keep resumable chunks on transient network error so next tap continues from where it stopped.
-            if (doneChunks.isNotEmpty() && !aborted.get()) {
-                synchronized(stateLock) {
-                    saveResumeState(ctx, ResumeState(rel.version, rel.apkUrl, total, "parts", doneChunks.toSet()))
-                }
+            // Keep resumable completed & partial chunks on transient network error so next tap continues from exact offset.
+            if ((doneChunks.isNotEmpty() || partialChunks.isNotEmpty()) && !aborted.get()) {
+                syncResumeState()
                 errorRef.get()?.let { throw it }
             }
-            if (aborted.get()) clearPartFiles(ctx)
+            if (aborted.get()) clearPartFilesInDir(dir)
             return false
         }
         return true
     }
 
     private fun downloadWhole(
-        ctx: Context,
+        dir: File,
         rel: Release,
         part: File,
         userAgent: String,
@@ -549,7 +653,7 @@ internal object UpdateDownloader {
             val startOffset = if (isResumed) existingBytes else 0L
             val contentLen = conn.contentLengthLong.takeIf { it > 0L } ?: 0L
             val total = if (contentLen > 0L) startOffset + contentLen else rel.apkSize
-            saveResumeState(ctx, ResumeState(rel.version, rel.apkUrl, total, "whole", emptySet()))
+            saveResumeStateInDir(dir, ResumeState(rel.version, rel.apkUrl, total, "whole", emptySet()))
 
             var done = startOffset
             var lastSampleNs = System.nanoTime()

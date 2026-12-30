@@ -308,17 +308,36 @@ class UpdatesAndUiImprovementsTest {
     }
 
     @Test
-    fun updaterResumeStateStorageCheckEtaAndSkippedVersionLogicWork() {
+    fun updaterResumeStateStorageCheckEtaAndPartialChunkAccountingWork() {
         val state = dev.vis.ark.update.ResumeState(
-            version = "1.3.6",
-            url = "https://github.com/jmm1112/Ark-Search/releases/download/v1.3.6/Ark-arm64-v8a.apk",
+            version = "1.3.8",
+            url = "https://github.com/jmm1112/Ark-Search/releases/download/v1.3.8/Ark-arm64-v8a.apk",
             total = 84_000_000L,
             mode = "parts",
             completedChunks = setOf(0, 2, 5),
+            partialChunks = mapOf(1 to 1_500_000L, 3 to 750_000L),
         )
         val encoded = dev.vis.ark.update.UpdateDownloader.encodeResumeState(state)
         assertEquals(state, dev.vis.ark.update.UpdateDownloader.decodeResumeState(encoded))
         assertNull(dev.vis.ark.update.UpdateDownloader.decodeResumeState("{}"))
+
+        // Legacy state JSON without partialChunks still decodes cleanly.
+        val legacyJson = """{"version":"1.3.8","url":"https://example.com/a.apk","total":175000000,"mode":"parts","completedChunks":[]}"""
+        val decodedLegacy = dev.vis.ark.update.UpdateDownloader.decodeResumeState(legacyJson)
+        assertNotNull(decodedLegacy)
+        assertEquals(emptyMap<Int, Long>(), decodedLegacy!!.partialChunks)
+
+        // 0 completed chunks, but 8 active connections each downloaded 2 MiB (~9% of 175 MB APK):
+        // resumable bytes must reflect all 16 MiB instead of resetting to 0.
+        val earlyPartialState = dev.vis.ark.update.ResumeState(
+            version = "1.3.8",
+            url = "https://example.com/a.apk",
+            total = 175_000_000L,
+            mode = "parts",
+            completedChunks = emptySet(),
+            partialChunks = (0..7).associateWith { 2L * 1024 * 1024 },
+        )
+        assertEquals(16L * 1024 * 1024, dev.vis.ark.update.UpdateDownloader.computeResumablePartBytes(earlyPartialState))
 
         assertFalse(dev.vis.ark.update.UpdateDownloader.hasEnoughStorage(availableBytes = 100L * 1024 * 1024, apkSize = 80L * 1024 * 1024))
         assertTrue(dev.vis.ark.update.UpdateDownloader.hasEnoughStorage(availableBytes = 250L * 1024 * 1024, apkSize = 80L * 1024 * 1024))
@@ -329,10 +348,111 @@ class UpdatesAndUiImprovementsTest {
         assertEquals("2m 5s", Updater.formatEta(125L))
         assertEquals("1h 10m", Updater.formatEta(4200L))
 
-        val rel = Release("1.3.6", "notes", "https://example.com/a.apk", 100L, "https://example.com", sha256 = "c".repeat(64))
+        val rel = Release("1.3.8", "notes", "https://example.com/a.apk", 100L, "https://example.com", sha256 = "c".repeat(64))
         assertEquals(rel, Updater.decodeReleaseJson(Updater.encodeReleaseJson(rel)))
-        assertTrue(Updater.isEligibleRelease(rel, installedVersion = "1.3.5", includePreReleases = false))
-        assertFalse(Updater.isEligibleRelease(rel, installedVersion = "1.3.6", includePreReleases = false))
+        assertTrue(Updater.isEligibleRelease(rel, installedVersion = "1.3.7", includePreReleases = false))
+        assertFalse(Updater.isEligibleRelease(rel, installedVersion = "1.3.8", includePreReleases = false))
+    }
+
+    @Test
+    fun multiPartDownloadPausesBelowTwentyPercentAndResumesExactBytesToValidSha256() {
+        val totalSize = 16 * 1024 * 1024 // 4 x 4 MiB chunks
+        val payload = ByteArray(totalSize) { i -> ((i * 31 + (i ushr 12)) and 0xFF).toByte() }
+        val expectedSha = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload).joinToString("") { "%02x".format(it) }
+
+        val serverRunning = java.util.concurrent.atomic.AtomicBoolean(true)
+        val throttleWrites = java.util.concurrent.atomic.AtomicBoolean(true)
+        val server = java.net.ServerSocket(0, 32, java.net.InetAddress.getByName("127.0.0.1"))
+        val acceptThread = kotlin.concurrent.thread {
+            while (serverRunning.get()) {
+                val sock = runCatching { server.accept() }.getOrNull() ?: break
+                kotlin.concurrent.thread {
+                    sock.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        var rangeHeader: String? = null
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Range:", ignoreCase = true)) {
+                                rangeHeader = line.substringAfter(':').trim()
+                            }
+                        }
+                        val out = s.getOutputStream()
+                        val match = Regex("""bytes=(\d+)-(\d*)""").find(rangeHeader.orEmpty())
+                        val start = match?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                        val end = match?.groupValues?.get(2)?.toLongOrNull() ?: (totalSize - 1L)
+                        val clampedStart = start.coerceIn(0L, totalSize - 1L).toInt()
+                        val clampedEnd = end.coerceIn(clampedStart.toLong(), totalSize - 1L).toInt()
+                        val len = clampedEnd - clampedStart + 1
+                        val headers = buildString {
+                            append("HTTP/1.1 206 Partial Content\r\n")
+                            append("Content-Length: $len\r\n")
+                            append("Content-Range: bytes $clampedStart-$clampedEnd/$totalSize\r\n")
+                            append("Connection: close\r\n\r\n")
+                        }
+                        out.write(headers.toByteArray(Charsets.US_ASCII))
+                        var offset = clampedStart
+                        val step = 64 * 1024
+                        while (offset <= clampedEnd && serverRunning.get()) {
+                            val n = minOf(step, clampedEnd - offset + 1)
+                            runCatching {
+                                out.write(payload, offset, n)
+                                out.flush()
+                            }.onFailure { return@thread }
+                            offset += n
+                            if (throttleWrites.get()) Thread.sleep(3)
+                        }
+                    }
+                }
+            }
+        }
+
+        val tempDir = java.nio.file.Files.createTempDirectory("ark_upd_resume_test").toFile()
+        try {
+            val rel = Release(
+                version = "1.3.8",
+                notes = "notes",
+                apkUrl = "http://127.0.0.1:${server.localPort}/Ark.apk",
+                apkSize = totalSize.toLong(),
+                page = "https://example.com",
+            )
+            // Phase 1: Cancel around ~12% (before ANY 4 MiB chunk finishes)
+            val s1 = dev.vis.ark.update.UpdateDownloader.Session()
+            var cancelledEarly = false
+            try {
+                dev.vis.ark.update.UpdateDownloader.downloadToDir(tempDir, rel, "ArkTest/1.0", s1) { p ->
+                    if (p.downloadedBytes >= 1_500_000L) {
+                        s1.cancel()
+                    }
+                }
+            } catch (_: dev.vis.ark.update.DownloadCancelledException) {
+                cancelledEarly = true
+            }
+            assertTrue("Expected early pause exception", cancelledEarly)
+
+            val savedState = dev.vis.ark.update.UpdateDownloader.readResumeStateInDir(tempDir)
+            assertNotNull(savedState)
+            val resumable = dev.vis.ark.update.UpdateDownloader.resumableBytesForDir(tempDir, rel)
+            assertTrue("Expected >= 1.4 MiB saved despite < 25% pause, got $resumable", resumable >= 1_400_000L)
+            assertTrue("Partial chunks map should record active progress", savedState!!.partialChunks.isNotEmpty())
+
+            // Phase 2: Resume at full speed and ensure it continues from >= resumable bytes and completes intact
+            throttleWrites.set(false)
+            var firstResumeBytes = -1L
+            val s2 = dev.vis.ark.update.UpdateDownloader.Session()
+            val outApk = dev.vis.ark.update.UpdateDownloader.downloadToDir(tempDir, rel, "ArkTest/1.0", s2) { p ->
+                if (firstResumeBytes < 0L) firstResumeBytes = p.downloadedBytes
+            }
+            assertTrue("Resume started at $firstResumeBytes instead of saved $resumable", firstResumeBytes >= resumable)
+            assertEquals(totalSize.toLong(), outApk.length())
+            assertEquals(expectedSha, dev.vis.ark.update.UpdateDownloader.computeFileSha256(outApk))
+        } finally {
+            serverRunning.set(false)
+            runCatching { server.close() }
+            runCatching { acceptThread.join(1000) }
+            tempDir.deleteRecursively()
+        }
     }
 
     // ------------------------------------------------------------------ Independent Interface Text Scaling

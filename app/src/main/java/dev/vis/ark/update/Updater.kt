@@ -91,6 +91,7 @@ object Updater {
     private var foregroundWatchJob: Job? = null
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
+    private var finishingCancelJob: Job? = null
     private var installWatchdogJob: Job? = null
     private var downloadSession: UpdateDownloader.Session? = null
 
@@ -761,8 +762,10 @@ object Updater {
 
     fun cancelDownload() {
         val session = downloadSession ?: return
+        val activeJob = downloadJob
+        finishingCancelJob = activeJob
         session.cancel()
-        downloadJob?.cancel()
+        activeJob?.cancel()
         downloadJob = null
         downloadSession = null
         isVerifying.value = false
@@ -770,7 +773,9 @@ object Updater {
         etaSeconds.longValue = -1L
         state.value = if (latest.value != null) UpdateState.AVAILABLE else UpdateState.IDLE
         message.value = "Download paused. Tap Resume to continue.".t
-        refreshLocalArtifactState()
+        if (activeJob == null || !activeJob.isActive) {
+            refreshLocalArtifactState()
+        }
     }
 
     /** Downloads (or resumes), verifies SHA-256 + signing cert, and hands the APK to PackageInstaller. */
@@ -841,9 +846,18 @@ object Updater {
             progress.floatValue = 0f
         }
 
+        val prevCancel = finishingCancelJob
+        finishingCancelJob = null
         val session = UpdateDownloader.Session()
         downloadSession = session
         downloadJob = scope.launch {
+            prevCancel?.join()
+            val flushedResume = UpdateDownloader.resumableBytesFor(ctx, rel)
+            if (flushedResume > 0L && rel.apkSize > 0L) {
+                downloadedBytes.longValue = flushedResume
+                totalBytes.longValue = rel.apkSize
+                progress.floatValue = (flushedResume.toFloat() / rel.apkSize).coerceIn(0f, 1f)
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val apk = UpdateDownloader.download(
