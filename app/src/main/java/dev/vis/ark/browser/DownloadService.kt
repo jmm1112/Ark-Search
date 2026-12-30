@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import dev.vis.ark.data.Prefs
 
 /**
  * Keeps active & queued downloads running reliably when Ark is backgrounded.
@@ -34,6 +35,36 @@ class DownloadService : Service() {
         }
     }
     private var receiverRegistered = false
+    private var scheduleTimerActive = false
+
+    private val scheduleCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!scheduleTimerActive) return
+            val app = applicationContext
+            if (Prefs.isReady && Prefs.downloadScheduleEnabled && Downloads.runningOrQueuedCount() > 0) {
+                Downloads.reevaluateQueueAndConstraints(app)
+                mainHandler.postDelayed(this, SCHEDULE_CHECK_INTERVAL_MS)
+            } else {
+                scheduleTimerActive = false
+            }
+        }
+    }
+
+    private fun updateScheduleTimer(activeCount: Int) {
+        val shouldRun = activeCount > 0 && Prefs.isReady && Prefs.downloadScheduleEnabled
+        if (shouldRun && !scheduleTimerActive) {
+            scheduleTimerActive = true
+            mainHandler.removeCallbacks(scheduleCheckRunnable)
+            mainHandler.postDelayed(scheduleCheckRunnable, SCHEDULE_CHECK_INTERVAL_MS)
+        } else if (!shouldRun && scheduleTimerActive) {
+            stopScheduleTimer()
+        }
+    }
+
+    private fun stopScheduleTimer() {
+        scheduleTimerActive = false
+        mainHandler.removeCallbacks(scheduleCheckRunnable)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startPending = false
@@ -44,6 +75,8 @@ class DownloadService : Service() {
                     addAction(Intent.ACTION_POWER_CONNECTED)
                     addAction(Intent.ACTION_POWER_DISCONNECTED)
                     addAction(Intent.ACTION_BATTERY_CHANGED)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 }
                 registerReceiver(powerReceiver, filter)
                 receiverRegistered = true
@@ -67,17 +100,33 @@ class DownloadService : Service() {
 
         val count = Downloads.runningOrQueuedCount()
         if (count <= 0) {
+            stopScheduleTimer()
             serviceRunning = false
             if (foregroundActive) stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
         }
         serviceRunning = foregroundActive
-        if (!foregroundActive) stopSelf()
+        if (!foregroundActive) {
+            stopScheduleTimer()
+            stopSelf()
+        } else {
+            updateScheduleTimer(count)
+        }
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopScheduleTimer()
+        startPending = false
+        serviceRunning = false
+        Downloads.pauseForServiceTimeout(applicationContext)
+        stopForegroundCompat()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
+        stopScheduleTimer()
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false
@@ -94,6 +143,7 @@ class DownloadService : Service() {
 
     companion object {
         const val NOTIFICATION_ID = 20_999
+        private const val SCHEDULE_CHECK_INTERVAL_MS = 60_000L
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
         @Volatile

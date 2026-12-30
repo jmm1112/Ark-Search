@@ -693,7 +693,7 @@ class AppSecurityAndSettingsTest {
         val sampleIds = listOf(0L, 1L, 199L, 200L, -5L, 1_765_432_109_876L, Long.MAX_VALUE)
         for (id in sampleIds) {
             val nid = dev.vis.ark.browser.Downloads.notificationId(id)
-            assertTrue("Expected $nid in 20_000..20_199", nid in 20_000..20_199)
+            assertTrue("Expected $nid in 20_000..20_899", nid in 20_000..20_899)
         }
     }
 

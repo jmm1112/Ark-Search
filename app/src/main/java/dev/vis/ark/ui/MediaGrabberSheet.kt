@@ -59,6 +59,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -148,6 +149,11 @@ fun MediaGrabberSheet(
         )
     }
     var rescanNonce by remember { mutableIntStateOf(0) }
+    DisposableEffect(tab.id, tab.url) {
+        onDispose {
+            YtdlpEngine.cancelProbes()
+        }
+    }
     LaunchedEffect(tab.id, tab.url, rescanNonce) {
         MediaAnalyzer.analyzeTab(ctx, tab, snapshotFlow)()
     }

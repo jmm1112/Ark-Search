@@ -19,6 +19,7 @@ object DownloadRules {
 
     enum class Constraint {
         NONE,
+        WAITING_NETWORK,
         WAITING_WIFI,
         WAITING_CHARGER,
         LOW_BATTERY,
@@ -81,7 +82,9 @@ object DownloadRules {
         scheduleEndHour: Int,
         currentHour: Int,
         bypassScheduleAndPower: Boolean = false,
+        isOnline: Boolean = true,
     ): Constraint {
+        if (!isOnline) return Constraint.WAITING_NETWORK
         if (waitForWifiFlag && isMetered) return Constraint.WAITING_WIFI
         if (bypassScheduleAndPower) return Constraint.NONE
         if (pauseLowBatteryEnabled && !isCharging && batteryPercent in 0 until LOW_BATTERY_THRESHOLD_PERCENT) {
@@ -130,11 +133,37 @@ object DownloadRules {
         "m3u8", "mpd",
     )
 
-    private val MEDIA_HOST_HINTS = listOf(
+    private val STREAM_GRABBER_HOSTS = listOf(
         "youtube.com", "youtu.be", "instagram.com", "x.com", "twitter.com", "tiktok.com",
         "vimeo.com", "dailymotion.com", "reddit.com", "v.redd.it", "twitch.tv", "soundcloud.com",
+    )
+
+    private val FILE_HOST_HINTS = listOf(
         "github.com", "drive.google.com", "dropbox.com", "mediafire.com", "mega.nz",
     )
+
+    private val MEDIA_HOST_HINTS = STREAM_GRABBER_HOSTS + FILE_HOST_HINTS
+
+    private val DIRECT_FILE_EXTENSIONS = DIRECT_DOWNLOAD_EXTENSIONS - setOf("m3u8", "mpd")
+
+    /**
+     * Returns true when [raw] points to a streaming/social video page (e.g. YouTube, TikTok, Instagram)
+     * rather than a direct file download URL, so the clipboard banner should launch Link & playlist.
+     */
+    fun shouldRouteClipboardToGrabber(raw: String?): Boolean {
+        val candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty() || candidate.length > 2048 || '\n' in candidate || ' ' in candidate) return false
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return false
+        val path = uri.path?.lowercase(Locale.ROOT).orEmpty()
+        val ext = path.substringAfterLast('/', "").substringAfterLast('.', "")
+        if (ext in DIRECT_FILE_EXTENSIONS) return false
+        if (path.contains("/releases/download/") || path.contains("/archive/")) return false
+        val isStreamHost = STREAM_GRABBER_HOSTS.any { hint -> host == hint || host.endsWith(".$hint") }
+        return isStreamHost && (path.length > 1 || !uri.query.isNullOrBlank())
+    }
 
     /**
      * Returns the normalized URL if [raw] looks like a single downloadable file or supported media link

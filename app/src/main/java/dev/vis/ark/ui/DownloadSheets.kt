@@ -55,6 +55,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1863,6 +1864,11 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
     var rawInput by remember { mutableStateOf("") }
     var savedFailedBatch by remember {
         mutableStateOf(DownloadRules.decodeFailedBatchUrls(Prefs.downloadFailedBatchUrls))
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            YtdlpEngine.cancelProbes()
+        }
     }
     LaunchedEffect(Unit) {
         val pending = Downloads.pendingBatchUrl

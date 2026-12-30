@@ -18,7 +18,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -57,6 +59,7 @@ object MediaDownloadRunner {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
     private val jobs = ConcurrentHashMap<Long, MediaJobSpec>()
+    private val activeCoroutines = ConcurrentHashMap<Long, Job>()
 
     private const val DEFAULT_CHUNK_THRESHOLD = 4L * 1024 * 1024
     private const val DEFAULT_WORK_STEAL_BYTES = 1L * 1024 * 1024
@@ -69,10 +72,11 @@ object MediaDownloadRunner {
         "Preparing media…",
         "Resuming media…",
         "Resuming…",
+        "Reconnecting…",
     )
 
     internal fun clearTransientStatusIfActive(current: String): String =
-        if (current in TRANSIENT_PREP_LABELS) "" else current
+        if (TRANSIENT_PREP_LABELS.any { it == current || it.t == current } || Downloads.isTransientPhaseLabel(current)) "" else current
 
     data class MediaJobSpec(
         val option: MediaOption,
@@ -89,12 +93,14 @@ object MediaDownloadRunner {
         jobs.containsKey(id) || specFile(ctx, id).isFile
 
     fun cancelJob(id: Long) {
+        activeCoroutines[id]?.cancel()
         DownloadEngine.registry.abort(id)
         YtdlpEngine.cancel("dl_$id")
     }
 
     fun removeJob(id: Long) {
         jobs.remove(id)
+        activeCoroutines.remove(id)?.cancel()
         DownloadEngine.registry.abort(id)
         YtdlpEngine.cancel("dl_$id")
     }
@@ -197,16 +203,23 @@ object MediaDownloadRunner {
                     runCatching {
                         val jo = JSONObject(f.readText())
                         if (jo.has("url")) {
+                            val prevUrl = jo.optString("url")
                             jo.put("url", trimmed)
+                            if (prevUrl != trimmed) {
+                                jo.remove("etag")
+                                jo.remove("lm")
+                            }
                             f.writeText(jo.toString())
                         }
                     }
-                } else if (name.endsWith(".ckpt.json") && opt.sourceKind == SourceKind.HLS && !name.contains("audio")) {
-                    runCatching {
-                        val jo = JSONObject(f.readText())
-                        if (jo.has("playlistUrl")) {
-                            jo.put("playlistUrl", trimmed)
-                            f.writeText(jo.toString())
+                } else if (name.endsWith(".ckpt.json")) {
+                    when {
+                        opt.sourceKind == SourceKind.HLS && !name.contains("audio") -> {
+                            DownloadEngine.SegmentCheckpoint.refreshUrl(f, trimmed)
+                        }
+                        opt.sourceKind == SourceKind.DASH -> {
+                            val targetKey = if (name.contains("audio")) "$trimmed#audio" else "$trimmed#video"
+                            DownloadEngine.SegmentCheckpoint.refreshUrl(f, targetKey)
                         }
                     }
                 }
@@ -413,45 +426,70 @@ object MediaDownloadRunner {
         if (Prefs.isReady) {
             DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps)
         }
+        val prevJob = activeCoroutines[d.id]
+        val myGen = ++d.runGen
+        d.cancel = false
+        d.pausedByNetworkLoss = false
         runOnMainSync {
+            if (d.runGen != myGen) return@runOnMainSync
             d.state = Downloads.State.Running
             d.cancel = false
+            d.pausedByNetworkLoss = false
+            d.rate = 0L
             d.statusDetail = when (spec.option.sourceKind) {
-                SourceKind.MSE -> "Capturing stream…"
-                SourceKind.HLS -> if (d.segmentsDone > 0) "Resuming stream…" else "Fetching playlist…"
-                SourceKind.DASH -> if (d.segmentsDone > 0) "Resuming stream…" else "Fetching stream segments…"
-                SourceKind.YTDLP -> if (d.written > 0L) "Resuming media…" else "Preparing media…"
-                else -> if (d.written > 0L) "Resuming…" else ""
+                SourceKind.MSE -> "Capturing stream…".t
+                SourceKind.HLS -> if (d.segmentsDone > 0) "Resuming stream…".t else "Fetching playlist…".t
+                SourceKind.DASH -> if (d.segmentsDone > 0) "Resuming stream…".t else "Fetching stream segments…".t
+                SourceKind.YTDLP -> when {
+                    d.autoResumeCount > 0 -> "Reconnecting…".t
+                    d.written > 0L -> "Resuming media…".t
+                    else -> "Preparing media…".t
+                }
+                else -> when {
+                    d.autoResumeCount > 0 -> "Reconnecting…".t
+                    d.written > 0L -> "Resuming…".t
+                    else -> ""
+                }
             }
             Downloads.registerExternalActive(ctx, d, showSnack = spec.notifyEach)
         }
 
         val job = scope.launch {
+            prevJob?.let { runCatching { it.cancelAndJoin() } }
+            if (d.runGen != myGen) return@launch
+            val isStaleOrCancelled = { d.cancel || d.runGen != myGen }
             val tempDir = File(ctx.cacheDir, "media_dl_${d.id}").apply {
                 mkdirs()
             }
             try {
+                if (isStaleOrCancelled() || !isActive) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
+                    return@launch
+                }
                 val (cookieNetscape, cookieHeader) = MediaRegistry.exportCookies(
                     url = spec.option.url,
                     private = d.private,
                 )
-                if (d.cancel || !isActive) {
-                    handleCancelled(ctx, d)
+                if (isStaleOrCancelled() || !isActive) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
                     return@launch
                 }
-                val resultFile: File = when (spec.option.sourceKind) {
-                    SourceKind.YTDLP -> runYtdlpJob(ctx, d, spec, tempDir, cookieNetscape, cookieHeader)
-                    SourceKind.HLS -> runHlsJob(ctx, d, spec, tempDir, cookieHeader)
-                    SourceKind.DASH -> runDashJob(ctx, d, spec, tempDir, cookieHeader)
-                    SourceKind.MSE -> runMseJob(ctx, d, spec, tempDir)
-                    SourceKind.DIRECT -> runDirectHttpJob(ctx, d, spec, tempDir, cookieHeader)
+                val (resultFile, usedYtdlpProcess) = when (spec.option.sourceKind) {
+                    SourceKind.YTDLP -> runYtdlpJob(ctx, d, spec, tempDir, cookieNetscape, cookieHeader, isStaleOrCancelled)
+                    SourceKind.HLS -> runHlsJob(ctx, d, spec, tempDir, cookieHeader, isStaleOrCancelled) to false
+                    SourceKind.DASH -> runDashJob(ctx, d, spec, tempDir, cookieHeader, isStaleOrCancelled) to false
+                    SourceKind.MSE -> runMseJob(ctx, d, spec, tempDir, isStaleOrCancelled) to false
+                    SourceKind.DIRECT -> runDirectHttpJob(ctx, d, spec, tempDir, cookieHeader, isStaleOrCancelled) to false
                 }
 
                 val finalizedLive = d.savePartialRecording
-                if ((d.cancel || !isActive) && !finalizedLive) {
-                    handleCancelled(ctx, d)
+                val postCancelCheck = { (d.cancel && !finalizedLive) || d.runGen != myGen }
+                if ((isStaleOrCancelled() || !isActive) && !finalizedLive) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
                     return@launch
                 }
+                if (d.runGen != myGen || !isActive) return@launch
+
                 val validation = MediaOutputValidator.validate(resultFile, spec.option.kind)
                 if (!validation.valid) {
                     throw IllegalStateException(validation.reason)
@@ -460,25 +498,26 @@ object MediaDownloadRunner {
                 var activeResult = resultFile
                 if (spec.option.kind == MediaKind.VIDEO &&
                     !spec.option.convertToH264 &&
-                    !(d.cancel && !finalizedLive) &&
+                    !postCancelCheck() &&
                     MediaOutputValidator.needsVideoSeekNormalization(activeResult)
                 ) {
-                    main.post { d.statusDetail = "Optimizing video…" }
+                    main.post { if (d.runGen == myGen) d.statusDetail = "Optimizing video…".t }
                     val indexed = YtdlpEngine.remuxToSeekableVideo(
                         ctx = ctx,
                         inputFile = activeResult,
                         outDir = tempDir,
                         downloadId = d.id,
                         isHevc = isHevcVideo(spec.option.videoCodec, d.name),
-                        isCancelled = { d.cancel && !finalizedLive },
+                        isCancelled = postCancelCheck,
                     )
-                    if (indexed != null && MediaOutputValidator.validate(indexed, spec.option.kind).valid) {
+                    if (indexed != null && indexed != activeResult && MediaOutputValidator.validate(indexed, spec.option.kind).valid) {
+                        runCatching { activeResult.delete() }
                         activeResult = indexed
                     }
                 }
                 val wantsTrim = spec.option.trimStartSec > 0 || spec.option.trimEndSec > spec.option.trimStartSec
-                if (wantsTrim && !d.cancel) {
-                    main.post { d.statusDetail = "Trimming clip…" }
+                if (wantsTrim && !isStaleOrCancelled()) {
+                    main.post { if (d.runGen == myGen) d.statusDetail = "Trimming clip…".t }
                     val trimmed = File(tempDir, "trimmed.${activeResult.extension.ifBlank { "mp4" }}")
                     if (YtdlpEngine.trimMedia(
                             ctx = ctx,
@@ -487,28 +526,30 @@ object MediaDownloadRunner {
                             startSec = spec.option.trimStartSec,
                             endSec = spec.option.trimEndSec,
                             downloadId = d.id,
-                            isCancelled = { d.cancel },
+                            isCancelled = isStaleOrCancelled,
                         ) && MediaOutputValidator.validate(trimmed, spec.option.kind).valid
                     ) {
+                        if (trimmed != activeResult) runCatching { activeResult.delete() }
                         activeResult = trimmed
                     }
                 }
-                if (spec.option.convertToH264 && spec.option.kind == MediaKind.VIDEO && !d.cancel) {
-                    main.post { d.statusDetail = "Converting to H.264…" }
+                if (spec.option.convertToH264 && spec.option.kind == MediaKind.VIDEO && !isStaleOrCancelled()) {
+                    main.post { if (d.runGen == myGen) d.statusDetail = "Converting to H.264…".t }
                     val h264Out = File(tempDir, "compat_h264.mp4")
                     if (YtdlpEngine.transcodeToH264(
                             ctx = ctx,
                             inputFile = activeResult,
                             outFile = h264Out,
                             downloadId = d.id,
-                            isCancelled = { d.cancel },
+                            isCancelled = isStaleOrCancelled,
                         ) && MediaOutputValidator.validate(h264Out, spec.option.kind).valid
                     ) {
+                        if (h264Out != activeResult) runCatching { activeResult.delete() }
                         activeResult = h264Out
                     }
                 }
                 var subEmbedded = false
-                if (spec.option.embedSubtitles && spec.option.subtitleUrl.startsWith("http") && spec.option.kind == MediaKind.VIDEO && !d.cancel) {
+                if (spec.option.embedSubtitles && spec.option.subtitleUrl.startsWith("http") && spec.option.kind == MediaKind.VIDEO && !isStaleOrCancelled()) {
                     runCatching {
                         val subExt = spec.option.subtitleUrl.substringBefore('?').substringAfterLast('.', "vtt")
                             .lowercase(Locale.ROOT).takeIf { it in setOf("vtt", "srt") } ?: "vtt"
@@ -525,10 +566,10 @@ object MediaDownloadRunner {
                             extraHeaders = spec.option.httpHeaders,
                             privateTab = d.private,
                             onBytes = { _, _ -> },
-                            cancelled = { d.cancel },
+                            cancelled = isStaleOrCancelled,
                         )
-                        if (subBytes > 0L && subFile.isFile && subFile.length() > 0L && !d.cancel) {
-                            main.post { d.statusDetail = "Embedding subtitles…" }
+                        if (subBytes > 0L && subFile.isFile && subFile.length() > 0L && !isStaleOrCancelled()) {
+                            main.post { if (d.runGen == myGen) d.statusDetail = "Embedding subtitles…".t }
                             val subOutExt = activeResult.extension.ifBlank { "mp4" }
                             val subbed = File(tempDir, "subbed.$subOutExt")
                             if (YtdlpEngine.embedSubtitleIntoVideo(
@@ -538,18 +579,21 @@ object MediaDownloadRunner {
                                     lang = spec.option.subtitleLang,
                                     outFile = subbed,
                                     downloadId = d.id,
-                                    isCancelled = { d.cancel },
+                                    isCancelled = isStaleOrCancelled,
                                 ) && MediaOutputValidator.validate(subbed, spec.option.kind).valid
                             ) {
+                                if (subbed != activeResult) runCatching { activeResult.delete() }
                                 activeResult = subbed
                                 subEmbedded = true
                             }
                         }
+                        runCatching { subFile.delete() }
+                        runCatching { File(tempDir, "${subFile.name}.meta.json").delete() }
                     }
                 }
-                if (spec.option.embedMetadata && !finalizedLive && !d.cancel &&
+                if (spec.option.embedMetadata && !finalizedLive && !isStaleOrCancelled() &&
                     (spec.option.kind == MediaKind.VIDEO || spec.option.kind == MediaKind.AUDIO) &&
-                    spec.option.sourceKind != SourceKind.YTDLP
+                    !usedYtdlpProcess
                 ) {
                     runCatching {
                         var coverFile: File? = null
@@ -566,14 +610,14 @@ object MediaDownloadRunner {
                                 extraHeaders = spec.option.httpHeaders,
                                 privateTab = d.private,
                                 onBytes = { _, _ -> },
-                                cancelled = { d.cancel },
+                                cancelled = isStaleOrCancelled,
                             )
                             if (coverBytes > 256L && tmpCover.isFile) {
                                 coverFile = tmpCover
                             }
                         }
-                        if (!d.cancel) {
-                            main.post { d.statusDetail = "Embedding metadata…" }
+                        if (!isStaleOrCancelled()) {
+                            main.post { if (d.runGen == myGen) d.statusDetail = "Embedding metadata…".t }
                             val metaExt = activeResult.extension.ifBlank { "mp4" }
                             val metaOut = File(tempDir, "meta_tagged.$metaExt")
                             if (YtdlpEngine.embedMetadataAndCover(
@@ -583,18 +627,22 @@ object MediaDownloadRunner {
                                     title = spec.option.title.ifBlank { d.name.substringBeforeLast('.') },
                                     coverImageFile = coverFile,
                                     downloadId = d.id,
-                                    isCancelled = { d.cancel },
+                                    isCancelled = isStaleOrCancelled,
                                 ) && MediaOutputValidator.validate(metaOut, spec.option.kind).valid
                             ) {
+                                if (metaOut != activeResult) runCatching { activeResult.delete() }
                                 activeResult = metaOut
                             }
                         }
+                        runCatching { coverFile?.delete() }
+                        runCatching { File(tempDir, "cover_art.jpg.meta.json").delete() }
                     }
                 }
-                if ((d.cancel || !isActive) && !finalizedLive) {
-                    handleCancelled(ctx, d)
+                if ((isStaleOrCancelled() || !isActive) && !finalizedLive) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
                     return@launch
                 }
+                if (d.runGen != myGen || !isActive) return@launch
 
                 // Match final container extension & MIME before allocating MediaStore target
                 val actualExt = activeResult.extension.lowercase(Locale.ROOT)
@@ -613,9 +661,20 @@ object MediaDownloadRunner {
                     }
                 }
 
-                main.post { d.statusDetail = "Saving to library…" }
-                val outUri = Downloads.allocateTargetUri(ctx, d)
                 val finalSize = activeResult.length()
+                val spaceDir = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    ctx.getExternalFilesDir(null) ?: ctx.filesDir
+                } else {
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                if (!DownloadEngine.checkDiskSpace(spaceDir, finalSize)) {
+                    throw IOException("Not enough storage space".t)
+                }
+
+                main.post {
+                    if (d.runGen == myGen) d.statusDetail = "Saving to library…".t
+                }
+                val outUri = Downloads.allocateTargetUri(ctx, d)
                 val outStream = ctx.contentResolver.openOutputStream(outUri, "wt")
                     ?: throw IllegalStateException("Storage write failed")
                 outStream.use { out ->
@@ -623,7 +682,7 @@ object MediaDownloadRunner {
                         input.copyTo(out, 64 * 1024)
                     }
                 }
-                if (!subEmbedded && spec.option.subtitleUrl.startsWith("http") && spec.option.kind == MediaKind.VIDEO && !d.cancel) {
+                if (!subEmbedded && spec.option.subtitleUrl.startsWith("http") && spec.option.kind == MediaKind.VIDEO && !isStaleOrCancelled()) {
                     runCatching {
                         val subExt = spec.option.subtitleUrl.substringBefore('?').substringAfterLast('.', "vtt")
                             .lowercase().takeIf { it in setOf("vtt", "srt") } ?: "vtt"
@@ -655,36 +714,87 @@ object MediaDownloadRunner {
                         }
                     }
                 }
+                if (d.runGen != myGen || (d.cancel && !finalizedLive)) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
+                    return@launch
+                }
                 jobs.remove(d.id)
                 tempDir.deleteRecursively()
-                Downloads.completeExternal(ctx, d, finalSize, notify = spec.notifyEach)
+                Downloads.completeExternal(ctx, d, finalSize, notify = spec.notifyEach, expectedGen = myGen)
             } catch (t: CancellationException) {
-                handleCancelled(ctx, d)
+                if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
             } catch (t: Throwable) {
-                if (d.cancel) {
-                    handleCancelled(ctx, d)
+                if (d.cancel || d.runGen != myGen) {
+                    if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
                 } else {
-                    val summary = YtdlpEngine.extractErrorSummary(t)
-                    val reason = if (YtdlpEngine.isDrmErrorText(t.message.orEmpty()) || YtdlpEngine.isDrmErrorText(summary)) {
-                        tempDir.deleteRecursively()
-                        "DRM-protected media cannot be downloaded".t
+                    val isDrm = YtdlpEngine.isDrmErrorText(t.message.orEmpty())
+                    if (!isDrm && DownloadEngine.shouldPauseForNetworkDrop(
+                            isOnline = Downloads.isOnline(ctx),
+                            hasValidatedInternet = Downloads.hasValidatedInternet(ctx),
+                            err = t,
+                            resumable = d.resumable,
+                            isPrivate = d.private,
+                            cancelled = d.cancel || d.runGen != myGen,
+                        )
+                    ) {
+                        Downloads.waitForNetworkExternal(ctx, d, expectedGen = myGen)
+                    } else if (!isDrm &&
+                        spec.option.sourceKind != SourceKind.MSE &&
+                        DownloadEngine.isTransientNetworkException(t) &&
+                        DownloadEngine.shouldAutoResumeAfterDrop(
+                            resumable = d.resumable,
+                            isPrivate = d.private,
+                            cancelled = d.cancel || d.runGen != myGen,
+                            hasUri = true,
+                            autoResumesUsed = d.autoResumeCount,
+                        )
+                    ) {
+                        val nextAttempt = d.autoResumeCount
+                        d.autoResumeCount = nextAttempt + 1
+                        main.post {
+                            if (Downloads.active[d.id] === d && d.runGen == myGen && !d.cancel) {
+                                d.rate = 0L
+                                d.statusDetail = "Reconnecting…".t
+                            }
+                        }
+                        delay(DownloadEngine.retryBackoffMs(nextAttempt, baseMs = 1_500L, maxMs = 12_000L))
+                        if (d.cancel || d.runGen != myGen) {
+                            if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
+                        } else {
+                            main.post {
+                                if (Downloads.active[d.id] === d && d.runGen == myGen && !d.cancel) {
+                                    d.state = Downloads.State.Paused
+                                    Downloads.resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = false)
+                                }
+                            }
+                        }
                     } else {
-                        summary.ifBlank { "Download failed".t }
+                        val summary = YtdlpEngine.extractErrorSummary(t)
+                        val isDrmFinal = isDrm || YtdlpEngine.isDrmErrorText(summary)
+                        val reason = if (isDrmFinal) {
+                            tempDir.deleteRecursively()
+                            "DRM-protected media cannot be downloaded".t
+                        } else {
+                            summary.ifBlank { "Download failed".t }
+                        }
+                        val canRetry = !d.private && spec.option.sourceKind != SourceKind.MSE && !isDrmFinal
+                        if (!canRetry) tempDir.deleteRecursively()
+                        Downloads.failExternal(ctx, d, reason, canRetry = canRetry, expectedGen = myGen)
                     }
-                    val canRetry = !d.private && spec.option.sourceKind != SourceKind.MSE &&
-                        !YtdlpEngine.isDrmErrorText(t.message.orEmpty()) && !YtdlpEngine.isDrmErrorText(summary)
-                    if (!canRetry) tempDir.deleteRecursively()
-                    Downloads.failExternal(ctx, d, reason, canRetry = canRetry)
                 }
             } finally {
-                coroutineContext[kotlinx.coroutines.Job]?.let { DownloadEngine.registry.unregisterJob(d.id, it) }
+                coroutineContext[Job]?.let { curJob ->
+                    activeCoroutines.remove(d.id, curJob)
+                    DownloadEngine.registry.unregisterJob(d.id, curJob)
+                }
             }
         }
+        activeCoroutines[d.id] = job
         DownloadEngine.registry.registerJob(d.id, job)
     }
 
-    private fun handleCancelled(ctx: Context, d: Downloads.Active) {
-        Downloads.pauseExternal(ctx, d)
+    private fun handleCancelled(ctx: Context, d: Downloads.Active, expectedGen: Long? = null) {
+        Downloads.pauseExternal(ctx, d, expectedGen = expectedGen)
     }
 
     private suspend fun runYtdlpJob(
@@ -694,7 +804,8 @@ object MediaDownloadRunner {
         tempDir: File,
         cookieNetscape: String,
         cookieHeader: String,
-    ): File {
+        isCancelled: () -> Boolean,
+    ): Pair<File, Boolean> {
         val opt = spec.option
         val effOrigin = MediaAnalyzer.deriveOrigin(opt.referer, opt.origin)
 
@@ -703,7 +814,7 @@ object MediaDownloadRunner {
         var triedNewPipe = false
 
         suspend fun tryDirectFastPath(candidate: MediaOption): File? {
-            if (candidate.audioConvertFormat.isNotBlank()) return null
+            if (candidate.audioConvertFormat.isNotBlank() || isCancelled()) return null
             val protoLow = candidate.streamProtocol.lowercase(Locale.ROOT)
             val directUrl = candidate.directVideoUrl
             val manifestUrl = candidate.manifestUrl
@@ -736,14 +847,22 @@ object MediaDownloadRunner {
                     } else {
                         MediaRegistry.exportCookies(directUrl, d.private).second.ifBlank { cookieHeader }
                     }
-                    runDirectHttpJob(ctx, d, fastSpec, tempDir, targetCookies)
+                    runDirectHttpJob(ctx, d, fastSpec, tempDir, targetCookies, isCancelled)
                 } catch (t: CancellationException) {
                     throw t
                 } catch (t: Throwable) {
-                    if (d.cancel) throw t
+                    if (isCancelled() || DownloadEngine.shouldPauseForNetworkDrop(
+                            isOnline = Downloads.isOnline(ctx),
+                            hasValidatedInternet = Downloads.hasValidatedInternet(ctx),
+                            err = t,
+                            resumable = d.resumable,
+                            isPrivate = d.private,
+                            cancelled = isCancelled(),
+                        )
+                    ) throw t
                     Log.w(TAG, "Fast-path direct download interrupted, attempting resilient fallback: ${t.message}", t)
                     main.post {
-                        d.statusDetail = "Preparing media…"
+                        if (!isCancelled()) d.statusDetail = "Preparing media…".t
                     }
                     null
                 }
@@ -765,20 +884,30 @@ object MediaDownloadRunner {
                         ),
                     )
                     val targetCookies = MediaRegistry.exportCookies(manifestUrl, d.private).second.ifBlank { cookieHeader }
-                    runHlsJob(ctx, d, fastSpec, tempDir, targetCookies)
+                    runHlsJob(ctx, d, fastSpec, tempDir, targetCookies, isCancelled)
                 } catch (t: CancellationException) {
                     throw t
                 } catch (t: Throwable) {
-                    if (d.cancel) throw t
+                    if (isCancelled() || DownloadEngine.shouldPauseForNetworkDrop(
+                            isOnline = Downloads.isOnline(ctx),
+                            hasValidatedInternet = Downloads.hasValidatedInternet(ctx),
+                            err = t,
+                            resumable = d.resumable,
+                            isPrivate = d.private,
+                            cancelled = isCancelled(),
+                        )
+                    ) throw t
                     cleanTempArtifactsPreservingSpec(tempDir)
                     main.post {
-                        d.segmentsDone = 0
-                        d.segmentsTotal = 0
-                        d.segments = 0
-                        d.written = 0L
-                        d.downloadedBytes = 0L
-                        d.rate = 0L
-                        d.statusDetail = "Preparing media…"
+                        if (!isCancelled()) {
+                            d.segmentsDone = 0
+                            d.segmentsTotal = 0
+                            d.segments = 0
+                            d.written = 0L
+                            d.downloadedBytes = 0L
+                            d.rate = 0L
+                            d.statusDetail = "Preparing media…".t
+                        }
                     }
                     null
                 }
@@ -787,26 +916,26 @@ object MediaDownloadRunner {
         }
 
         // Fast-path native HTTP / HLS download when probe already resolved fresh direct/manifest URLs
-        tryDirectFastPath(opt)?.let { return it }
+        tryDirectFastPath(opt)?.let { return it to false }
 
         // If the cached direct URL expired or returned 403, race all InnerTube client profiles (ANDROID_VR first)
-        if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !d.cancel) {
+        if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !isCancelled()) {
             triedInnerTube = true
-            main.post { d.statusDetail = "Fetching video info…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Fetching video info…".t }
             val candidates = runCatching {
                 InnerTubeExtractor.resolveCandidateOptions(opt, skipUrls = attemptedDirectUrls)
             }.getOrDefault(emptyList())
             for (cand in candidates) {
-                if (d.cancel) break
-                tryDirectFastPath(cand)?.let { return it }
+                if (isCancelled()) break
+                tryDirectFastPath(cand)?.let { return it to false }
             }
             // Try native NewPipeExtractor (Rhino JS deciphering) before booting slow Python yt-dlp
-            if (NewPipeEngine.isSupportedUrl(opt.url) && !d.cancel) {
+            if (NewPipeEngine.isSupportedUrl(opt.url) && !isCancelled()) {
                 triedNewPipe = true
-                main.post { d.statusDetail = "Trying fallback stream…" }
+                main.post { if (!isCancelled()) d.statusDetail = "Trying fallback stream…".t }
                 val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
                 if (npFresh != null) {
-                    tryDirectFastPath(npFresh)?.let { return it }
+                    tryDirectFastPath(npFresh)?.let { return it to false }
                 }
             }
             cleanTempArtifactsPreservingSpec(tempDir)
@@ -814,6 +943,10 @@ object MediaDownloadRunner {
 
         val baseOut = File(tempDir, "out")
         val useAria2c = !d.private && (!Prefs.isReady || Prefs.downloadTurbo) && !YtdlpEngine.isYouTubeUrl(opt.url)
+        val effSpeedKbps = DownloadEngine.effectiveSpeedLimitKbps(
+            globalKbps = if (Prefs.isReady) Prefs.downloadSpeedLimitKbps else 0,
+            itemKbps = d.speedLimitKbps,
+        )
         var lastNotify = 0L
         val lastParsedProgress = java.util.concurrent.atomic.AtomicReference(YtdlpEngine.YtdlpProgress())
         var peakTotalBytes = d.total.takeIf { it > 0L } ?: -1L
@@ -821,7 +954,7 @@ object MediaDownloadRunner {
         var lastPassPercent = -1f
         var audioPassStarted = false
         try {
-            return YtdlpEngine.download(
+            val file = YtdlpEngine.download(
                 ctx = ctx,
                 jobId = "dl_${d.id}",
                 option = spec.option,
@@ -829,10 +962,11 @@ object MediaDownloadRunner {
                 userAgent = spec.userAgent,
                 cookieNetscape = cookieNetscape,
                 useAria2c = useAria2c,
-                isCancelled = { d.cancel },
+                speedLimitKbps = effSpeedKbps,
+                isCancelled = isCancelled,
                 onProgressDetail = { parsed -> lastParsedProgress.set(parsed) },
             ) { pct, etaSec, detail ->
-                if (d.cancel) return@download
+                if (isCancelled()) return@download
                 val prog = lastParsedProgress.get()
                 val effPct = if (prog.percent >= 0f) prog.percent else pct
                 val effEta = if (prog.etaSec >= 0L) prog.etaSec else etaSec
@@ -841,7 +975,7 @@ object MediaDownloadRunner {
                 if (now - lastNotify > 250L || phaseChanged || effPct >= 100f) {
                     lastNotify = now
                     main.post {
-                        if (Downloads.active[d.id] === d && d.state == Downloads.State.Running) {
+                        if (Downloads.active[d.id] === d && d.state == Downloads.State.Running && !isCancelled()) {
                             if (prog.totalBytes > 0L) {
                                 if (lastPassTotal > 0L && lastPassPercent >= 95f && prog.totalBytes < lastPassTotal / 2L) {
                                     audioPassStarted = true
@@ -890,26 +1024,27 @@ object MediaDownloadRunner {
                     }
                 }
             }
+            return file to true
         } catch (t: CancellationException) {
             throw t
         } catch (t: Throwable) {
-            if (d.cancel || YtdlpEngine.isDrmErrorText(t.message.orEmpty())) throw t
+            if (isCancelled() || YtdlpEngine.isDrmErrorText(t.message.orEmpty())) throw t
             // Final native rescue via NewPipeExtractor (Rhino JS deciphering) or fresh InnerTube stream (no duplicate tries)
             if (NewPipeEngine.isSupportedUrl(opt.url) && opt.audioConvertFormat.isBlank()) {
-                main.post { d.statusDetail = "Trying fallback stream…" }
+                main.post { if (!isCancelled()) d.statusDetail = "Trying fallback stream…".t }
                 cleanTempArtifactsPreservingSpec(tempDir)
                 if (!triedNewPipe) {
                     triedNewPipe = true
                     val npFresh = runCatching { NewPipeEngine.resolveMatchingOption(opt) }.getOrNull()
                     if (npFresh != null) {
-                        tryDirectFastPath(npFresh)?.let { return it }
+                        tryDirectFastPath(npFresh)?.let { return it to false }
                     }
                 }
                 if (!triedInnerTube && YtdlpEngine.isYouTubeUrl(opt.url)) {
                     triedInnerTube = true
                     val itFresh = runCatching { InnerTubeExtractor.resolveMatchingOption(opt, forceRefresh = true) }.getOrNull()
                     if (itFresh != null) {
-                        tryDirectFastPath(itFresh)?.let { return it }
+                        tryDirectFastPath(itFresh)?.let { return it to false }
                     }
                 }
             }
@@ -922,32 +1057,37 @@ object MediaDownloadRunner {
         d: Downloads.Active,
         spec: MediaJobSpec,
         tempDir: File,
+        isCancelled: () -> Boolean,
     ): File {
         val tab = Browser.tabs.firstOrNull { it.id == spec.tabId }
             ?: throw IllegalStateException("Tab closed")
         val videoRaw = File(tempDir, "mse_v.mp4")
-        main.post { d.statusDetail = "Reading video buffer…" }
-        MediaRegistry.exportMseTrackToFile(tab, spec.option.mseTrackId, videoRaw)
+        main.post { if (!isCancelled()) d.statusDetail = "Reading video buffer…".t }
+        MediaRegistry.exportMseTrackToFile(tab, spec.option.mseTrackId, videoRaw, isCancelled = isCancelled)
             ?: throw IllegalStateException("Video buffer empty")
 
         val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
         val pairedAudio = spec.option.msePairedTrackId
-        if (pairedAudio.isNotBlank() && spec.option.kind == MediaKind.VIDEO && !d.cancel) {
+        if (pairedAudio.isNotBlank() && spec.option.kind == MediaKind.VIDEO && !isCancelled()) {
             val audioRaw = File(tempDir, "mse_a.m4a")
-            main.post { d.statusDetail = "Reading audio buffer…" }
-            val gotAudio = MediaRegistry.exportMseTrackToFile(tab, pairedAudio, audioRaw) != null
-            if (gotAudio && !d.cancel) {
+            main.post { if (!isCancelled()) d.statusDetail = "Reading audio buffer…".t }
+            val gotAudio = MediaRegistry.exportMseTrackToFile(tab, pairedAudio, audioRaw, isCancelled = isCancelled) != null
+            if (gotAudio && !isCancelled()) {
                 val merged = File(tempDir, "muxed.mp4")
-                main.post { d.statusDetail = "Merging audio & video…" }
-                if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, merged, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
+                main.post { if (!isCancelled()) d.statusDetail = "Merging audio & video…".t }
+                if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, merged, downloadId = d.id, isHevc = isHevc, isCancelled = isCancelled)) {
+                    runCatching { videoRaw.delete() }
+                    runCatching { audioRaw.delete() }
                     return merged
                 }
             }
+            runCatching { audioRaw.delete() }
         }
-        if (spec.option.kind == MediaKind.VIDEO && !d.cancel) {
+        if (spec.option.kind == MediaKind.VIDEO && !isCancelled()) {
             val remuxed = File(tempDir, "mse_seekable.mp4")
-            main.post { d.statusDetail = "Optimizing video…" }
-            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
+            main.post { if (!isCancelled()) d.statusDetail = "Optimizing video…".t }
+            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = isCancelled)) {
+                runCatching { videoRaw.delete() }
                 return remuxed
             }
         }
@@ -1402,8 +1542,9 @@ object MediaDownloadRunner {
                                             includeAcceptEncodingIdentity = true,
                                         )
                                         setRequestProperty("Range", "bytes=$reqStart-$reqEnd")
-                                        if (probeMeta.etag.isNotBlank()) setRequestProperty("If-Range", probeMeta.etag)
-                                        else if (probeMeta.lastModified.isNotBlank()) setRequestProperty("If-Range", probeMeta.lastModified)
+                                        DownloadEngine.sanitizedIfRangeHeader(probeMeta.etag, probeMeta.lastModified)?.let {
+                                            setRequestProperty("If-Range", it)
+                                        }
                                     }
                                     DownloadEngine.registry.registerConnection(downloadId, conn)
                                     try {
@@ -1566,8 +1707,9 @@ object MediaDownloadRunner {
                 )
                 if (resuming) {
                     setRequestProperty("Range", "bytes=$writtenTotal-")
-                    if (etag.isNotBlank()) setRequestProperty("If-Range", etag)
-                    else if (lastModified.isNotBlank()) setRequestProperty("If-Range", lastModified)
+                    DownloadEngine.sanitizedIfRangeHeader(etag, lastModified)?.let {
+                        setRequestProperty("If-Range", it)
+                    }
                 }
             }
             DownloadEngine.registry.registerConnection(downloadId, conn)
@@ -1601,7 +1743,8 @@ object MediaDownloadRunner {
                     if (++attempts >= 5) throw IOException("HTTP 416")
                     continue
                 }
-                if (code in listOf(401, 403, 503) && allowGeckoFallback && Engine.isReady && !isGoogleVideoStreamUrl(url)) {
+                val contentLen = conn.contentLengthLong
+                if (code in listOf(401, 403, 503) && allowGeckoFallback && Engine.isReady && !isGoogleVideoStreamUrl(url) && contentLen <= 32L * 1024 * 1024) {
                     val (gStatus, gBytes) = Engine.fetchViaGecko(
                         url = url,
                         referer = if (sendRefAndOrigin) referer else "",
@@ -1625,6 +1768,10 @@ object MediaDownloadRunner {
                 } else {
                     writtenTotal = 0L
                     expectedTotal = (decision as DownloadEngine.DirectResumeDecision.Restart).expectedTotal
+                }
+                val remainingNeed = if (expectedTotal > 0L) (expectedTotal - writtenTotal).coerceAtLeast(0L) else 0L
+                if (remainingNeed > 0L && !DownloadEngine.checkDiskSpace(outFile.parentFile, remainingNeed)) {
+                    throw IOException("Not enough storage space".t)
                 }
                 if (respEtag.isNotBlank()) etag = respEtag
                 if (respLm.isNotBlank()) lastModified = respLm
@@ -1660,11 +1807,12 @@ object MediaDownloadRunner {
                 if (cancelled() || expectedTotal <= 0L || writtenTotal >= expectedTotal) {
                     return maxOf(expectedTotal, writtenTotal)
                 }
-                if (++attempts >= 5) return writtenTotal
+                if (++attempts >= 5) throw IOException("Stream ended early ($writtenTotal/$expectedTotal)")
+                DownloadEngine.interruptibleSleep(DownloadEngine.retryBackoffMs(attempts - 1), cancelled)
             } catch (e: IOException) {
                 if (cancelled()) break
                 if (++attempts >= 5) throw e
-                runCatching { Thread.sleep(DownloadEngine.retryBackoffMs(attempts - 1)) }
+                DownloadEngine.interruptibleSleep(DownloadEngine.retryBackoffMs(attempts - 1), cancelled)
             } finally {
                 DownloadEngine.registry.unregisterConnection(downloadId, conn)
                 runCatching { conn.disconnect() }
@@ -1679,6 +1827,7 @@ object MediaDownloadRunner {
         spec: MediaJobSpec,
         tempDir: File,
         cookieHeader: String,
+        isCancelled: () -> Boolean,
     ): File {
         val ext = spec.option.ext.ifBlank { "bin" }
         val rawFile = File(tempDir, "direct.$ext")
@@ -1746,6 +1895,9 @@ object MediaDownloadRunner {
                 )
             }
             if (probe.acceptRanges && probe.totalBytes >= DEFAULT_CHUNK_THRESHOLD) {
+                if (!DownloadEngine.checkDiskSpace(tempDir, probe.totalBytes)) {
+                    throw IOException("Not enough storage space".t)
+                }
                 try {
                     finalBytes = downloadHttpChunked(
                         downloadId = d.id,
@@ -1758,15 +1910,10 @@ object MediaDownloadRunner {
                         probeMeta = probe,
                         outFile = rawFile,
                         onBytes = { w, tot, conns -> handleProgress(w, tot, conns) },
-                        cancelled = { d.cancel },
+                        cancelled = isCancelled,
                     )
                 } catch (r: RangeNotSupportedException) {
                     recordSingleStreamHost(spec.option.url)
-                    finalBytes = -1L
-                } catch (t: Throwable) {
-                    if (d.cancel) throw t
-                    recordSingleStreamHost(spec.option.url)
-                    Log.w(TAG, "Chunked download interrupted, falling back to direct stream resume: ${t.message}", t)
                     finalBytes = -1L
                 }
             } else if (!probe.acceptRanges && probe.totalBytes >= DEFAULT_CHUNK_THRESHOLD) {
@@ -1786,7 +1933,7 @@ object MediaDownloadRunner {
                 extraHeaders = spec.option.httpHeaders,
                 privateTab = d.private,
                 onBytes = { w, total -> handleProgress(w, total, 0) },
-                cancelled = { d.cancel },
+                cancelled = isCancelled,
             )
         }
         d.total = maxOf(d.total, finalBytes)
@@ -1796,6 +1943,7 @@ object MediaDownloadRunner {
                 MediaOutputValidator.DetectedKind.HLS_MANIFEST -> {
                     val manifestText = runCatching { rawFile.readText() }.getOrDefault("")
                     rawFile.delete()
+                    File(tempDir, "${rawFile.name}.meta.json").delete()
                     val hlsSpec = spec.copy(
                         option = spec.option.copy(
                             sourceKind = SourceKind.HLS,
@@ -1803,11 +1951,12 @@ object MediaDownloadRunner {
                             origin = effOrigin,
                         ),
                     )
-                    return runHlsJob(ctx, d, hlsSpec, tempDir, cookieHeader)
+                    return runHlsJob(ctx, d, hlsSpec, tempDir, cookieHeader, isCancelled)
                 }
                 MediaOutputValidator.DetectedKind.DASH_MANIFEST -> {
                     val xmlText = runCatching { rawFile.readText() }.getOrDefault("")
                     rawFile.delete()
+                    File(tempDir, "${rawFile.name}.meta.json").delete()
                     val parsed = PlaylistParser.parseDashMpd(spec.option.url, xmlText)
                     val bestVideo = parsed.tracks.firstOrNull { it.kind == MediaKind.VIDEO }
                     val bestAudio = parsed.tracks.firstOrNull { it.kind == MediaKind.AUDIO }
@@ -1824,7 +1973,7 @@ object MediaDownloadRunner {
                                 origin = effOrigin,
                             ),
                         )
-                        return runDashJob(ctx, d, dashSpec, tempDir, cookieHeader)
+                        return runDashJob(ctx, d, dashSpec, tempDir, cookieHeader, isCancelled)
                     }
                     throw IllegalStateException("DASH manifest text was returned instead of video data")
                 }
@@ -1832,10 +1981,10 @@ object MediaDownloadRunner {
             }
         }
 
-        if (d.cancel) return rawFile
+        if (isCancelled()) return rawFile
         if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http")) {
             val audioFile = File(tempDir, "split_audio.m4a")
-            main.post { d.statusDetail = "Downloading audio track…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Downloading audio track…".t }
             val audioStripBrowserCtx = isGoogleVideoStreamUrl(spec.option.splitAudioUrl)
             val audioCookies = if (audioStripBrowserCtx) {
                 ""
@@ -1854,20 +2003,30 @@ object MediaDownloadRunner {
                 privateTab = d.private,
                 allowGeckoFallback = !audioStripBrowserCtx,
                 onBytes = { _, _ -> },
-                cancelled = { d.cancel },
+                cancelled = isCancelled,
             )
-            if (d.cancel) return rawFile
+            if (isCancelled()) return rawFile
             val muxed = File(tempDir, "muxed.mp4")
-            main.post { d.statusDetail = "Merging audio & video…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Merging audio & video…".t }
             val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
-            if (YtdlpEngine.remuxToMp4(ctx, rawFile, audioFile, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) return muxed
+            if (YtdlpEngine.remuxToMp4(ctx, rawFile, audioFile, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = isCancelled)) {
+                runCatching { rawFile.delete() }
+                runCatching { File(tempDir, "${rawFile.name}.meta.json").delete() }
+                runCatching { audioFile.delete() }
+                runCatching { File(tempDir, "${audioFile.name}.meta.json").delete() }
+                return muxed
+            }
         } else if (spec.option.kind == MediaKind.VIDEO &&
             (rawFile.name.endsWith(".ts", true) || MediaOutputValidator.isFragmentedMp4(rawFile))
         ) {
             val remuxed = File(tempDir, "seekable.mp4")
-            main.post { d.statusDetail = "Optimizing video…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Optimizing video…".t }
             val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
-            if (YtdlpEngine.remuxToMp4(ctx, rawFile, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) return remuxed
+            if (YtdlpEngine.remuxToMp4(ctx, rawFile, null, remuxed, downloadId = d.id, isHevc = isHevc, isCancelled = isCancelled)) {
+                runCatching { rawFile.delete() }
+                runCatching { File(tempDir, "${rawFile.name}.meta.json").delete() }
+                return remuxed
+            }
         }
         return rawFile
     }
@@ -1888,6 +2047,7 @@ object MediaDownloadRunner {
         outFile: File,
         workersCount: Int = 8,
         updateProgressBar: Boolean = true,
+        isCancelled: () -> Boolean = { d.cancel },
     ) = coroutineScope {
         val ckptFile = File(outFile.parentFile, "${outFile.name}.ckpt.json")
         val savedCkpt = DownloadEngine.SegmentCheckpoint.load(ckptFile)
@@ -1924,15 +2084,17 @@ object MediaDownloadRunner {
                 savedCkpt.estimatedTotal
             } else d.estimatedTotalBytes
             main.post {
-                d.segments = workers
-                d.segmentsDone = completed
-                d.segmentsTotal = count
-                d.downloadedBytes = downloadedBytes
-                if (est > 0L) {
-                    d.estimatedTotalBytes = est
-                    d.total = maxOf(d.total, est)
+                if (!isCancelled()) {
+                    d.segments = workers
+                    d.segmentsDone = completed
+                    d.segmentsTotal = count
+                    d.downloadedBytes = downloadedBytes
+                    if (est > 0L) {
+                        d.estimatedTotalBytes = est
+                        d.total = maxOf(d.total, est)
+                    }
+                    d.statusDetail = if (resumeOffset > 0) "Resuming…".t else ""
                 }
-                d.statusDetail = if (resumeOffset > 0) "Resuming…" else ""
             }
         }
         var lastNotify = 0L
@@ -1962,7 +2124,8 @@ object MediaDownloadRunner {
                     cookieHeader = keyCookies,
                     extraHeaders = extraHeaders,
                     privateTab = d.private,
-                ) { d.cancel }
+                    cancelled = isCancelled,
+                )
                 fresh.complete(bytes)
                 return bytes
             } catch (t: Throwable) {
@@ -1974,136 +2137,148 @@ object MediaDownloadRunner {
 
         FileOutputStream(outFile, resumeOffset > 0).use { out ->
             var initDone = initAlreadyDone || initUrl.isBlank()
-            if (!initDone) {
-                val initBytes = openHttpBytesWithRetry(
-                    downloadId = d.id,
-                    url = initUrl,
-                    referer = referer,
-                    origin = origin,
-                    ua = ua,
-                    cookieHeader = cookieHeader,
-                    byteRange = initByteRange,
-                    extraHeaders = extraHeaders,
-                    rejectHtmlError = true,
-                    privateTab = d.private,
-                ) { d.cancel }
-                out.write(initBytes)
-                out.flush()
-                downloadedBytes += initBytes.size
-                initDone = true
-                DownloadEngine.SegmentCheckpoint.save(
-                    ckptFile,
-                    DownloadEngine.SegmentCheckpoint(playlistKey, completed, downloadedBytes, count, d.estimatedTotalBytes, initDone = true),
-                )
-            }
-
-            if (resumeOffset >= count) {
-                DownloadEngine.SegmentCheckpoint.save(
-                    ckptFile,
-                    DownloadEngine.SegmentCheckpoint(playlistKey, count, downloadedBytes, count, d.estimatedTotalBytes, initDone = initDone, trackComplete = true),
-                )
-                return@coroutineScope
-            }
-
-            val nextIndex = AtomicInteger(resumeOffset)
-            val flushIdx = AtomicInteger(resumeOffset)
             val reorderBuffer = ConcurrentHashMap<Int, ByteArray>()
-            val flushMutex = Mutex()
-            val maxReorderLead = workers * 3
+            val bufferedBytes = AtomicLong(0L)
+            try {
+                if (!initDone) {
+                    val initBytes = openHttpBytesWithRetry(
+                        downloadId = d.id,
+                        url = initUrl,
+                        referer = referer,
+                        origin = origin,
+                        ua = ua,
+                        cookieHeader = cookieHeader,
+                        byteRange = initByteRange,
+                        extraHeaders = extraHeaders,
+                        rejectHtmlError = true,
+                        privateTab = d.private,
+                        cancelled = isCancelled,
+                    )
+                    out.write(initBytes)
+                    out.flush()
+                    downloadedBytes += initBytes.size
+                    initDone = true
+                    DownloadEngine.SegmentCheckpoint.save(
+                        ckptFile,
+                        DownloadEngine.SegmentCheckpoint(playlistKey, completed, downloadedBytes, count, d.estimatedTotalBytes, initDone = true),
+                    )
+                }
 
-            coroutineScope {
-                repeat(workers) {
-                    launch(Dispatchers.IO) {
-                        while (!d.cancel && isActive) {
-                            val idx = nextIndex.getAndIncrement()
-                            if (idx >= count) break
-                            while (!d.cancel && isActive && idx - flushIdx.get() >= maxReorderLead) {
-                                delay(20)
-                            }
-                            if (d.cancel || !isActive) break
+                if (resumeOffset >= count) {
+                    DownloadEngine.SegmentCheckpoint.save(
+                        ckptFile,
+                        DownloadEngine.SegmentCheckpoint(playlistKey, count, downloadedBytes, count, d.estimatedTotalBytes, initDone = initDone, trackComplete = true),
+                    )
+                    return@coroutineScope
+                }
 
-                            val seg = segments[idx]
-                            var raw = openHttpBytesWithRetry(
-                                downloadId = d.id,
-                                url = seg.url,
-                                referer = referer,
-                                origin = origin,
-                                ua = ua,
-                                cookieHeader = cookieHeader,
-                                byteRange = seg.byteRange,
-                                extraHeaders = extraHeaders,
-                                maxAttempts = 5,
-                                rejectHtmlError = true,
-                                privateTab = d.private,
-                            ) { d.cancel }
+                val nextIndex = AtomicInteger(resumeOffset)
+                val flushIdx = AtomicInteger(resumeOffset)
+                val flushMutex = Mutex()
+                val maxReorderLead = workers * 3
+                val maxBufferBytes = 24L * 1024 * 1024L
 
-                            if (seg.keyMethod == "AES-128" && seg.keyUri.isNotBlank()) {
-                                val key = resolveKey(seg.keyUri)
-                                val ivBytes = parseHlsIv(seg.keyIv, mediaSequence + idx)
-                                val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-                                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ivBytes))
-                                raw = cipher.doFinal(raw)
-                            }
-
-                            reorderBuffer[idx] = raw
-                            flushMutex.withLock {
-                                var wroteAny = false
-                                while (!d.cancel) {
-                                    val expected = flushIdx.get()
-                                    val chunk = reorderBuffer.remove(expected) ?: break
-                                    out.write(chunk)
-                                    downloadedBytes += chunk.size
-                                    completed++
-                                    flushIdx.incrementAndGet()
-                                    wroteAny = true
+                coroutineScope {
+                    repeat(workers) {
+                        launch(Dispatchers.IO) {
+                            while (!isCancelled() && isActive) {
+                                val idx = nextIndex.getAndIncrement()
+                                if (idx >= count) break
+                                while (!isCancelled() && isActive && idx != flushIdx.get() && (idx - flushIdx.get() >= maxReorderLead || bufferedBytes.get() >= maxBufferBytes)) {
+                                    delay(20)
                                 }
-                                if (wroteAny) {
-                                    val now = System.currentTimeMillis()
-                                    val allFlushed = completed >= count
-                                    if (allFlushed || completed % 4 == 0 || now - lastNotify > 400L) {
-                                        out.flush()
-                                        val estTotal = if (completed >= 3 && count > 0) {
-                                            maxOf(downloadedBytes, (downloadedBytes * count.toLong()) / completed.toLong())
-                                        } else {
-                                            d.estimatedTotalBytes
-                                        }
-                                        DownloadEngine.SegmentCheckpoint.save(
-                                            ckptFile,
-                                            DownloadEngine.SegmentCheckpoint(
-                                                playlistUrl = playlistKey,
-                                                completedCount = completed,
-                                                downloadedBytes = downloadedBytes,
-                                                totalSegments = count,
-                                                estimatedTotal = estTotal,
-                                                initDone = initDone,
-                                                trackComplete = allFlushed,
-                                            ),
-                                        )
-                                        if (updateProgressBar && (now - lastNotify > 300L || allFlushed)) {
-                                            lastNotify = now
-                                            val dtMs = (now - lastRateMs).coerceAtLeast(1L)
-                                            val db = (downloadedBytes - lastRateBytes).coerceAtLeast(0L)
-                                            val instRate = if (dtMs >= 300L) (db * 1000L) / dtMs else d.rate
-                                            if (dtMs >= 1000L) {
-                                                lastRateMs = now
-                                                lastRateBytes = downloadedBytes
+                                if (isCancelled() || !isActive) break
+
+                                val seg = segments[idx]
+                                var raw = openHttpBytesWithRetry(
+                                    downloadId = d.id,
+                                    url = seg.url,
+                                    referer = referer,
+                                    origin = origin,
+                                    ua = ua,
+                                    cookieHeader = cookieHeader,
+                                    byteRange = seg.byteRange,
+                                    extraHeaders = extraHeaders,
+                                    maxAttempts = 5,
+                                    rejectHtmlError = true,
+                                    privateTab = d.private,
+                                    cancelled = isCancelled,
+                                )
+
+                                if (seg.keyMethod == "AES-128" && seg.keyUri.isNotBlank()) {
+                                    val key = resolveKey(seg.keyUri)
+                                    val ivBytes = parseHlsIv(seg.keyIv, mediaSequence + idx)
+                                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ivBytes))
+                                    raw = cipher.doFinal(raw)
+                                }
+
+                                reorderBuffer[idx] = raw
+                                bufferedBytes.addAndGet(raw.size.toLong())
+                                flushMutex.withLock {
+                                    var wroteAny = false
+                                    while (!isCancelled()) {
+                                        val expected = flushIdx.get()
+                                        val chunk = reorderBuffer.remove(expected) ?: break
+                                        bufferedBytes.addAndGet(-chunk.size.toLong())
+                                        out.write(chunk)
+                                        downloadedBytes += chunk.size
+                                        completed++
+                                        flushIdx.incrementAndGet()
+                                        wroteAny = true
+                                    }
+                                    if (wroteAny) {
+                                        val now = System.currentTimeMillis()
+                                        val allFlushed = completed >= count
+                                        if (allFlushed || completed % 4 == 0 || now - lastNotify > 400L) {
+                                            out.flush()
+                                            val estTotal = if (completed >= 3 && count > 0) {
+                                                maxOf(downloadedBytes, (downloadedBytes * count.toLong()) / completed.toLong())
+                                            } else {
+                                                d.estimatedTotalBytes
                                             }
-                                            main.post {
-                                                d.segmentsDone = completed
-                                                d.segmentsTotal = count
-                                                d.downloadedBytes = downloadedBytes
-                                                d.written = downloadedBytes
-                                                if (estTotal > 0L) {
-                                                    d.estimatedTotalBytes = estTotal
-                                                    d.total = estTotal
+                                            DownloadEngine.SegmentCheckpoint.save(
+                                                ckptFile,
+                                                DownloadEngine.SegmentCheckpoint(
+                                                    playlistUrl = playlistKey,
+                                                    completedCount = completed,
+                                                    downloadedBytes = downloadedBytes,
+                                                    totalSegments = count,
+                                                    estimatedTotal = estTotal,
+                                                    initDone = initDone,
+                                                    trackComplete = allFlushed,
+                                                ),
+                                            )
+                                            if (updateProgressBar && (now - lastNotify > 300L || allFlushed)) {
+                                                lastNotify = now
+                                                val dtMs = (now - lastRateMs).coerceAtLeast(1L)
+                                                val db = (downloadedBytes - lastRateBytes).coerceAtLeast(0L)
+                                                val instRate = if (dtMs >= 300L) (db * 1000L) / dtMs else d.rate
+                                                if (dtMs >= 1000L) {
+                                                    lastRateMs = now
+                                                    lastRateBytes = downloadedBytes
                                                 }
-                                                if (d.statusDetail == "Resuming…") d.statusDetail = ""
-                                                if (instRate > 0L && !d.cancel) {
-                                                    d.rate = if (d.rate > 0L) ((d.rate * 3L) + instRate) / 4L else instRate
-                                                }
-                                                if (ctx != null && !d.cancel && d.state == Downloads.State.Running) {
-                                                    Notifier.progress(ctx, d.id, d.name, d.progress, Downloads.activeProgressDetail(ctx, d))
-                                                    DownloadService.sync(ctx)
+                                                main.post {
+                                                    if (!isCancelled()) {
+                                                        d.segmentsDone = completed
+                                                        d.segmentsTotal = count
+                                                        d.downloadedBytes = downloadedBytes
+                                                        d.written = downloadedBytes
+                                                        if (estTotal > 0L) {
+                                                            d.estimatedTotalBytes = estTotal
+                                                            d.total = estTotal
+                                                        }
+                                                        if (Downloads.isTransientPhaseLabel(d.statusDetail) || d.statusDetail == "Resuming stream…" || d.statusDetail == "Resuming stream…".t) {
+                                                            d.statusDetail = ""
+                                                        }
+                                                        if (instRate > 0L) {
+                                                            d.rate = if (d.rate > 0L) ((d.rate * 3L) + instRate) / 4L else instRate
+                                                        }
+                                                        if (ctx != null && d.state == Downloads.State.Running) {
+                                                            Notifier.progress(ctx, d.id, d.name, d.progress, Downloads.activeProgressDetail(ctx, d))
+                                                            DownloadService.sync(ctx)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -2113,8 +2288,29 @@ object MediaDownloadRunner {
                         }
                     }
                 }
+            } finally {
+                reorderBuffer.clear()
+                bufferedBytes.set(0L)
+                runCatching { out.flush() }
+                val allFlushed = completed >= count
+                val estTotal = if (completed >= 3 && count > 0) {
+                    maxOf(downloadedBytes, (downloadedBytes * count.toLong()) / completed.toLong())
+                } else {
+                    d.estimatedTotalBytes
+                }
+                DownloadEngine.SegmentCheckpoint.save(
+                    ckptFile,
+                    DownloadEngine.SegmentCheckpoint(
+                        playlistUrl = playlistKey,
+                        completedCount = completed,
+                        downloadedBytes = downloadedBytes,
+                        totalSegments = count,
+                        estimatedTotal = estTotal,
+                        initDone = initDone,
+                        trackComplete = allFlushed,
+                    ),
+                )
             }
-            out.flush()
         }
     }
 
@@ -2130,6 +2326,7 @@ object MediaDownloadRunner {
         extraHeaders: Map<String, String> = emptyMap(),
         outFileNoExt: File,
         updateProgressBar: Boolean = true,
+        isCancelled: () -> Boolean = { d.cancel },
     ): Pair<File, Boolean> {
         val playlistText = inlineManifestText.ifBlank {
             String(
@@ -2142,7 +2339,8 @@ object MediaDownloadRunner {
                     cookieHeader = cookieHeader,
                     extraHeaders = extraHeaders,
                     privateTab = d.private,
-                ) { d.cancel },
+                    cancelled = isCancelled,
+                ),
             )
         }
         val parsed = PlaylistParser.parseHlsMediaPlaylist(playlistUrl, playlistText)
@@ -2165,6 +2363,7 @@ object MediaDownloadRunner {
                 extraHeaders = extraHeaders,
                 outFileNoExt = outFileNoExt,
                 updateProgressBar = updateProgressBar,
+                isCancelled = isCancelled,
             )
         }
         val isFmp4 = parsed.initMapUrl.isNotBlank()
@@ -2181,6 +2380,7 @@ object MediaDownloadRunner {
                 cookieHeader = cookieHeader,
                 extraHeaders = extraHeaders,
                 outFile = destFile,
+                isCancelled = isCancelled,
             )
         } else {
             downloadSegmentsParallel(
@@ -2197,8 +2397,9 @@ object MediaDownloadRunner {
                 cookieHeader = cookieHeader,
                 extraHeaders = extraHeaders,
                 outFile = destFile,
-                workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
+                workersCount = DownloadEngine.resolveSegmentWorkers(if (Prefs.isReady) Prefs.downloadMaxConnections else 0),
                 updateProgressBar = updateProgressBar,
+                isCancelled = isCancelled,
             )
         }
         return destFile to isFmp4
@@ -2222,6 +2423,7 @@ object MediaDownloadRunner {
         pollIntervalMs: Long = 2_000L,
         maxIdlePolls: Int = 6,
         maxDurationMs: Long = 6L * 60L * 60L * 1000L,
+        isCancelled: () -> Boolean = { d.cancel },
     ): Int {
         val seenUrls = LinkedHashSet<String>()
         val keyCache = ConcurrentHashMap<String, ByteArray>()
@@ -2259,13 +2461,14 @@ object MediaDownloadRunner {
                 cookieHeader = keyCookies,
                 extraHeaders = extraHeaders,
                 privateTab = d.private,
-            ) { d.cancel }
+                cancelled = isCancelled,
+            )
             keyCache[keyUri] = bytes
             return bytes
         }
 
         FileOutputStream(outFile, false).use { out ->
-            if (currentParsed.initMapUrl.isNotBlank() && !d.cancel) {
+            if (currentParsed.initMapUrl.isNotBlank() && !isCancelled()) {
                 val initBytes = openHttpBytesWithRetry(
                     downloadId = d.id,
                     url = currentParsed.initMapUrl,
@@ -2277,18 +2480,19 @@ object MediaDownloadRunner {
                     extraHeaders = extraHeaders,
                     rejectHtmlError = true,
                     privateTab = d.private,
-                ) { d.cancel }
+                    cancelled = isCancelled,
+                )
                 out.write(initBytes)
                 out.flush()
                 downloadedBytes += initBytes.size
             }
 
-            while (!d.cancel && System.currentTimeMillis() - startedMs < maxDurationMs) {
+            while (!isCancelled() && System.currentTimeMillis() - startedMs < maxDurationMs) {
                 val newSegs = currentParsed.segments.withIndex().filter { (_, seg) -> rememberSeen(seg.url) }
                 if (newSegs.isNotEmpty()) {
                     idlePolls = 0
                     for ((relIdx, seg) in newSegs) {
-                        if (d.cancel) break
+                        if (isCancelled()) break
                         var raw = openHttpBytesWithRetry(
                             downloadId = d.id,
                             url = seg.url,
@@ -2301,7 +2505,8 @@ object MediaDownloadRunner {
                             maxAttempts = 4,
                             rejectHtmlError = true,
                             privateTab = d.private,
-                        ) { d.cancel }
+                            cancelled = isCancelled,
+                        )
                         if (seg.keyMethod == "AES-128" && seg.keyUri.isNotBlank()) {
                             val key = resolveLiveKey(seg.keyUri)
                             val ivBytes = parseHlsIv(seg.keyIv, currentParsed.mediaSequence + relIdx)
@@ -2316,7 +2521,7 @@ object MediaDownloadRunner {
                         val now = System.currentTimeMillis()
                         val dt = (now - lastRateMs).coerceAtLeast(1L)
                         val mb = downloadedBytes / (1024.0 * 1024.0)
-                        val liveLabel = String.format(Locale.US, "Recording live · %d segs · %.1f MB", recordedSegs, mb)
+                        val liveLabel = "Recording live · %d segs · %.1f MB".t(recordedSegs, mb)
                         if (dt >= 750L) {
                             val inst = ((downloadedBytes - lastRateBytes).coerceAtLeast(0L) * 1000L) / dt
                             if (inst > 0L) d.rate = if (d.rate > 0L) (d.rate * 3L + inst) / 4L else inst
@@ -2341,13 +2546,13 @@ object MediaDownloadRunner {
                     idlePolls++
                     if (idlePolls >= maxIdlePolls) break
                 }
-                if (currentParsed.hasEndList || d.cancel) break
+                if (currentParsed.hasEndList || isCancelled()) break
 
                 val waitTarget = System.currentTimeMillis() + pollIntervalMs.coerceIn(100L, 6_000L)
-                while (!d.cancel && System.currentTimeMillis() < waitTarget) {
+                while (!isCancelled() && System.currentTimeMillis() < waitTarget) {
                     delay(minOf(250L, (waitTarget - System.currentTimeMillis()).coerceAtLeast(10L)))
                 }
-                if (d.cancel) break
+                if (isCancelled()) break
 
                 val refreshed = runCatching {
                     String(
@@ -2361,7 +2566,8 @@ object MediaDownloadRunner {
                             extraHeaders = extraHeaders,
                             maxAttempts = 3,
                             privateTab = d.private,
-                        ) { d.cancel },
+                            cancelled = isCancelled,
+                        ),
                     )
                 }.getOrNull()
                 if (refreshed.isNullOrBlank()) {
@@ -2405,6 +2611,7 @@ object MediaDownloadRunner {
         spec: MediaJobSpec,
         tempDir: File,
         cookieHeader: String,
+        isCancelled: () -> Boolean,
     ): File {
         val effOrigin = MediaAnalyzer.deriveOrigin(spec.option.referer, spec.option.origin)
         val (videoRaw, isFmp4) = downloadHlsTrack(
@@ -2419,10 +2626,11 @@ object MediaDownloadRunner {
             extraHeaders = spec.option.httpHeaders,
             outFileNoExt = File(tempDir, "hls_video"),
             updateProgressBar = true,
+            isCancelled = isCancelled,
         )
         var audioRaw: File? = null
-        if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http") && !d.cancel) {
-            main.post { d.statusDetail = "Downloading audio track…" }
+        if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http") && !isCancelled()) {
+            main.post { if (!isCancelled()) d.statusDetail = "Downloading audio track…".t }
             val audioCookies = MediaRegistry.exportCookies(spec.option.splitAudioUrl, d.private).second.ifBlank { cookieHeader }
             audioRaw = downloadHlsTrack(
                 ctx = ctx,
@@ -2436,14 +2644,22 @@ object MediaDownloadRunner {
                 extraHeaders = spec.option.httpHeaders,
                 outFileNoExt = File(tempDir, "hls_audio"),
                 updateProgressBar = false,
+                isCancelled = isCancelled,
             ).first
         }
-        if (d.cancel && !d.savePartialRecording) return videoRaw
+        if (isCancelled() && !d.savePartialRecording) return videoRaw
         if (audioRaw != null || isFmp4 || videoRaw.name.endsWith(".ts", true)) {
             val muxed = File(tempDir, "hls_muxed.mp4")
-            main.post { d.statusDetail = if (d.savePartialRecording) "Saving live recording…" else "Merging audio & video…" }
+            main.post { d.statusDetail = if (d.savePartialRecording) "Saving live recording…".t else "Merging audio & video…".t }
             val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
-            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel && !d.savePartialRecording })) {
+            if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { isCancelled() && !d.savePartialRecording })) {
+                runCatching { videoRaw.delete() }
+                runCatching { File(tempDir, "${videoRaw.name}.ckpt.json").delete() }
+                audioRaw?.let { af ->
+                    runCatching { af.delete() }
+                    runCatching { File(tempDir, "${af.name}.ckpt.json").delete() }
+                    runCatching { File(tempDir, "${af.name}.meta.json").delete() }
+                }
                 return muxed
             }
         }
@@ -2456,9 +2672,10 @@ object MediaDownloadRunner {
         spec: MediaJobSpec,
         tempDir: File,
         cookieHeader: String,
+        isCancelled: () -> Boolean,
     ): File {
         if (spec.option.segmentUrls.isEmpty()) {
-            return runDirectHttpJob(ctx, d, spec, tempDir, cookieHeader)
+            return runDirectHttpJob(ctx, d, spec, tempDir, cookieHeader, isCancelled)
         }
         val effOrigin = MediaAnalyzer.deriveOrigin(spec.option.referer, spec.option.origin)
         val videoRaw = File(tempDir, "dash_video.mp4")
@@ -2477,14 +2694,15 @@ object MediaDownloadRunner {
             cookieHeader = cookieHeader,
             extraHeaders = spec.option.httpHeaders,
             outFile = videoRaw,
-            workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
+            workersCount = DownloadEngine.resolveSegmentWorkers(if (Prefs.isReady) Prefs.downloadMaxConnections else 0),
             updateProgressBar = true,
+            isCancelled = isCancelled,
         )
-        if (d.cancel) return videoRaw
+        if (isCancelled()) return videoRaw
 
         var audioRaw: File? = null
         if (spec.option.needsMux && spec.option.audioSegmentUrls.isNotEmpty()) {
-            main.post { d.statusDetail = "Downloading audio track…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Downloading audio track…".t }
             audioRaw = File(tempDir, "dash_audio.m4a")
             val aSegs = spec.option.audioSegmentUrls.map { PlaylistParser.HlsSegment(url = it, durationSec = 0.0) }
             downloadSegmentsParallel(
@@ -2500,11 +2718,12 @@ object MediaDownloadRunner {
                 cookieHeader = cookieHeader,
                 extraHeaders = spec.option.httpHeaders,
                 outFile = audioRaw,
-                workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
+                workersCount = DownloadEngine.resolveSegmentWorkers(if (Prefs.isReady) Prefs.downloadMaxConnections else 0),
                 updateProgressBar = false,
+                isCancelled = isCancelled,
             )
         } else if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http")) {
-            main.post { d.statusDetail = "Downloading audio track…" }
+            main.post { if (!isCancelled()) d.statusDetail = "Downloading audio track…".t }
             audioRaw = File(tempDir, "dash_audio.m4a")
             val audioCookies = MediaRegistry.exportCookies(spec.option.splitAudioUrl, d.private).second.ifBlank { cookieHeader }
             downloadHttpToFile(
@@ -2518,14 +2737,21 @@ object MediaDownloadRunner {
                 extraHeaders = spec.option.httpHeaders,
                 privateTab = d.private,
                 onBytes = { _, _ -> },
-                cancelled = { d.cancel },
+                cancelled = isCancelled,
             )
         }
-        if (d.cancel) return videoRaw
+        if (isCancelled()) return videoRaw
         val muxed = File(tempDir, "dash_muxed.mp4")
-        main.post { d.statusDetail = "Merging audio & video…" }
+        main.post { if (!isCancelled()) d.statusDetail = "Merging audio & video…".t }
         val isHevc = isHevcVideo(spec.option.videoCodec, d.name)
-        if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = { d.cancel })) {
+        if (YtdlpEngine.remuxToMp4(ctx, videoRaw, audioRaw, muxed, downloadId = d.id, isHevc = isHevc, isCancelled = isCancelled)) {
+            runCatching { videoRaw.delete() }
+            runCatching { File(tempDir, "${videoRaw.name}.ckpt.json").delete() }
+            audioRaw?.let { af ->
+                runCatching { af.delete() }
+                runCatching { File(tempDir, "${af.name}.ckpt.json").delete() }
+                runCatching { File(tempDir, "${af.name}.meta.json").delete() }
+            }
             return muxed
         }
         return videoRaw

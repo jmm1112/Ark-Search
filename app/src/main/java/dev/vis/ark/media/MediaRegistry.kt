@@ -8,8 +8,8 @@ import dev.vis.ark.browser.Tab
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -27,11 +27,26 @@ object MediaRegistry {
     private val seq = AtomicLong(1L)
 
     private class MseAccumulator(
-        val totalChunks: ConcurrentHashMap<Int, ByteArray> = ConcurrentHashMap(),
+        val destFile: File,
+        val streamLock: Any = Any(),
+        val pendingChunks: HashMap<Int, ByteArray> = HashMap(),
+        var outStream: FileOutputStream? = null,
+        var nextWriteIdx: Int = 0,
+        var failed: Boolean = false,
+        @Volatile var writtenBytes: Long = 0L,
         @Volatile var expectedTotal: Int = -1,
         @Volatile var mime: String = "video/mp4",
-        val done: CompletableDeferred<Pair<String, ByteArray?>> = CompletableDeferred(),
-    )
+        val done: CompletableDeferred<Pair<String, Boolean>> = CompletableDeferred(),
+    ) {
+        fun closeQuietly() {
+            synchronized(streamLock) {
+                pendingChunks.clear()
+                runCatching { outStream?.flush() }
+                runCatching { outStream?.close() }
+                outStream = null
+            }
+        }
+    }
 
     private fun normalizePageKey(url: String): String =
         runCatching {
@@ -211,29 +226,62 @@ object MediaRegistry {
         val acc = mseExports[reqId] ?: return
         if (o.has("error")) {
             mseExports.remove(reqId)
-            acc.done.complete(acc.mime to null)
+            synchronized(acc.streamLock) { acc.failed = true }
+            acc.closeQuietly()
+            acc.done.complete(acc.mime to false)
             return
         }
         val b64 = o.optString("data")
-        val idx = o.optInt("index", 0)
+        val idx = o.optInt("index", 0).coerceAtLeast(0)
         val total = o.optInt("total", 1).coerceAtLeast(1)
         val mime = o.optString("mime").ifBlank { acc.mime }
         acc.mime = mime
         acc.expectedTotal = total
         val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
-        if (bytes != null) acc.totalChunks[idx] = bytes
-        if (o.optBoolean("done") && acc.totalChunks.size >= total) {
-            val out = ByteArrayOutputStream()
-            for (i in 0 until total) acc.totalChunks[i]?.let { out.write(it) }
+        val completeNow = synchronized(acc.streamLock) {
+            if (acc.failed) return@synchronized false
+            if (bytes != null) {
+                acc.pendingChunks[idx] = bytes
+            }
+            val stream = acc.outStream ?: runCatching {
+                acc.destFile.parentFile?.mkdirs()
+                FileOutputStream(acc.destFile, false)
+            }.getOrNull().also { acc.outStream = it }
+            if (stream == null) {
+                acc.failed = true
+                return@synchronized true
+            }
+            while (true) {
+                val chunk = acc.pendingChunks.remove(acc.nextWriteIdx) ?: break
+                runCatching {
+                    stream.write(chunk)
+                    acc.writtenBytes += chunk.size.toLong()
+                    acc.nextWriteIdx++
+                }.onFailure {
+                    acc.failed = true
+                }
+                if (acc.failed) break
+            }
+            (o.optBoolean("done") && acc.nextWriteIdx >= total) || acc.failed
+        }
+        if (completeNow) {
             mseExports.remove(reqId)
-            acc.done.complete(mime to out.toByteArray())
+            acc.closeQuietly()
+            val ok = !acc.failed && acc.writtenBytes > 0L
+            acc.done.complete(mime to ok)
         }
     }
 
-    suspend fun exportMseTrackToFile(tab: Tab, trackId: String, destFile: File, timeoutMs: Long = 18_000L): String? {
-        if (trackId.isBlank() || tab.port == null) return null
+    suspend fun exportMseTrackToFile(
+        tab: Tab,
+        trackId: String,
+        destFile: File,
+        timeoutMs: Long = 18_000L,
+        isCancelled: () -> Boolean = { false },
+    ): String? {
+        if (trackId.isBlank() || tab.port == null || isCancelled()) return null
         val reqId = "mse_${seq.getAndIncrement()}"
-        val acc = MseAccumulator()
+        val acc = MseAccumulator(destFile = destFile)
         mseExports[reqId] = acc
         val msgType = if (trackId.startsWith("blob_")) "blobExport" else "mseExport"
         tab.send(
@@ -246,10 +294,12 @@ object MediaRegistry {
             withTimeoutOrNull(timeoutMs) { acc.done.await() }
         } finally {
             mseExports.remove(reqId)
+            acc.closeQuietly()
         } ?: return null
-        val bytes = result.second ?: return null
-        if (bytes.isEmpty()) return null
-        destFile.outputStream().use { it.write(bytes) }
+        if (!result.second || !destFile.isFile || destFile.length() <= 0L) {
+            runCatching { destFile.delete() }
+            return null
+        }
         return result.first
     }
 }

@@ -22,6 +22,9 @@ object DownloadEngine {
     const val MIN_WORK_STEAL_REMAINING = 4L * 1024 * 1024 // split only if remaining >= 4 MB
     const val DEFAULT_MAX_CONNECTIONS = 8
     const val MAX_CONNECTIONS_CAP = 16
+    const val DEFAULT_SEGMENT_WORKERS = 6
+    const val MAX_SEGMENT_WORKERS_CAP = 8
+    const val DISK_SPACE_SAFETY_MARGIN_BYTES = 16L * 1024 * 1024
     const val MAX_CHUNK_RETRIES = 8
     const val MAX_AUTO_RESUMES = 4
     const val PROGRESS_RESET_BYTES = 512L * 1024L
@@ -256,6 +259,51 @@ object DownloadEngine {
         return recommendedConnections(totalBytes = if (totalBytes > 0L) totalBytes else 128L * 1024 * 1024, maxConnections = cap)
     }
 
+    /** Caps parallel HLS/DASH segment workers strictly to 8 to bound memory & CDN throttling. */
+    fun resolveSegmentWorkers(prefValue: Int): Int =
+        if (prefValue <= 0) DEFAULT_SEGMENT_WORKERS else prefValue.coerceIn(1, MAX_SEGMENT_WORKERS_CAP)
+
+    /** Sleeps up to [ms] in short slices so pause/cancel aborts retry backoff within milliseconds. */
+    fun interruptibleSleep(ms: Long, cancelled: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + ms.coerceAtLeast(0L)
+        while (!cancelled()) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) return
+            runCatching { Thread.sleep(minOf(remaining, 100L)) }
+        }
+    }
+
+    fun hasEnoughDiskSpace(
+        availableBytes: Long,
+        requiredBytes: Long,
+        marginBytes: Long = DISK_SPACE_SAFETY_MARGIN_BYTES,
+    ): Boolean {
+        if (availableBytes < 0L) return true
+        val need = if (requiredBytes > 0L) requiredBytes + marginBytes.coerceAtLeast(0L) else marginBytes.coerceAtLeast(0L)
+        return availableBytes >= need
+    }
+
+    fun checkDiskSpace(
+        dir: File?,
+        requiredBytes: Long,
+        marginBytes: Long = DISK_SPACE_SAFETY_MARGIN_BYTES,
+    ): Boolean {
+        var probe = dir ?: return true
+        var depth = 0
+        while (!probe.exists() && probe.parentFile != null && depth++ < 5) {
+            probe = probe.parentFile!!
+        }
+        val sfAvail = runCatching { android.os.StatFs(probe.absolutePath).availableBytes }.getOrNull() ?: -1L
+        val avail = if (sfAvail > 0L) {
+            sfAvail
+        } else {
+            runCatching {
+                if (probe.totalSpace > 0L) probe.usableSpace else -1L
+            }.getOrDefault(-1L)
+        }
+        return hasEnoughDiskSpace(avail, requiredBytes, marginBytes)
+    }
+
     /** Splits [totalBytes] into contiguous, non-overlapping initial [ChunkState]s. */
     fun planInitialChunks(
         totalBytes: Long,
@@ -418,6 +466,14 @@ object DownloadEngine {
                     }
                 }
             }
+
+            fun refreshUrl(file: File, newUrl: String): Boolean {
+                val clean = newUrl.trim()
+                if (clean.isBlank() || !file.isFile) return false
+                val existing = load(file) ?: return false
+                save(file, existing.copy(playlistUrl = clean))
+                return true
+            }
         }
     }
 
@@ -500,6 +556,83 @@ object DownloadEngine {
     fun isPermanentHttpError(statusCode: Int?): Boolean = statusCode == 404 || statusCode == 410
 
     /**
+     * RFC 9110 §13.1.5 forbids weak entity-tags (`W/"..."`) in `If-Range`; sending one causes CDNs
+     * to reject the range and return HTTP 200 (full restart from byte 0). Falls back to Last-Modified.
+     */
+    fun sanitizedIfRangeHeader(etag: String?, lastModified: String?): String? {
+        val cleanTag = etag?.trim().orEmpty()
+        if (cleanTag.isNotBlank() && !cleanTag.startsWith("W/", ignoreCase = true)) {
+            return cleanTag
+        }
+        val cleanLm = lastModified?.trim().orEmpty()
+        return cleanLm.takeIf { it.isNotBlank() }
+    }
+
+    /** Returns true if [err] (or its causal chain) represents a transient socket, DNS, timeout, or offline drop. */
+    fun isTransientNetworkException(err: Throwable?): Boolean {
+        if (err == null) return false
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth++ < 8) {
+            if (cur is kotlinx.coroutines.CancellationException) return false
+            when (cur) {
+                is java.net.UnknownHostException,
+                is java.net.ConnectException,
+                is java.net.SocketTimeoutException,
+                is java.net.NoRouteToHostException,
+                is java.net.SocketException,
+                is java.io.EOFException,
+                is java.util.concurrent.TimeoutException,
+                -> return true
+                is java.io.InterruptedIOException -> return true
+                is javax.net.ssl.SSLException -> {
+                    val m = cur.message?.lowercase().orEmpty()
+                    if ("reset" in m || "abort" in m || "eof" in m || "closed" in m || "timed out" in m || "timeout" in m || m.isBlank()) {
+                        return true
+                    }
+                }
+            }
+            val msg = cur.message?.lowercase().orEmpty()
+            if (
+                "unable to resolve host" in msg ||
+                "failed to connect" in msg ||
+                "timed out" in msg ||
+                "timeout" in msg ||
+                "connection reset" in msg ||
+                "connection closed" in msg ||
+                "broken pipe" in msg ||
+                "network is unreachable" in msg ||
+                "software caused connection abort" in msg ||
+                "unexpected end of stream" in msg ||
+                "ns_error_net" in msg ||
+                "ns_error_offline" in msg ||
+                "ns_error_unknown_host" in msg ||
+                "ns_error_connection_refused" in msg ||
+                "no route to host" in msg ||
+                "connection aborted" in msg
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    /** Returns true when an active transfer interrupted by connectivity loss should wait for network instead of failing. */
+    fun shouldPauseForNetworkDrop(
+        isOnline: Boolean,
+        hasValidatedInternet: Boolean,
+        err: Throwable?,
+        resumable: Boolean,
+        isPrivate: Boolean,
+        cancelled: Boolean,
+    ): Boolean {
+        if (!resumable || isPrivate || cancelled) return false
+        if (!isOnline) return true
+        return !hasValidatedInternet && isTransientNetworkException(err)
+    }
+
+    /**
      * Global token-bucket bandwidth throttler (Ghost-Downloader-3 style).
      * Shared across all concurrent workers & downloads; limitBytesPerSec <= 0 disables throttling.
      */
@@ -561,6 +694,13 @@ object DownloadEngine {
     }
 
     val speedLimiter = SpeedLimiter()
+
+    fun effectiveSpeedLimitKbps(globalKbps: Int, itemKbps: Int): Int = when {
+        globalKbps > 0 && itemKbps > 0 -> minOf(globalKbps, itemKbps)
+        globalKbps > 0 -> globalKbps
+        itemKbps > 0 -> itemKbps
+        else -> 0
+    }
 
     fun formatSpeedLimitLabel(kbps: Int): String = when {
         kbps <= 0 -> "Unlimited"

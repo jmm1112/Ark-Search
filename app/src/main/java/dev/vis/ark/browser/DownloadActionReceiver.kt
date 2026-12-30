@@ -4,22 +4,26 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dev.vis.ark.data.Prefs
 
 /** Handles notification actions (Pause, Resume, Cancel, Retry, Dismiss, Clear) for download notifications. */
 class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        Prefs.init(app)
+        Downloads.ensureLoaded(app)
         val id = intent.getLongExtra(EXTRA_ID, -1L)
         when (intent.action) {
-            ACTION_PAUSE -> if (id >= 0L) Downloads.pauseById(id)
-            ACTION_RESUME -> if (id >= 0L) Downloads.retry(context, id)
-            ACTION_CANCEL -> if (id >= 0L) Downloads.discardById(context, id)
-            ACTION_PAUSE_ALL -> Downloads.pauseAll()
-            ACTION_RETRY -> if (id >= 0L) Downloads.retry(context, id)
+            ACTION_PAUSE -> if (id >= 0L) Downloads.pauseById(id, app)
+            ACTION_RESUME -> if (id >= 0L) Downloads.retry(app, id)
+            ACTION_CANCEL -> if (id >= 0L) Downloads.discardById(app, id)
+            ACTION_PAUSE_ALL -> Downloads.pauseAll(app)
+            ACTION_RETRY -> if (id >= 0L) Downloads.retry(app, id)
             ACTION_DISMISS_FINISHED -> {
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
-                if (notifId >= 0) Notifier.dismissFinished(context, notifId)
+                if (notifId >= 0) Notifier.dismissFinished(app, notifId)
             }
-            ACTION_CLEAR_FINISHED -> Notifier.clearFinished(context)
+            ACTION_CLEAR_FINISHED -> Notifier.clearFinished(app)
         }
     }
 

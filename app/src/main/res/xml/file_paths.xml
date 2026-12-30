@@ -6,5 +6,8 @@
     <external-files-path name="music" path="Music/" />
     <external-files-path name="pictures" path="Pictures/" />
     <external-path name="external_downloads" path="Download/" />
+    <external-path name="external_movies" path="Movies/" />
+    <external-path name="external_music" path="Music/" />
+    <external-path name="external_pictures" path="Pictures/" />
     <files-path name="files" path="." />
 </paths>

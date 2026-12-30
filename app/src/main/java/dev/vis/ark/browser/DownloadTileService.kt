@@ -28,10 +28,12 @@ class DownloadTileService : TileService() {
         Downloads.ensureLoaded(this)
         val running = Downloads.runningOrQueuedCount()
         val pausedOrFailed = Downloads.active.values.count {
-            (it.state == Downloads.State.Paused || it.state == Downloads.State.Failed) && it.resumable
+            (it.state == Downloads.State.Paused ||
+                it.state == Downloads.State.Failed ||
+                it.state == Downloads.State.WaitingNetwork) && it.resumable
         }
         when {
-            running > 0 -> Downloads.pauseAll()
+            running > 0 -> Downloads.pauseAll(this)
             pausedOrFailed > 0 -> Downloads.resumeAll(this)
             else -> openDownloads()
         }
@@ -65,7 +67,8 @@ class DownloadTileService : TileService() {
             it.state == Downloads.State.Paused || it.state == Downloads.State.Failed
         }
         val waiting = Downloads.active.values.count {
-            it.state == Downloads.State.WaitingWifi ||
+            it.state == Downloads.State.WaitingNetwork ||
+                it.state == Downloads.State.WaitingWifi ||
                 it.state == Downloads.State.WaitingPower ||
                 it.state == Downloads.State.WaitingSchedule
         }

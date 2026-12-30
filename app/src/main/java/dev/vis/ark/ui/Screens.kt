@@ -135,6 +135,7 @@ import dev.vis.ark.browser.AgentPolicy
 import dev.vis.ark.browser.AgentRunner
 import dev.vis.ark.browser.BrowseForMe
 import dev.vis.ark.browser.Browser
+import dev.vis.ark.browser.DownloadRules
 import dev.vis.ark.browser.Downloads
 import dev.vis.ark.browser.Engine
 import dev.vis.ark.browser.Search
@@ -2523,7 +2524,11 @@ fun DownloadsScreen(
     }
 
     val runningCount = active.count { it.state == Downloads.State.Running || it.state == Downloads.State.Queued }
-    val resumablePausedCount = active.count { (it.state == Downloads.State.Paused || it.state == Downloads.State.Failed) && it.resumable }
+    val resumablePausedCount = active.count {
+        (it.state == Downloads.State.Paused ||
+            it.state == Downloads.State.Failed ||
+            it.state == Downloads.State.WaitingNetwork) && it.resumable
+    }
     val failedResumableCount = active.count { it.state == Downloads.State.Failed && it.resumable }
     val clipboardUrl = Downloads.clipboardPromptUrl.value
 
@@ -2638,6 +2643,12 @@ fun DownloadsScreen(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
+                            val preferGrabber = DownloadRules.shouldRouteClipboardToGrabber(clipboardUrl)
+                            val launchGrabber = {
+                                Downloads.pendingBatchUrl = clipboardUrl
+                                Downloads.dismissClipboardPrompt(rememberUrl = true)
+                                onOpenBatchDownload()
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2645,31 +2656,52 @@ fun DownloadsScreen(
                                     .fillMaxWidth()
                                     .padding(end = 10.dp),
                             ) {
-                                Button(
-                                    onClick = { Downloads.startFromClipboardUrl(activity, clipboardUrl) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = hi.badgeBg,
-                                        contentColor = hi.badgeFg,
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("downloads_clipboard_download_button"),
-                                ) {
-                                    Text("Download".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        Downloads.pendingBatchUrl = clipboardUrl
-                                        Downloads.dismissClipboardPrompt(rememberUrl = true)
-                                        onOpenBatchDownload()
-                                    },
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, hi.cardFg.copy(alpha = 0.4f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = hi.cardFg),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("downloads_clipboard_grab_video_button"),
-                                ) {
-                                    Text("Grab video".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (preferGrabber) {
+                                    Button(
+                                        onClick = launchGrabber,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = hi.badgeBg,
+                                            contentColor = hi.badgeFg,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("downloads_clipboard_grab_video_button"),
+                                    ) {
+                                        Text("Grab video".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { Downloads.startFromClipboardUrl(activity, clipboardUrl) },
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, hi.cardFg.copy(alpha = 0.4f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = hi.cardFg),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("downloads_clipboard_download_button"),
+                                    ) {
+                                        Text("Download".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { Downloads.startFromClipboardUrl(activity, clipboardUrl) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = hi.badgeBg,
+                                            contentColor = hi.badgeFg,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("downloads_clipboard_download_button"),
+                                    ) {
+                                        Text("Download".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = launchGrabber,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, hi.cardFg.copy(alpha = 0.4f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = hi.cardFg),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("downloads_clipboard_grab_video_button"),
+                                    ) {
+                                        Text("Grab video".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -2892,7 +2924,7 @@ fun DownloadsScreen(
                                 }
                                 IconButton(onClick = { Downloads.discard(activity, d) }) { MIcon(Sym.Close, "Cancel and delete".t) }
                             }
-                            val showSegmentsBadge = d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed)
+                            val showSegmentsBadge = d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed || d.state == Downloads.State.WaitingNetwork)
                             val showPriorityBadge = d.priority > 0 && d.state != Downloads.State.Running
                             val showSpeedBadge = d.speedLimitKbps > 0
                             if (showSegmentsBadge || showPriorityBadge || showSpeedBadge) {
@@ -2952,6 +2984,7 @@ fun DownloadsScreen(
                             Text(
                                 when (d.state) {
                                     Downloads.State.Queued -> if (progressSummary.isNotBlank()) "Queued · %s".t(progressSummary) else "Queued".t
+                                    Downloads.State.WaitingNetwork -> if (progressSummary.isNotBlank()) "Waiting for network · %s".t(progressSummary) else "Waiting for network".t
                                     Downloads.State.WaitingWifi -> if (progressSummary.isNotBlank()) "Waiting for Wi‑Fi · %s".t(progressSummary) else "Waiting for Wi‑Fi".t
                                     Downloads.State.WaitingPower -> when {
                                         detailText.isNotBlank() && progressSummary.isNotBlank() -> "$detailText · $progressSummary"

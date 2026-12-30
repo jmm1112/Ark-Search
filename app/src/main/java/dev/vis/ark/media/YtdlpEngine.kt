@@ -12,6 +12,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import dev.vis.ark.browser.DownloadEngine
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -32,6 +33,15 @@ object YtdlpEngine {
     @Volatile private var lastInitError: String? = null
     private val initLock = Any()
     private val activeAttemptIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val activeProbeIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun cancelProbes() {
+        val snapshot = activeProbeIds.toList()
+        activeProbeIds.clear()
+        for (id in snapshot) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+        }
+    }
 
     data class ProbeOutput(
         val title: String = "",
@@ -223,7 +233,13 @@ object YtdlpEngine {
                         addOption("--cookies", cookieFile.absolutePath)
                     }
                 }
-                val res = YoutubeDL.getInstance().execute(req, "probe_${UUID.randomUUID()}", null)
+                val probeId = "probe_${UUID.randomUUID()}"
+                activeProbeIds.add(probeId)
+                val res = try {
+                    YoutubeDL.getInstance().execute(req, probeId, null)
+                } finally {
+                    activeProbeIds.remove(probeId)
+                }
                 val stdout = res.out.orEmpty().trim()
                 val stderr = res.err.orEmpty().trim()
                 if (isDrmErrorText(stderr) || isDrmErrorText(stdout)) {
@@ -786,17 +802,17 @@ object YtdlpEngine {
     }
 
     private fun parsePhaseDetail(trimmed: String): String = when {
-        trimmed.contains("[Merger]", true) || trimmed.contains("Merging", true) -> "Merging audio & video…"
-        trimmed.contains("[ExtractAudio]", true) -> "Converting audio…"
-        trimmed.contains("[Fixup", true) -> "Finalizing media…"
-        trimmed.contains("ffmpeg", true) -> "Processing media…"
+        trimmed.contains("[Merger]", true) || trimmed.contains("Merging", true) -> "Merging audio & video…".t
+        trimmed.contains("[ExtractAudio]", true) -> "Converting audio…".t
+        trimmed.contains("[Fixup", true) -> "Finalizing media…".t
+        trimmed.contains("ffmpeg", true) -> "Processing media…".t
         trimmed.contains("Downloading webpage", true) ||
             trimmed.contains("Downloading android", true) ||
             trimmed.contains("Downloading ios", true) ||
             trimmed.contains("Downloading tv", true) ||
             trimmed.contains("Downloading mweb", true) ||
-            trimmed.contains("Extracting URL", true) -> "Fetching video info…"
-        trimmed.contains("Got error:", true) || trimmed.contains("Retrying", true) -> "Retrying stream…"
+            trimmed.contains("Extracting URL", true) -> "Fetching video info…".t
+        trimmed.contains("Got error:", true) || trimmed.contains("Retrying", true) -> "Retrying stream…".t
         else -> ""
     }
 
@@ -914,6 +930,7 @@ object YtdlpEngine {
         userAgent: String,
         cookieNetscape: String,
         useAria2c: Boolean,
+        speedLimitKbps: Int = 0,
         isCancelled: () -> Boolean = { false },
         onProgressDetail: ((YtdlpProgress) -> Unit)? = null,
         onProgress: (percent: Float, etaSec: Long, detail: String) -> Unit,
@@ -959,6 +976,9 @@ object YtdlpEngine {
                 addOption("--retry-sleep", if (isYouTube) "fragment:exp=1:3" else "fragment:exp=1:8")
                 addOption("--concurrent-fragments", if (isYouTube) "1" else "6")
                 addOption("--socket-timeout", socketTimeoutSec.toString())
+                if (speedLimitKbps > 0) {
+                    addOption("--limit-rate", "${speedLimitKbps}K")
+                }
                 if (isYouTube && !clientArgs.isNullOrBlank()) {
                     addOption("--extractor-args", clientArgs)
                 }
@@ -998,10 +1018,11 @@ object YtdlpEngine {
                 if (allowAria2c && hasAria2cBinary && !isYouTube && option.sizeBytes >= 10_000_000L &&
                     option.audioConvertFormat.isBlank() && !isAdaptiveStream
                 ) {
+                    val limitArg = if (speedLimitKbps > 0) " --max-download-limit=${speedLimitKbps}K" else ""
                     addOption("--downloader", "libaria2c.so")
                     addOption(
                         "--downloader-args",
-                        "aria2c:-x 4 -s 4 -k 1M --max-tries=2 --retry-wait=1 --timeout=15 --connect-timeout=10 --continue=true --auto-file-renaming=false --file-allocation=none",
+                        "aria2c:-x 4 -s 4 -k 1M --max-tries=2 --retry-wait=1 --timeout=15 --connect-timeout=10 --continue=true --auto-file-renaming=false --file-allocation=none$limitArg",
                     )
                 }
             }
@@ -1266,7 +1287,13 @@ object YtdlpEngine {
                 if (!isYouTubeUrl(targetUrl) && referer.isNotBlank()) addOption("--referer", referer)
                 if (cookieFile != null && !isYouTubeUrl(targetUrl)) addOption("--cookies", cookieFile.absolutePath)
             }
-            val res = YoutubeDL.getInstance().execute(req, "pl_${UUID.randomUUID()}", null)
+            val probeId = "pl_${UUID.randomUUID()}"
+            activeProbeIds.add(probeId)
+            val res = try {
+                YoutubeDL.getInstance().execute(req, probeId, null)
+            } finally {
+                activeProbeIds.remove(probeId)
+            }
             val stdout = res.out.orEmpty().trim()
             val stderr = res.err.orEmpty().trim()
             val jsonLine = stdout.lines().lastOrNull { it.trimStart().startsWith("{") }.orEmpty()

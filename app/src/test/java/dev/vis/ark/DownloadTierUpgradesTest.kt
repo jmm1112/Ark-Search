@@ -2,6 +2,7 @@ package dev.vis.ark
 
 import dev.vis.ark.browser.DownloadEngine
 import dev.vis.ark.browser.DownloadRules
+import dev.vis.ark.browser.Downloads
 import dev.vis.ark.media.OnlineSubtitleFinder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +10,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.io.path.createTempDirectory
 
 class DownloadTierUpgradesTest {
 
@@ -126,6 +130,26 @@ class DownloadTierUpgradesTest {
                 bypassScheduleAndPower = true,
             ),
         )
+
+        // Offline always takes top precedence ahead of Wi-Fi, power, schedule, and manual bypass
+        assertEquals(
+            DownloadRules.Constraint.WAITING_NETWORK,
+            DownloadRules.evaluateConstraint(
+                totalBytes = large,
+                waitForWifiFlag = true,
+                isMetered = true,
+                chargingOnlyEnabled = true,
+                isCharging = false,
+                pauseLowBatteryEnabled = true,
+                batteryPercent = 10,
+                scheduleEnabled = true,
+                scheduleStartHour = 1,
+                scheduleEndHour = 5,
+                currentHour = 12,
+                bypassScheduleAndPower = true,
+                isOnline = false,
+            ),
+        )
     }
 
     @Test
@@ -161,6 +185,18 @@ class DownloadTierUpgradesTest {
     }
 
     @Test
+    fun clipboardGrabberRoutingSeparatesStreamsFromDirectFiles() {
+        assertTrue(DownloadRules.shouldRouteClipboardToGrabber("https://www.youtube.com/watch?v=abc123"))
+        assertTrue(DownloadRules.shouldRouteClipboardToGrabber("https://youtu.be/abc123"))
+        assertTrue(DownloadRules.shouldRouteClipboardToGrabber("https://www.tiktok.com/@user/video/123"))
+        assertTrue(DownloadRules.shouldRouteClipboardToGrabber("https://www.instagram.com/reel/xyz/"))
+        assertFalse(DownloadRules.shouldRouteClipboardToGrabber("https://github.com/user/repo/releases/download/v1.0/app.apk"))
+        assertFalse(DownloadRules.shouldRouteClipboardToGrabber("https://drive.google.com/file/d/123/view"))
+        assertFalse(DownloadRules.shouldRouteClipboardToGrabber("https://example.com/archive.zip"))
+        assertFalse(DownloadRules.shouldRouteClipboardToGrabber("https://example.com/video.mp4"))
+    }
+
+    @Test
     fun failedBatchUrlsRoundTripAndDeduplicate() {
         val encoded = DownloadRules.encodeFailedBatchUrls(
             listOf(
@@ -191,6 +227,69 @@ class DownloadTierUpgradesTest {
         assertEquals(16, DownloadEngine.resolveConnections(32, 100L * 1024L * 1024L))
         assertEquals("Auto", DownloadRules.formatConnectionsLabel(0))
         assertEquals("16x", DownloadRules.formatConnectionsLabel(16))
+    }
+
+    @Test
+    fun resolveSegmentWorkersCapsHlsDashConcurrencySafely() {
+        assertEquals(DownloadEngine.DEFAULT_SEGMENT_WORKERS, DownloadEngine.resolveSegmentWorkers(0))
+        assertEquals(4, DownloadEngine.resolveSegmentWorkers(4))
+        assertEquals(DownloadEngine.MAX_SEGMENT_WORKERS_CAP, DownloadEngine.resolveSegmentWorkers(16))
+        assertEquals(1, DownloadEngine.resolveSegmentWorkers(1))
+    }
+
+    @Test
+    fun segmentCheckpointRefreshUrlUpdatesUrlWithoutLosingProgress() {
+        val dir = createTempDirectory("ckpt_refresh_test").toFile()
+        try {
+            val f = File(dir, "hls_video.mp4.ckpt.json")
+            DownloadEngine.SegmentCheckpoint.save(
+                f,
+                DownloadEngine.SegmentCheckpoint(
+                    playlistUrl = "https://cdn.example.com/old?sig=1",
+                    completedCount = 42,
+                    downloadedBytes = 12_345_678L,
+                    totalSegments = 100,
+                    estimatedTotal = 28_000_000L,
+                    initDone = true,
+                    trackComplete = false,
+                ),
+            )
+            assertTrue(DownloadEngine.SegmentCheckpoint.refreshUrl(f, "https://cdn.example.com/new?sig=2"))
+            val reloaded = DownloadEngine.SegmentCheckpoint.load(f)
+            assertNotNull(reloaded)
+            assertEquals("https://cdn.example.com/new?sig=2", reloaded!!.playlistUrl)
+            assertEquals(42, reloaded.completedCount)
+            assertEquals(12_345_678L, reloaded.downloadedBytes)
+            assertTrue(reloaded.initDone)
+            assertFalse(DownloadEngine.SegmentCheckpoint.refreshUrl(File(dir, "missing.ckpt.json"), "https://x.test/a"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun diskSpaceAndSpeedLimitHelpersBehaveAccurately() {
+        assertTrue(DownloadEngine.hasEnoughDiskSpace(availableBytes = 100_000_000L, requiredBytes = 50_000_000L))
+        assertFalse(DownloadEngine.hasEnoughDiskSpace(availableBytes = 55_000_000L, requiredBytes = 50_000_000L))
+        assertTrue(DownloadEngine.hasEnoughDiskSpace(availableBytes = -1L, requiredBytes = 50_000_000L))
+
+        assertEquals(0, DownloadEngine.effectiveSpeedLimitKbps(0, 0))
+        assertEquals(512, DownloadEngine.effectiveSpeedLimitKbps(512, 0))
+        assertEquals(256, DownloadEngine.effectiveSpeedLimitKbps(0, 256))
+        assertEquals(256, DownloadEngine.effectiveSpeedLimitKbps(512, 256))
+
+        val cancelled = AtomicBoolean(true)
+        val t0 = System.currentTimeMillis()
+        DownloadEngine.interruptibleSleep(3_000L) { cancelled.get() }
+        assertTrue(System.currentTimeMillis() - t0 < 500L)
+    }
+
+    @Test
+    fun notificationIdsStayBoundedWithinProgressChannelRange() {
+        for (id in listOf(0L, 1L, 199L, 200L, 899L, 900L, 999L, 123456L, -42L)) {
+            val nid = Downloads.notificationId(id)
+            assertTrue("Expected $nid in 20000..20899", nid in 20_000..20_899)
+        }
     }
 
     @Test

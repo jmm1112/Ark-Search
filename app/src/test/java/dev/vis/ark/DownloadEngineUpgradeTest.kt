@@ -285,4 +285,108 @@ class DownloadEngineUpgradeTest {
         assertFalse(DownloadEngine.isPermanentHttpError(403))
         assertFalse(DownloadEngine.isPermanentHttpError(null))
     }
+
+    @Test
+    fun sanitizedIfRangeDropsWeakEtagsAndFallsBackToLastModified() {
+        assertEquals(
+            "\"strong-etag\"",
+            DownloadEngine.sanitizedIfRangeHeader("\"strong-etag\"", "Mon, 01 Jan 2026 00:00:00 GMT"),
+        )
+        assertEquals(
+            "Mon, 01 Jan 2026 00:00:00 GMT",
+            DownloadEngine.sanitizedIfRangeHeader("W/\"weak-etag\"", "Mon, 01 Jan 2026 00:00:00 GMT"),
+        )
+        assertEquals(
+            "Mon, 01 Jan 2026 00:00:00 GMT",
+            DownloadEngine.sanitizedIfRangeHeader("w/\"weak-lower\"", "Mon, 01 Jan 2026 00:00:00 GMT"),
+        )
+        assertNull(DownloadEngine.sanitizedIfRangeHeader("W/\"weak-only\"", "   "))
+        assertNull(DownloadEngine.sanitizedIfRangeHeader(null, null))
+    }
+
+    @Test
+    fun transientNetworkExceptionRecognizesSocketAndGeckoErrors() {
+        assertTrue(DownloadEngine.isTransientNetworkException(java.net.UnknownHostException("offline")))
+        assertTrue(DownloadEngine.isTransientNetworkException(java.net.SocketTimeoutException("timeout")))
+        assertTrue(DownloadEngine.isTransientNetworkException(java.io.EOFException("unexpected eof")))
+        assertTrue(
+            DownloadEngine.isTransientNetworkException(
+                RuntimeException("wrapper", IllegalStateException("NS_ERROR_OFFLINE")),
+            ),
+        )
+        assertTrue(
+            DownloadEngine.isTransientNetworkException(
+                javax.net.ssl.SSLException("Connection reset by peer"),
+            ),
+        )
+        assertFalse(DownloadEngine.isTransientNetworkException(kotlinx.coroutines.CancellationException("cancelled")))
+        assertFalse(DownloadEngine.isTransientNetworkException(IllegalStateException("HTTP 404 Not Found")))
+        assertFalse(DownloadEngine.isTransientNetworkException(null))
+    }
+
+    @Test
+    fun shouldPauseForNetworkDropGatesByConnectivityAndResumability() {
+        val transient = java.net.SocketTimeoutException("timed out")
+        assertTrue(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = false,
+                hasValidatedInternet = false,
+                err = null,
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+            ),
+        )
+        assertTrue(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = true,
+                hasValidatedInternet = false,
+                err = transient,
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = true,
+                hasValidatedInternet = true,
+                err = transient,
+                resumable = true,
+                isPrivate = false,
+                cancelled = false,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = false,
+                hasValidatedInternet = false,
+                err = transient,
+                resumable = true,
+                isPrivate = false,
+                cancelled = true,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = false,
+                hasValidatedInternet = false,
+                err = transient,
+                resumable = true,
+                isPrivate = true,
+                cancelled = false,
+            ),
+        )
+        assertFalse(
+            DownloadEngine.shouldPauseForNetworkDrop(
+                isOnline = false,
+                hasValidatedInternet = false,
+                err = transient,
+                resumable = false,
+                isPrivate = false,
+                cancelled = false,
+            ),
+        )
+    }
 }
+
