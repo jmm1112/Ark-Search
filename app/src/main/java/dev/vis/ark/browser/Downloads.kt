@@ -61,7 +61,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 object Downloads {
-    private const val MAX_CONCURRENT = 2
+    private const val MAX_CONCURRENT = 4
     private fun maxConcurrent(): Int = if (Prefs.isReady) Prefs.downloadMaxConcurrent.coerceIn(1, 4) else MAX_CONCURRENT
     internal const val SEGMENT_MIN_BYTES = 5L * 1024 * 1024
     internal const val LARGE_WIFI_THRESHOLD_BYTES = 25L * 1024 * 1024
@@ -77,7 +77,10 @@ object Downloads {
         val collection: dev.vis.ark.media.MediaCollection = dev.vis.ark.media.MediaCollection.DOWNLOADS,
     )
 
-    enum class State { Queued, Running, Paused, WaitingWifi, Failed }
+    enum class State { Queued, Running, Paused, WaitingWifi, WaitingPower, WaitingSchedule, Failed }
+
+    private fun State.isWaiting(): Boolean =
+        this == State.WaitingWifi || this == State.WaitingPower || this == State.WaitingSchedule
 
     enum class Category { All, Documents, Images, Videos, Audio, PackagesAndArchives, Other }
 
@@ -122,6 +125,8 @@ object Downloads {
         acceptRanges: Boolean = false,
         forceSingleStream: Boolean = false,
         val collection: dev.vis.ark.media.MediaCollection = dev.vis.ark.media.MediaCollection.DOWNLOADS,
+        speedLimitKbps: Int = 0,
+        priority: Int = 0,
     ) {
         var name by mutableStateOf(name)
         var url by mutableStateOf(url)
@@ -131,6 +136,9 @@ object Downloads {
         var uri: String? = uri
         var state by mutableStateOf(state)
         var waitingForWifi by mutableStateOf(waitingForWifi)
+        var speedLimitKbps by mutableIntStateOf(speedLimitKbps.coerceAtLeast(0))
+        val speedLimiter = DownloadEngine.SpeedLimiter(if (speedLimitKbps > 0) speedLimitKbps.toLong() * 1024L else 0L)
+        var priority by mutableIntStateOf(priority)
         var segments by mutableIntStateOf(1)
         var etag: String = etag
         var lastModified: String = lastModified
@@ -188,6 +196,8 @@ object Downloads {
     val active = mutableStateMapOf<Long, Active>()
     val missingIds = mutableStateMapOf<Long, Boolean>()
     val pendingPrompt = mutableStateOf<PendingPrompt?>(null)
+    val clipboardPromptUrl = mutableStateOf<String?>(null)
+    var pendingBatchUrl by mutableStateOf<String?>(null)
 
     private val promptQueue = ArrayDeque<PendingPrompt>()
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -252,6 +262,11 @@ object Downloads {
         return respRef.get() to errRef.get()
     }
 
+    internal fun ensureLoaded(ctx: Context) {
+        if (appContext == null) appContext = ctx.applicationContext
+        load()
+    }
+
     private fun load() {
         if (loaded) return
         loaded = true
@@ -279,6 +294,8 @@ object Downloads {
             val restoredState = when (savedState) {
                 "Failed" -> State.Failed
                 "WaitingWifi" -> State.WaitingWifi
+                "WaitingPower" -> State.WaitingPower
+                "WaitingSchedule" -> State.WaitingSchedule
                 else -> State.Paused
             }
             val restoredUri = o.optString("uri").ifBlank { null }
@@ -309,10 +326,12 @@ object Downloads {
                 acceptRanges = o.optBoolean("acceptRanges", false),
                 forceSingleStream = o.optBoolean("forceSingleStream", false),
                 collection = dev.vis.ark.media.MediaCollection.fromStored(o.optString("collection")),
+                speedLimitKbps = o.optInt("speedLimitKbps", 0).coerceAtLeast(0),
+                priority = o.optInt("priority", 0),
             )
             if (savedChunkManifest != null) {
-                val maxConns = if (Prefs.isReady) Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS) else DownloadEngine.DEFAULT_MAX_CONNECTIONS
-                d.segments = DownloadEngine.recommendedConnections(d.total, maxConns)
+                val maxConns = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, d.total) else DownloadEngine.resolveConnections(0, d.total)
+                d.segments = maxConns
             }
             val ctxSnap = appContext
             if (d.total > 0 && d.written >= d.total && d.uri != null && ctxSnap != null) {
@@ -359,7 +378,7 @@ object Downloads {
         uri: String?,
         state: State,
         written: Long = 0L,
-    ): Boolean = !isPrivate && resumable && (!uri.isNullOrBlank() || written > 0L || state == State.WaitingWifi || state == State.Queued || state == State.Failed)
+    ): Boolean = !isPrivate && resumable && (!uri.isNullOrBlank() || written > 0L || state == State.WaitingWifi || state == State.WaitingPower || state == State.WaitingSchedule || state == State.Queued || state == State.Failed)
 
     private fun persistActive() {
         if (!Prefs.isReady) return
@@ -383,7 +402,9 @@ object Downloads {
                     .put("acceptRanges", it.acceptRanges)
                     .put("forceSingleStream", it.forceSingleStream)
                     .put("hasChunks", hasChunks)
-                    .put("collection", it.collection.name),
+                    .put("collection", it.collection.name)
+                    .put("speedLimitKbps", it.speedLimitKbps)
+                    .put("priority", it.priority),
             )
         }
         Prefs.putString("downloadsActive", arr.toString())
@@ -920,12 +941,21 @@ object Downloads {
             acceptRanges = p.acceptRanges,
         )
 
-        if (d.state == State.WaitingWifi) {
+        val initialConstraint = evaluateConstraintFor(ctx, d, bypassScheduleAndPower = false)
+        if (initialConstraint != DownloadRules.Constraint.NONE) {
+            d.state = constraintToState(initialConstraint)
             runCatching { p.response?.body?.close() }
             ensureNetworkCallback(ctx)
             active[d.id] = d
             persistActive()
-            Browser.host?.snack("Waiting for Wi‑Fi: %s".t(d.name))
+            DownloadService.sync(ctx)
+            val snackMsg = when (d.state) {
+                State.WaitingWifi -> "Waiting for Wi‑Fi: %s".t(d.name)
+                State.WaitingPower -> "Waiting for power: %s".t(d.name)
+                State.WaitingSchedule -> "Scheduled for later: %s".t(d.name)
+                else -> "Queued: %s".t(d.name)
+            }
+            Browser.host?.snack(snackMsg)
             return
         }
 
@@ -1048,8 +1078,211 @@ object Downloads {
     internal fun pumpQueue(ctx: Context) {
         val runningCount = active.values.count { it.state == State.Running }
         if (runningCount >= maxConcurrent()) return
-        val next = active.values.filter { it.state == State.Queued }.minByOrNull { it.id } ?: return
-        resume(ctx, next, forceSingleStream = next.forceSingleStream, fromUser = false)
+        val queued = active.values
+            .filter { it.state == State.Queued }
+            .sortedWith(compareByDescending<Active> { it.priority }.thenBy { it.id })
+        if (queued.isEmpty()) return
+        var blockedChanged = false
+        for (candidate in queued) {
+            val blocked = evaluateConstraintFor(ctx, candidate, bypassScheduleAndPower = false)
+            if (blocked != DownloadRules.Constraint.NONE) {
+                candidate.state = constraintToState(blocked)
+                blockedChanged = true
+                continue
+            }
+            if (blockedChanged) persistActive()
+            resume(ctx, candidate, forceSingleStream = candidate.forceSingleStream, fromUser = false)
+            DownloadService.sync(ctx)
+            return
+        }
+        if (blockedChanged) {
+            persistActive()
+            DownloadService.sync(ctx)
+        }
+    }
+
+    private fun constraintToState(c: DownloadRules.Constraint): State = when (c) {
+        DownloadRules.Constraint.WAITING_WIFI -> State.WaitingWifi
+        DownloadRules.Constraint.WAITING_CHARGER, DownloadRules.Constraint.LOW_BATTERY -> State.WaitingPower
+        DownloadRules.Constraint.WAITING_SCHEDULE -> State.WaitingSchedule
+        DownloadRules.Constraint.NONE -> State.Queued
+    }
+
+    private fun evaluateConstraintFor(
+        ctx: Context,
+        d: Active,
+        bypassScheduleAndPower: Boolean,
+    ): DownloadRules.Constraint = DownloadRules.evaluateConstraint(
+        totalBytes = d.total,
+        waitForWifiFlag = d.waitingForWifi,
+        isMetered = isMeteredConnection(ctx),
+        chargingOnlyEnabled = Prefs.isReady && Prefs.downloadChargingOnly,
+        isCharging = DownloadRules.isCharging(ctx),
+        pauseLowBatteryEnabled = Prefs.isReady && Prefs.downloadPauseLowBattery,
+        batteryPercent = DownloadRules.batteryPercent(ctx),
+        scheduleEnabled = Prefs.isReady && Prefs.downloadScheduleEnabled,
+        scheduleStartHour = if (Prefs.isReady) Prefs.downloadScheduleStartHour else 1,
+        scheduleEndHour = if (Prefs.isReady) Prefs.downloadScheduleEndHour else 6,
+        currentHour = DownloadRules.currentHour(),
+        bypassScheduleAndPower = bypassScheduleAndPower,
+    )
+
+    fun moveToTop(ctx: Context, id: Long) {
+        load()
+        val d = active[id] ?: return
+        val top = (active.values.maxOfOrNull { it.priority } ?: 0) + 1
+        d.priority = top
+        if (d.state == State.Paused || d.state == State.Failed || d.state.isWaiting()) {
+            d.state = State.Queued
+            d.statusDetail = ""
+            d.waitingForWifi = false
+        }
+        persistActive()
+        Browser.host?.snack("Moved to front of queue".t)
+        pumpQueue(ctx)
+        DownloadService.sync(ctx)
+    }
+
+    fun setItemSpeedLimit(id: Long, kbps: Int) {
+        val d = active[id] ?: return
+        val clean = kbps.coerceAtLeast(0)
+        d.speedLimitKbps = clean
+        d.speedLimiter.setLimitKbps(clean)
+        persistActive()
+    }
+
+    fun retryAllFailed(ctx: Context) {
+        load()
+        val failedItems = active.values.filter { it.state == State.Failed && it.resumable }
+            .sortedWith(compareByDescending<Active> { it.priority }.thenBy { it.id })
+        failedItems.forEach { d ->
+            d.autoResumeCount = 0
+            d.statusDetail = ""
+            d.state = State.Queued
+        }
+        if (failedItems.isNotEmpty()) {
+            persistActive()
+            pumpQueue(ctx)
+            DownloadService.sync(ctx)
+        }
+    }
+
+    fun reevaluateQueueAndConstraints(ctx: Context) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { reevaluateQueueAndConstraints(ctx) }
+            return
+        }
+        ensureLoaded(ctx)
+        var changed = false
+        active.values.toList().forEach { d ->
+            if (!d.resumable) return@forEach
+            val c = evaluateConstraintFor(ctx, d, bypassScheduleAndPower = false)
+            when (d.state) {
+                State.WaitingPower, State.WaitingSchedule -> {
+                    if (c == DownloadRules.Constraint.NONE) {
+                        d.state = State.Queued
+                        d.statusDetail = ""
+                        changed = true
+                    } else {
+                        val next = constraintToState(c)
+                        if (d.state != next) {
+                            d.state = next
+                            if (c == DownloadRules.Constraint.LOW_BATTERY) {
+                                d.statusDetail = "Paused — low battery".t
+                            } else {
+                                d.statusDetail = ""
+                            }
+                            changed = true
+                        }
+                    }
+                }
+                State.Queued -> {
+                    if (c != DownloadRules.Constraint.NONE) {
+                        d.state = constraintToState(c)
+                        if (c == DownloadRules.Constraint.LOW_BATTERY) {
+                            d.statusDetail = "Paused — low battery".t
+                        }
+                        changed = true
+                    }
+                }
+                State.Running -> {
+                    if (c == DownloadRules.Constraint.LOW_BATTERY && Prefs.isReady && Prefs.downloadPauseLowBattery) {
+                        d.cancel = true
+                        d.rate = 0L
+                        d.state = State.WaitingPower
+                        d.statusDetail = "Paused — low battery".t
+                        DownloadEngine.registry.abort(d.id)
+                        dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
+                        changed = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        if (changed) persistActive()
+        pumpQueue(ctx)
+        DownloadService.sync(ctx)
+        DownloadConstraintJobService.sync(ctx)
+    }
+
+    fun checkClipboardOnForeground(ctx: Context) {
+        ensureLoaded(ctx)
+        if (!Prefs.isReady || !Prefs.downloadClipboardPrompt) {
+            clipboardPromptUrl.value = null
+            return
+        }
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+            if (!cm.hasPrimaryClip()) return
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            val text = clip.getItemAt(0)?.coerceToText(ctx)?.toString() ?: return
+            val candidate = DownloadRules.extractDownloadableClipboardUrl(text) ?: return
+            if (candidate == Prefs.downloadLastPromptedClip) return
+            if (active.values.any { it.url == candidate } || items.any { it.source == candidate }) return
+            clipboardPromptUrl.value = candidate
+        }
+    }
+
+    fun dismissClipboardPrompt(rememberUrl: Boolean = true) {
+        val cur = clipboardPromptUrl.value
+        clipboardPromptUrl.value = null
+        if (rememberUrl && !cur.isNullOrBlank() && Prefs.isReady) {
+            Prefs.downloadLastPromptedClip = cur
+        }
+    }
+
+    fun startFromClipboardUrl(ctx: Context, url: String) {
+        dismissClipboardPrompt(rememberUrl = true)
+        enqueueDirectUrl(ctx, url)
+    }
+
+    private fun enqueueDirectUrl(ctx: Context, url: String) {
+        load()
+        val guessed = runCatching {
+            val path = Uri.parse(url).lastPathSegment.orEmpty()
+            if ('.' in path) path else "download"
+        }.getOrDefault("download")
+        val mime = dev.vis.ark.media.inferMimeFromName(guessed)
+        val cleanName = sanitizeDownloadName(guessed, mime)
+        val d = Active(
+            id = nextDownloadId(),
+            name = cleanName,
+            url = url,
+            mime = mime,
+            private = false,
+            referrer = null,
+            total = -1L,
+            written = 0L,
+            uri = null,
+            state = State.Queued,
+            waitingForWifi = Prefs.isReady && Prefs.downloadWifiOnlyLarge && isMeteredConnection(ctx),
+        )
+        active[d.id] = d
+        persistActive()
+        Browser.host?.snack("Queued: %s".t(d.name))
+        pumpQueue(ctx)
+        DownloadService.sync(ctx)
     }
 
     // ------------------------------------------------------------------ Storage & MediaStore helpers
@@ -1066,6 +1299,9 @@ object Downloads {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
                 if (d.collection != dev.vis.ark.media.MediaCollection.DOWNLOADS) {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, "${envDirFor(d.collection)}/Ark")
+                } else if (Prefs.isReady && Prefs.downloadAutoSortSubfolders) {
+                    val sub = DownloadRules.subfolderFor(d.name, d.mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Ark/$sub")
                 }
             }
             resolver.insert(contentUri, values) ?: run {
@@ -1440,8 +1676,10 @@ object Downloads {
         active.values.filter { it.state == State.Running || it.state == State.Queued }.forEach { d ->
             d.cancel = true
             d.rate = 0L
-            if (d.state != State.WaitingWifi) d.state = State.Paused
-            d.statusDetail = ""
+            if (!d.state.isWaiting()) {
+                d.state = State.Paused
+                d.statusDetail = ""
+            }
             DownloadEngine.registry.abort(d.id)
             dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
         }
@@ -1459,10 +1697,10 @@ object Downloads {
         }
         load()
         active.values.filter { (it.state == State.Paused || it.state == State.Failed) && it.resumable }
-            .sortedBy { it.id }
+            .sortedWith(compareByDescending<Active> { it.priority }.thenBy { it.id })
             .forEach { d ->
                 val runningCount = active.values.count { it.state == State.Running }
-                if (runningCount < maxConcurrent()) resume(ctx, d)
+                if (runningCount < maxConcurrent()) resume(ctx, d, fromUser = true)
                 else {
                     d.state = State.Queued
                     persistActive()
@@ -1479,15 +1717,14 @@ object Downloads {
         val tempDir = File(ctx.cacheDir, "dl_chunks_${d.id}")
         val existingManifest = DownloadEngine.ChunkManifest.load(tempDir)
             ?.takeIf { it.matches(d.url, d.total, d.etag, d.lastModified) }
-        val maxConnsPref = if (Prefs.isReady) {
-            Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+        val maxConnections = if (Prefs.isReady) {
+            DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, d.total)
         } else {
-            DownloadEngine.DEFAULT_MAX_CONNECTIONS
+            DownloadEngine.resolveConnections(0, d.total)
         }
         if (Prefs.isReady) {
             DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps)
         }
-        val maxConnections = DownloadEngine.recommendedConnections(d.total, maxConnsPref)
         if (existingManifest == null && maxConnections <= 1) {
             resume(ctx, d, forceSingleStream = true)
             return
@@ -1566,7 +1803,7 @@ object Downloads {
             val fallbackToSingle = AtomicBoolean(false)
             val permanentError = AtomicBoolean(false)
             val firstError = AtomicReference<String?>(null)
-            val workerCount = effectiveConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+            val workerCount = effectiveConnections.coerceIn(1, DownloadEngine.MAX_CONNECTIONS_CAP)
             val latch = CountDownLatch(workerCount)
             val activeWorkers = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -1680,7 +1917,10 @@ object Downloads {
                                     val toRead = minOf(buf.size.toLong(), maxRemaining).toInt()
                                     val n = input.read(buf, 0, toRead)
                                     if (n < 0) break
-                                    if (n > 0) DownloadEngine.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                    if (n > 0) {
+                                        DownloadEngine.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                        d.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                    }
                                     if (isStopped() || failed.get()) break
                                     out.write(buf, 0, n)
                                     chunkWritten += n.toLong()
@@ -1811,8 +2051,10 @@ object Downloads {
                 main.post {
                     if (active[d.id] === d) {
                         d.written = savedTotal
-                        d.statusDetail = ""
-                        if (d.state != State.WaitingWifi) d.state = State.Paused
+                        if (!d.state.isWaiting()) {
+                            d.state = State.Paused
+                            d.statusDetail = ""
+                        }
                         persistActive()
                     }
                     Notifier.cancel(ctx, d.id)
@@ -1865,8 +2107,10 @@ object Downloads {
                         main.post {
                             if (active[d.id] === d) {
                                 d.written = savedTotal
-                                d.statusDetail = ""
-                                if (d.state != State.WaitingWifi) d.state = State.Paused
+                                if (!d.state.isWaiting()) {
+                                    d.state = State.Paused
+                                    d.statusDetail = ""
+                                }
                                 persistActive()
                             }
                             Notifier.cancel(ctx, d.id)
@@ -1997,7 +2241,10 @@ object Downloads {
                         while (!d.cancel) {
                             val n = input.read(buf)
                             if (n < 0) break
-                            if (n > 0) DownloadEngine.speedLimiter.acquire(n) { d.cancel }
+                            if (n > 0) {
+                                DownloadEngine.speedLimiter.acquire(n) { d.cancel }
+                                d.speedLimiter.acquire(n) { d.cancel }
+                            }
                             if (d.cancel) break
                             o.write(buf, 0, n)
                             val w = d.written + n
@@ -2032,7 +2279,7 @@ object Downloads {
                 if (d.cancel) {
                     main.post {
                         if (active[d.id] === d) {
-                            if (d.state != State.WaitingWifi) d.state = State.Paused
+                            if (!d.state.isWaiting()) d.state = State.Paused
                             persistActive()
                         }
                         Notifier.cancel(ctx, d.id)
@@ -2066,8 +2313,10 @@ object Downloads {
                             main.post {
                                 if (active[d.id] !== d) return@post
                                 if (d.cancel) {
-                                    d.statusDetail = ""
-                                    if (d.state != State.WaitingWifi) d.state = State.Paused
+                                    if (!d.state.isWaiting()) {
+                                        d.state = State.Paused
+                                        d.statusDetail = ""
+                                    }
                                     persistActive()
                                     Notifier.cancel(ctx, d.id)
                                     DownloadService.sync(ctx)
@@ -2106,8 +2355,10 @@ object Downloads {
                     main.post {
                         if (active[d.id] === d) {
                             d.rate = 0L
-                            d.statusDetail = ""
-                            if (d.state != State.WaitingWifi) d.state = State.Paused
+                            if (!d.state.isWaiting()) {
+                                d.state = State.Paused
+                                d.statusDetail = ""
+                            }
                             persistActive()
                         }
                         Notifier.cancel(ctx, d.id)
@@ -2156,8 +2407,10 @@ object Downloads {
                         main.post {
                             if (active[d.id] !== d) return@post
                             if (d.cancel) {
-                                d.statusDetail = ""
-                                if (d.state != State.WaitingWifi) d.state = State.Paused
+                                if (!d.state.isWaiting()) {
+                                    d.state = State.Paused
+                                    d.statusDetail = ""
+                                }
                                 persistActive()
                                 Notifier.cancel(ctx, d.id)
                                 DownloadService.sync(ctx)
@@ -2225,11 +2478,22 @@ object Downloads {
             waitingForWifi = waitForWifi,
             collection = collection,
         )
-        if (d.state == State.WaitingWifi) {
+        val initialConstraint = evaluateConstraintFor(ctx, d, bypassScheduleAndPower = false)
+        if (initialConstraint != DownloadRules.Constraint.NONE) {
+            d.state = constraintToState(initialConstraint)
             dev.vis.ark.media.MediaDownloadRunner.registerDeferred(d, option, tabId, notifyEach, ctx)
             active[d.id] = d
             persistActive()
-            if (notifyEach) Browser.host?.snack("Waiting for Wi‑Fi: %s".t(d.name))
+            DownloadService.sync(ctx)
+            if (notifyEach) {
+                val snackMsg = when (d.state) {
+                    State.WaitingWifi -> "Waiting for Wi‑Fi: %s".t(d.name)
+                    State.WaitingPower -> "Waiting for power: %s".t(d.name)
+                    State.WaitingSchedule -> "Scheduled for later: %s".t(d.name)
+                    else -> "Queued: %s".t(d.name)
+                }
+                Browser.host?.snack(snackMsg)
+            }
             return
         }
         dev.vis.ark.media.MediaDownloadRunner.start(ctx, d, option, tabId, notifyEach)
@@ -2296,8 +2560,10 @@ object Downloads {
             if (active[d.id] === d) {
                 d.rate = 0L
                 d.etaSecondsOverride = -1L
-                d.statusDetail = ""
-                if (d.state != State.WaitingWifi) d.state = State.Paused
+                if (!d.state.isWaiting()) {
+                    d.state = State.Paused
+                    d.statusDetail = ""
+                }
                 persistActive()
             }
             Notifier.cancel(ctx, d.id)
@@ -2340,8 +2606,10 @@ object Downloads {
         onMain {
             d.rate = 0L
             d.etaSecondsOverride = -1L
-            d.statusDetail = ""
-            if (d.state != State.WaitingWifi) d.state = State.Paused
+            if (!d.state.isWaiting()) {
+                d.state = State.Paused
+                d.statusDetail = ""
+            }
             persistActive()
             appContext?.let { ctx ->
                 Notifier.cancel(ctx, d.id)
@@ -2352,10 +2620,13 @@ object Downloads {
         dev.vis.ark.media.MediaDownloadRunner.cancelJob(d.id)
     }
 
+    fun formatRate(ctx: Context, bytesPerSec: Long): String =
+        android.text.format.Formatter.formatShortFileSize(ctx, bytesPerSec.coerceAtLeast(0L)) + "/s"
+
     /** "1.5 MB/s · 3 min left", or "" until the speed is known. */
     fun speedText(ctx: Context, d: Active): String {
         if (d.rate <= 0) return ""
-        val speed = android.text.format.Formatter.formatShortFileSize(ctx, d.rate) + "/s"
+        val speed = formatRate(ctx, d.rate)
         val left = d.secondsLeft ?: return speed
         val time = when {
             left < 60 -> "%s s left".t(left.coerceAtLeast(1))
@@ -2524,7 +2795,7 @@ object Downloads {
                     main.post {
                         if (active[d.id] === d) {
                             d.statusDetail = ""
-                            if (d.state != State.WaitingWifi) d.state = State.Paused
+                            if (!d.state.isWaiting()) d.state = State.Paused
                             persistActive()
                         }
                         DownloadService.sync(ctx)

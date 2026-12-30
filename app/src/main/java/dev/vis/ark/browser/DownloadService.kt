@@ -24,9 +24,31 @@ class DownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val powerReceiver = object : android.content.BroadcastReceiver() {
+        private var lastCheckMs = 0L
+        override fun onReceive(context: Context, intent: Intent) {
+            val now = System.currentTimeMillis()
+            if (intent.action == Intent.ACTION_BATTERY_CHANGED && now - lastCheckMs < 30_000L) return
+            lastCheckMs = now
+            Downloads.reevaluateQueueAndConstraints(context.applicationContext)
+        }
+    }
+    private var receiverRegistered = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startPending = false
         Notifier.ensureChannels(this)
+        if (!receiverRegistered) {
+            runCatching {
+                val filter = android.content.IntentFilter().apply {
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                    addAction(Intent.ACTION_POWER_DISCONNECTED)
+                    addAction(Intent.ACTION_BATTERY_CHANGED)
+                }
+                registerReceiver(powerReceiver, filter)
+                receiverRegistered = true
+            }
+        }
         // Always satisfy startForegroundService()'s contract before deciding to stop self,
         // otherwise quick failures or cancellations trigger ForegroundServiceDidNotStartInTimeException.
         val n = Notifier.serviceNotification(this)
@@ -56,6 +78,10 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(powerReceiver) }
+            receiverRegistered = false
+        }
         startPending = false
         serviceRunning = false
         super.onDestroy()
@@ -96,6 +122,8 @@ class DownloadService : Service() {
                 mainHandler.post { sync(app) }
                 return
             }
+            DownloadTileService.requestUpdate(app)
+            DownloadConstraintJobService.sync(app)
             val activeCount = Downloads.runningOrQueuedCount()
             when (decideSyncAction(activeCount, serviceRunning, startPending)) {
                 SyncAction.UPDATE_NOTIFICATION -> {

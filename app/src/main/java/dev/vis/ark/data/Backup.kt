@@ -180,6 +180,10 @@ object Backup {
                 Saved.reload()
                 Spaces.reload()
                 runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps) }
+                if (!Prefs.downloadClipboardPrompt) {
+                    runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
+                }
+                runCatching { dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx) }
             }
         }
         o.optJSONObject("playerPrefs")?.let { pp ->

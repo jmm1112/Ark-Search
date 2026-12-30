@@ -1036,7 +1036,10 @@ object MediaDownloadRunner {
                     while (!cancelled()) {
                         val n = stream.read(buf)
                         if (n < 0) break
-                        if (n > 0) DownloadEngine.speedLimiter.acquire(n) { cancelled() }
+                        if (n > 0) {
+                            DownloadEngine.speedLimiter.acquire(n) { cancelled() }
+                            Downloads.active[downloadId]?.speedLimiter?.acquire(n) { cancelled() }
+                        }
                         if (cancelled()) break
                         out.write(buf, 0, n)
                     }
@@ -1284,7 +1287,8 @@ object MediaDownloadRunner {
             throw RangeNotSupportedException()
         }
         val maxConnsPref = if (Prefs.isReady) {
-            Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS)
+            if (Prefs.downloadMaxConnections <= 0) DownloadEngine.MAX_CONNECTIONS_CAP
+            else Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.MAX_CONNECTIONS_CAP)
         } else {
             DownloadEngine.DEFAULT_MAX_CONNECTIONS
         }
@@ -1428,6 +1432,7 @@ object MediaDownloadRunner {
                                                     if (n < 0) break
                                                     if (n == 0) continue
                                                     DownloadEngine.speedLimiter.acquire(n) { cancelled() || rangeRejected.get() }
+                                                    Downloads.active[downloadId]?.speedLimiter?.acquire(n) { cancelled() || rangeRejected.get() }
                                                     if (cancelled() || rangeRejected.get()) break
                                                     var writeOffset = -1L
                                                     var toWrite = 0
@@ -1637,7 +1642,10 @@ object MediaDownloadRunner {
                             while (!cancelled()) {
                                 val n = stream.read(buf)
                                 if (n < 0) break
-                                if (n > 0) DownloadEngine.speedLimiter.acquire(n) { cancelled() }
+                                if (n > 0) {
+                                    DownloadEngine.speedLimiter.acquire(n) { cancelled() }
+                                    Downloads.active[downloadId]?.speedLimiter?.acquire(n) { cancelled() }
+                                }
                                 if (cancelled()) break
                                 out.write(buf, 0, n)
                                 writtenTotal += n
@@ -2189,7 +2197,7 @@ object MediaDownloadRunner {
                 cookieHeader = cookieHeader,
                 extraHeaders = extraHeaders,
                 outFile = destFile,
-                workersCount = if (Prefs.isReady) Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS) else DownloadEngine.DEFAULT_MAX_CONNECTIONS,
+                workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
                 updateProgressBar = updateProgressBar,
             )
         }
@@ -2469,7 +2477,7 @@ object MediaDownloadRunner {
             cookieHeader = cookieHeader,
             extraHeaders = spec.option.httpHeaders,
             outFile = videoRaw,
-            workersCount = if (Prefs.isReady) Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS) else DownloadEngine.DEFAULT_MAX_CONNECTIONS,
+            workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
             updateProgressBar = true,
         )
         if (d.cancel) return videoRaw
@@ -2492,7 +2500,7 @@ object MediaDownloadRunner {
                 cookieHeader = cookieHeader,
                 extraHeaders = spec.option.httpHeaders,
                 outFile = audioRaw,
-                workersCount = if (Prefs.isReady) Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.DEFAULT_MAX_CONNECTIONS) else DownloadEngine.DEFAULT_MAX_CONNECTIONS,
+                workersCount = if (Prefs.isReady) DownloadEngine.resolveConnections(Prefs.downloadMaxConnections, 0L) else DownloadEngine.resolveConnections(0, 0L),
                 updateProgressBar = false,
             )
         } else if (spec.option.needsMux && spec.option.splitAudioUrl.startsWith("http")) {

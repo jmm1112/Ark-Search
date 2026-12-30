@@ -691,9 +691,9 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Max connections".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
-        keywords = "downloads turbo parallel connections streams threads",
+        keywords = "downloads turbo parallel connections streams threads auto 16",
         directScreen = Screen.DownloadSettings, englishTitle = "Max connections",
-        status = { "${Prefs.downloadMaxConnections}x" },
+        status = { dev.vis.ark.browser.DownloadRules.formatConnectionsLabel(Prefs.downloadMaxConnections).t },
     ))
     add(SettingsSearchEntry(
         title = "Simultaneous downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
@@ -735,6 +735,71 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         directScreen = Screen.DownloadSettings, englishTitle = "Download with external app",
         toggle = { Prefs.downloadExternalByDefault },
         onToggle = { on, _ -> Prefs.downloadExternalByDefault = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Suggest copied links".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads clipboard copied url link banner prompt suggest",
+        directScreen = Screen.DownloadSettings, englishTitle = "Suggest copied links",
+        toggle = { Prefs.downloadClipboardPrompt },
+        onToggle = { on, _ ->
+            Prefs.downloadClipboardPrompt = on
+            if (!on) dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Sort into subfolders".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads subfolder category organize videos audio documents archives folder",
+        directScreen = Screen.DownloadSettings, englishTitle = "Sort into subfolders",
+        toggle = { Prefs.downloadAutoSortSubfolders },
+        onToggle = { on, _ -> Prefs.downloadAutoSortSubfolders = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Wait for charger (25 MB+)".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads charging charger power plugged battery large",
+        directScreen = Screen.DownloadSettings, englishTitle = "Wait for charger (25 MB+)",
+        toggle = { Prefs.downloadChargingOnly },
+        onToggle = { on, ctx ->
+            Prefs.downloadChargingOnly = on
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Pause on low battery".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads battery low pause 15 power saver",
+        directScreen = Screen.DownloadSettings, englishTitle = "Pause on low battery",
+        toggle = { Prefs.downloadPauseLowBattery },
+        onToggle = { on, ctx ->
+            Prefs.downloadPauseLowBattery = on
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx)
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Scheduled download window".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads schedule window timer overnight hours queue",
+        directScreen = Screen.DownloadSettings, englishTitle = "Scheduled download window",
+        toggle = { Prefs.downloadScheduleEnabled },
+        onToggle = { on, ctx ->
+            Prefs.downloadScheduleEnabled = on
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx)
+        },
+        status = {
+            if (Prefs.downloadScheduleEnabled) {
+                dev.vis.ark.browser.DownloadRules.formatScheduleWindow(
+                    Prefs.downloadScheduleStartHour,
+                    Prefs.downloadScheduleEndHour,
+                )
+            } else {
+                ""
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "OpenSubtitles API key".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "subtitles opensubtitles api key movies srt captions online",
+        directScreen = Screen.DownloadSettings, englishTitle = "OpenSubtitles API key",
+        status = {
+            if (dev.vis.ark.media.OnlineSubtitleFinder.hasOpenSubtitlesKey()) "Configured".t else ""
+        },
     ))
     add(SettingsSearchEntry(
         title = "Detect downloadable media".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,

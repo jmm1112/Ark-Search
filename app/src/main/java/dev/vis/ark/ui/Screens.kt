@@ -69,7 +69,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.shape.CircleShape
@@ -2405,6 +2408,7 @@ fun DownloadsScreen(
     var sortBy by rememberSaveable { mutableStateOf(DownloadSort.Newest) }
     var sortMenu by remember { mutableStateOf(false) }
     var editingLinkTarget by remember { mutableStateOf<Downloads.Active?>(null) }
+    var optionsTarget by remember { mutableStateOf<Downloads.Active?>(null) }
     var inspectedItem by remember { mutableStateOf<Downloads.Item?>(null) }
     var relinkingTarget by remember { mutableStateOf<Downloads.Item?>(null) }
     var confirmClearHistory by remember { mutableStateOf(false) }
@@ -2520,6 +2524,8 @@ fun DownloadsScreen(
 
     val runningCount = active.count { it.state == Downloads.State.Running || it.state == Downloads.State.Queued }
     val resumablePausedCount = active.count { (it.state == Downloads.State.Paused || it.state == Downloads.State.Failed) && it.resumable }
+    val failedResumableCount = active.count { it.state == Downloads.State.Failed && it.resumable }
+    val clipboardUrl = Downloads.clipboardPromptUrl.value
 
     FullScreen(
         title = if (selectionMode) "%s selected".t(selectedIds.size) else "Downloads".t,
@@ -2593,6 +2599,154 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (showMiniAudio) 104.dp else 24.dp),
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         ) {
+            if (!clipboardUrl.isNullOrBlank()) {
+                item(key = "clipboard_prompt") {
+                    val hi = updateHighlightColors(cs)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = hi.cardBg,
+                        contentColor = hi.cardFg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 6.dp)
+                            .testTag("downloads_clipboard_prompt_card"),
+                    ) {
+                        Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MIcon(Sym.Link, null, Modifier.size(18.dp), tint = hi.cardFg)
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Copied link detected".t,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = hi.cardFg,
+                                    )
+                                    Text(
+                                        clipboardUrl,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = hi.cardFg.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { Downloads.dismissClipboardPrompt(rememberUrl = true) },
+                                    modifier = Modifier.testTag("downloads_clipboard_dismiss_button"),
+                                ) {
+                                    MIcon(Sym.Close, "Dismiss".t, tint = hi.cardFg)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 10.dp),
+                            ) {
+                                Button(
+                                    onClick = { Downloads.startFromClipboardUrl(activity, clipboardUrl) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = hi.badgeBg,
+                                        contentColor = hi.badgeFg,
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("downloads_clipboard_download_button"),
+                                ) {
+                                    Text("Download".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        Downloads.pendingBatchUrl = clipboardUrl
+                                        Downloads.dismissClipboardPrompt(rememberUrl = true)
+                                        onOpenBatchDownload()
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, hi.cardFg.copy(alpha = 0.4f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = hi.cardFg),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("downloads_clipboard_grab_video_button"),
+                                ) {
+                                    Text("Grab video".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (failedResumableCount >= 2) {
+                item(key = "retry_all_failed_banner") {
+                    val hi = updateHighlightColors(cs)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = hi.cardBg,
+                        contentColor = hi.cardFg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 4.dp)
+                            .testTag("downloads_retry_all_failed_banner"),
+                    ) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                        ) {
+                            val stack = maxWidth < 340.dp
+                            if (stack) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "%s downloads stopped".t(failedResumableCount),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = hi.cardFg,
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { Downloads.retryAllFailed(activity) },
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = hi.badgeBg,
+                                            contentColor = hi.badgeFg,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .align(Alignment.End)
+                                            .testTag("downloads_retry_all_failed_button"),
+                                    ) {
+                                        Text("Retry all (%s)".t(failedResumableCount), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        "%s downloads stopped".t(failedResumableCount),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = hi.cardFg,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { Downloads.retryAllFailed(activity) },
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = hi.badgeBg,
+                                            contentColor = hi.badgeFg,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("downloads_retry_all_failed_button"),
+                                    ) {
+                                        Text("Retry all (%s)".t(failedResumableCount), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (allItems.isNotEmpty()) {
                 item(key = "downloads_controls") {
                     Column(Modifier.padding(top = 6.dp, bottom = 2.dp)) {
@@ -2701,62 +2855,25 @@ fun DownloadsScreen(
                     ) {
                         Column(Modifier.padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            d.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed)) {
-                                            Spacer(Modifier.width(6.dp))
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (d.state == Downloads.State.Running) cs.primaryContainer else cs.surfaceContainerHighest,
-                                                contentColor = if (d.state == Downloads.State.Running) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                                            ) {
-                                                Text(
-                                                    "${d.segments}x",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    val detailText = d.statusDetail
-                                    val progressSummary = Downloads.activeProgressDetail(activity, d)
-                                    Text(
-                                        when (d.state) {
-                                            Downloads.State.Queued -> if (progressSummary.isNotBlank()) "Queued · %s".t(progressSummary) else "Queued".t
-                                            Downloads.State.WaitingWifi -> if (progressSummary.isNotBlank()) "Waiting for Wi‑Fi · %s".t(progressSummary) else "Waiting for Wi‑Fi".t
-                                            Downloads.State.Running -> progressSummary
-                                            Downloads.State.Paused -> if (progressSummary.isNotBlank()) "Paused · %s".t(progressSummary) else "Paused".t
-                                            Downloads.State.Failed -> if (detailText.isNotBlank()) detailText else if (progressSummary.isNotBlank()) "Stopped · %s".t(progressSummary) else "Stopped".t
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (d.state == Downloads.State.Failed) cs.error else cs.onSurfaceVariant,
-                                    )
-                                }
+                                Text(
+                                    d.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                )
                                 if (d.state == Downloads.State.Running) {
                                     if (d.resumable) {
                                         IconButton(onClick = { Downloads.pause(d) }) { MIcon(Sym.Pause, "Pause".t) }
                                     }
                                 } else {
-                                    if (d.resumable) {
-                                        IconButton(
-                                            onClick = { editingLinkTarget = d },
-                                            modifier = Modifier.testTag("download_edit_link_${d.id}"),
-                                        ) { MIcon(Sym.Link, "Refresh link".t) }
-                                    }
                                     IconButton(
                                         onClick = {
                                             if (d.state == Downloads.State.Failed) {
                                                 Downloads.retry(activity, d.id)
                                             } else {
                                                 d.waitingForWifi = false
-                                                Downloads.resume(activity, d)
+                                                Downloads.resume(activity, d, fromUser = true)
                                             }
                                         },
                                         enabled = d.resumable,
@@ -2767,8 +2884,90 @@ fun DownloadsScreen(
                                         )
                                     }
                                 }
+                                if (d.resumable) {
+                                    IconButton(
+                                        onClick = { optionsTarget = d },
+                                        modifier = Modifier.testTag("download_options_${d.id}"),
+                                    ) { MIcon(Sym.MoreVert, "More options".t) }
+                                }
                                 IconButton(onClick = { Downloads.discard(activity, d) }) { MIcon(Sym.Close, "Cancel and delete".t) }
                             }
+                            val showSegmentsBadge = d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed)
+                            val showPriorityBadge = d.priority > 0 && d.state != Downloads.State.Running
+                            val showSpeedBadge = d.speedLimitKbps > 0
+                            if (showSegmentsBadge || showPriorityBadge || showSpeedBadge) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp, end = 12.dp, bottom = 2.dp),
+                                ) {
+                                    if (showSegmentsBadge) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (d.state == Downloads.State.Running) cs.primaryContainer else cs.surfaceContainerHighest,
+                                            contentColor = if (d.state == Downloads.State.Running) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                        ) {
+                                            Text(
+                                                "${d.segments}x",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (showPriorityBadge) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = cs.primaryContainer,
+                                            contentColor = cs.onPrimaryContainer,
+                                        ) {
+                                            Text(
+                                                "Priority".t,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (showSpeedBadge) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = cs.surfaceContainerHighest,
+                                            contentColor = cs.onSurfaceVariant,
+                                        ) {
+                                            Text(
+                                                dev.vis.ark.browser.DownloadEngine.formatSpeedLimitLabel(d.speedLimitKbps),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val detailText = d.statusDetail
+                            val progressSummary = Downloads.activeProgressDetail(activity, d)
+                            Text(
+                                when (d.state) {
+                                    Downloads.State.Queued -> if (progressSummary.isNotBlank()) "Queued · %s".t(progressSummary) else "Queued".t
+                                    Downloads.State.WaitingWifi -> if (progressSummary.isNotBlank()) "Waiting for Wi‑Fi · %s".t(progressSummary) else "Waiting for Wi‑Fi".t
+                                    Downloads.State.WaitingPower -> when {
+                                        detailText.isNotBlank() && progressSummary.isNotBlank() -> "$detailText · $progressSummary"
+                                        detailText.isNotBlank() -> detailText
+                                        progressSummary.isNotBlank() -> "Waiting for charger · %s".t(progressSummary)
+                                        else -> "Waiting for charger".t
+                                    }
+                                    Downloads.State.WaitingSchedule -> if (progressSummary.isNotBlank()) "Scheduled · %s".t(progressSummary) else "Scheduled for later".t
+                                    Downloads.State.Running -> progressSummary
+                                    Downloads.State.Paused -> if (progressSummary.isNotBlank()) "Paused · %s".t(progressSummary) else "Paused".t
+                                    Downloads.State.Failed -> if (detailText.isNotBlank()) detailText else if (progressSummary.isNotBlank()) "Stopped · %s".t(progressSummary) else "Stopped".t
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (d.state == Downloads.State.Failed) cs.error else cs.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 12.dp),
+                            )
                             Spacer(Modifier.height(8.dp))
                             val pct = d.percent
                             Row(
@@ -2953,6 +3152,15 @@ fun DownloadsScreen(
             onDownloadWith = {
                 Downloads.downloadWith(activity, item.source, item.name)
             },
+            onOpenDownloadSettings = onOpenDownloadSettings,
+        )
+    }
+
+    optionsTarget?.let { target ->
+        ActiveDownloadOptionsDialog(
+            active = target,
+            onRefreshLink = { editingLinkTarget = target },
+            onDismiss = { optionsTarget = null },
         )
     }
 

@@ -81,15 +81,18 @@ import dev.vis.ark.player.PlayerIcons
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.DownloadAiHelper
 import dev.vis.ark.browser.DownloadEngine
+import dev.vis.ark.browser.DownloadRules
 import dev.vis.ark.browser.Downloads
 import dev.vis.ark.browser.Engine
 import dev.vis.ark.browser.SummaryChat
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.data.Secrets
 import dev.vis.ark.media.MediaAnalyzer
 import dev.vis.ark.media.MediaKind
 import dev.vis.ark.media.MediaDownloadRunner
 import dev.vis.ark.media.MediaOption
 import dev.vis.ark.media.MediaRegistry
+import dev.vis.ark.media.OnlineSubtitleFinder
 import dev.vis.ark.media.SourceKind
 import dev.vis.ark.media.YtdlpEngine
 import dev.vis.ark.media.formatMediaDuration
@@ -219,6 +222,30 @@ fun DownloadConfirmSheet(
             },
             modifier = Modifier.fillMaxWidth().testTag("download_prompt_name_input"),
         )
+
+        if (Prefs.downloadAutoSortSubfolders && android.os.Build.VERSION.SDK_INT >= 29) {
+            val destFolder = remember(filename, prompt.mime) {
+                val sub = DownloadRules.subfolderFor(filename, prompt.mime)
+                "Downloads/Ark/$sub"
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, start = 4.dp)
+                    .testTag("download_prompt_destination_preview"),
+            ) {
+                MIcon(Sym.FolderOpen, null, Modifier.size(16.dp), tint = cs.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Saves to %s".t(destFolder),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
 
         if (prompt.duplicateOnDisk) {
             val hi = updateHighlightColors(cs)
@@ -379,6 +406,7 @@ fun DownloadItemDetailsDialog(
     onLocateFile: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     onDownloadWith: (() -> Unit)? = null,
+    onOpenDownloadSettings: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
@@ -392,9 +420,56 @@ fun DownloadItemDetailsDialog(
     var extractingAi by remember(item.id) { mutableStateOf(false) }
     var aiExtractError by remember(item.id) { mutableStateOf<String?>(null) }
     var confirmingDelete by remember(item.id) { mutableStateOf(false) }
+    var findingSubtitles by remember(item.id) { mutableStateOf(false) }
 
     val supportsAi = remember(item.name, item.mime, aiEnabled, isMissing) {
         aiEnabled && !isMissing && DownloadAiHelper.supportsAiSummary(item.name, item.mime)
+    }
+    val isVideoItem = remember(item.name, item.mime) {
+        Downloads.classify(item.name, item.mime) == Downloads.Category.Videos
+    }
+
+    if (findingSubtitles) {
+        OnlineSubtitleDialog(
+            initialTitle = item.name,
+            confirmLabel = "Save".t,
+            onSubtitleReady = { uri, match ->
+                findingSubtitles = false
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val base = item.name.substringBeforeLast('.').ifBlank { match.title }
+                            val langIso = OnlineSubtitleFinder.mapLanguageToIso2(match.language)
+                            val subName = "$base.$langIso.${match.format}"
+                            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: error("Couldn't read subtitle")
+                            Downloads.saveStream(
+                                ctx = ctx,
+                                body = java.io.ByteArrayInputStream(bytes),
+                                name = subName,
+                                mime = "application/x-subrip",
+                                total = bytes.size.toLong(),
+                                source = "",
+                                private = false,
+                            )
+                            subName
+                        }
+                    }
+                    saved.onSuccess { subName ->
+                        Browser.host?.snack("Saved %s".t(subName))
+                    }.onFailure { err ->
+                        Browser.host?.snack(err.message ?: "Couldn't save subtitle".t)
+                    }
+                }
+            },
+            onDismiss = { findingSubtitles = false },
+            onOpenSettings = {
+                findingSubtitles = false
+                onDismiss()
+                onOpenDownloadSettings()
+            },
+        )
+        return
     }
 
     if (renaming) {
@@ -592,6 +667,7 @@ fun DownloadItemDetailsDialog(
                     if (!isMissing && onOpenWith != null) add(Triple(Sym.OpenInBrowser, "Open with…".t, onOpenWith))
                     if (!isMissing) add(Triple(Sym.Share, "Share".t, onShare))
                     if (!isMissing) add(Triple(Sym.Edit, "Rename".t) { renaming = true })
+                    if (isVideoItem) add(Triple(Sym.Language, "Find subtitles online".t) { findingSubtitles = true })
                     if (supportsAi) {
                         add(
                             Triple(
@@ -711,9 +787,33 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
     val speedLimitKbps = Prefs.downloadSpeedLimitKbps
     val maxConnections = Prefs.downloadMaxConnections
     val maxConcurrent = Prefs.downloadMaxConcurrent
+    val scheduleEnabled = Prefs.downloadScheduleEnabled
+    val scheduleStartHour = Prefs.downloadScheduleStartHour
+    val scheduleEndHour = Prefs.downloadScheduleEndHour
+    var showOsKeyDialog by remember { mutableStateOf(false) }
+    var osKeyConfigured by remember { mutableStateOf(OnlineSubtitleFinder.hasOpenSubtitlesKey()) }
     val speedChoices = remember { listOf(0, 512, 1024, 2048, 5120, 10240) }
-    val connChoices = remember { listOf(2, 4, 6, 8) }
+    val connChoices = remember { listOf(0, 4, 8, 16) }
     val concurrentChoices = remember { listOf(1, 2, 3, 4) }
+
+    if (showOsKeyDialog) {
+        OpenSubtitlesKeyDialog(
+            configured = osKeyConfigured,
+            onSave = { rawKey ->
+                Secrets.put(OnlineSubtitleFinder.SECRET_OPENSUBTITLES_KEY, rawKey.trim())
+                osKeyConfigured = OnlineSubtitleFinder.hasOpenSubtitlesKey()
+                showOsKeyDialog = false
+                Browser.host?.snack(if (osKeyConfigured) "API key saved".t else "API key removed".t)
+            },
+            onRemove = {
+                Secrets.put(OnlineSubtitleFinder.SECRET_OPENSUBTITLES_KEY, "")
+                osKeyConfigured = false
+                showOsKeyDialog = false
+                Browser.host?.snack("API key removed".t)
+            },
+            onDismiss = { showOsKeyDialog = false },
+        )
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         SectionLabel("General".t)
@@ -721,7 +821,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Ask before downloading".t,
                 checked = Prefs.downloadAskBefore,
                 index = 0,
-                count = 5,
+                count = 7,
                 subtitle = "Preview filename, size and duplicate warnings first".t,
                 modifier = Modifier.testTag("download_setting_ask_before"),
             ) { Prefs.downloadAskBefore = it }
@@ -729,7 +829,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Auto-rename duplicates".t,
                 checked = Prefs.downloadAutoRenameDupes,
                 index = 1,
-                count = 5,
+                count = 7,
                 subtitle = "Append (1), (2)… when a file already exists".t,
                 modifier = Modifier.testTag("download_setting_auto_rename"),
             ) { Prefs.downloadAutoRenameDupes = it }
@@ -737,7 +837,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Wait for Wi‑Fi on large files".t,
                 checked = Prefs.downloadWifiOnlyLarge,
                 index = 2,
-                count = 5,
+                count = 7,
                 subtitle = "Default 25 MB+ downloads to wait on mobile data".t,
                 modifier = Modifier.testTag("download_setting_wifi_large"),
             ) { Prefs.downloadWifiOnlyLarge = it }
@@ -745,18 +845,125 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Multi-connection boost".t,
                 checked = Prefs.downloadTurbo,
                 index = 3,
-                count = 5,
-                subtitle = "Split large supported files across up to 8 streams".t,
+                count = 7,
+                subtitle = "Split large supported files across up to 16 streams".t,
                 modifier = Modifier.testTag("download_setting_turbo"),
             ) { Prefs.downloadTurbo = it }
             ToggleRow(
                 title = "Download with external app".t,
                 checked = Prefs.downloadExternalByDefault,
                 index = 4,
-                count = 5,
+                count = 7,
                 subtitle = "Send web downloads to another download manager automatically".t,
                 modifier = Modifier.testTag("download_setting_external_default"),
             ) { Prefs.downloadExternalByDefault = it }
+            ToggleRow(
+                title = "Suggest copied links".t,
+                checked = Prefs.downloadClipboardPrompt,
+                index = 5,
+                count = 7,
+                subtitle = "Show a one-tap banner in Downloads when you copy a file or video link".t,
+                modifier = Modifier.testTag("download_setting_clipboard_prompt"),
+            ) {
+                Prefs.downloadClipboardPrompt = it
+                if (!it) Downloads.dismissClipboardPrompt(rememberUrl = false)
+            }
+            ToggleRow(
+                title = "Sort into subfolders".t,
+                checked = Prefs.downloadAutoSortSubfolders,
+                index = 6,
+                count = 7,
+                subtitle = "Organize files under Downloads/Ark/Videos, Audio, Documents and more".t,
+                modifier = Modifier.testTag("download_setting_autosort_subfolders"),
+            ) { Prefs.downloadAutoSortSubfolders = it }
+
+            SectionLabel("Power & schedule".t)
+            ToggleRow(
+                title = "Wait for charger (25 MB+)".t,
+                checked = Prefs.downloadChargingOnly,
+                index = 0,
+                count = 3,
+                subtitle = "Hold large queued downloads until plugged in".t,
+                modifier = Modifier.testTag("download_setting_charging_only"),
+            ) {
+                Prefs.downloadChargingOnly = it
+                Downloads.reevaluateQueueAndConstraints(ctx)
+            }
+            ToggleRow(
+                title = "Pause on low battery".t,
+                checked = Prefs.downloadPauseLowBattery,
+                index = 1,
+                count = 3,
+                subtitle = "Automatically pause active transfers below 15% when unplugged".t,
+                modifier = Modifier.testTag("download_setting_low_battery"),
+            ) {
+                Prefs.downloadPauseLowBattery = it
+                Downloads.reevaluateQueueAndConstraints(ctx)
+            }
+            Surface(
+                shape = segmentShape(2, 3),
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            ) {
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = scheduleEnabled, role = Role.Switch) {
+                                Prefs.downloadScheduleEnabled = it
+                                Downloads.reevaluateQueueAndConstraints(ctx)
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("download_setting_schedule_enabled"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scheduled download window".t, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (scheduleEnabled) {
+                                    "Allow queued downloads between %s".t(DownloadRules.formatScheduleWindow(scheduleStartHour, scheduleEndHour))
+                                } else {
+                                    "Run queued downloads only during chosen hours".t
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = scheduleEnabled, onCheckedChange = null)
+                    }
+                    if (scheduleEnabled) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                        ) {
+                            ScheduleHourStepper(
+                                label = "Start".t,
+                                hour = scheduleStartHour,
+                                testTagPrefix = "schedule_start",
+                                onChange = {
+                                    Prefs.downloadScheduleStartHour = ((it % 24) + 24) % 24
+                                    Downloads.reevaluateQueueAndConstraints(ctx)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            ScheduleHourStepper(
+                                label = "End".t,
+                                hour = scheduleEndHour,
+                                testTagPrefix = "schedule_end",
+                                onChange = {
+                                    Prefs.downloadScheduleEndHour = ((it % 24) + 24) % 24
+                                    Downloads.reevaluateQueueAndConstraints(ctx)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
 
             SectionLabel("Downloads screen".t)
             ToggleRow(
@@ -781,7 +988,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Detect downloadable media".t,
                 checked = Prefs.mediaSnifferEnabled,
                 index = 0,
-                count = 7,
+                count = 8,
                 subtitle = "Passively record page videos, audio and streams for Menu › Media".t,
                 modifier = Modifier.testTag("download_setting_media_sniffer"),
             ) {
@@ -792,7 +999,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Advanced site extractor".t,
                 checked = Prefs.mediaYtdlpEnabled,
                 index = 1,
-                count = 7,
+                count = 8,
                 subtitle = "Resolve obfuscated players, quality options and audio extraction".t,
                 modifier = Modifier.testTag("download_setting_media_ytdlp"),
             ) { Prefs.mediaYtdlpEnabled = it }
@@ -800,7 +1007,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Capture buffered streams".t,
                 checked = Prefs.mediaMseCaptureEnabled,
                 index = 2,
-                count = 7,
+                count = 8,
                 subtitle = "Buffer MediaSource video and audio chunks for Menu › Media".t,
                 modifier = Modifier.testTag("download_setting_media_mse"),
             ) {
@@ -811,7 +1018,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "H.264 compatibility mode".t,
                 checked = Prefs.mediaForceH264,
                 index = 3,
-                count = 7,
+                count = 8,
                 subtitle = "Default new video downloads to H.264 MP4 for older players".t,
                 modifier = Modifier.testTag("download_setting_media_h264"),
             ) { Prefs.mediaForceH264 = it }
@@ -819,7 +1026,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Embed subtitles in video".t,
                 checked = Prefs.mediaEmbedSubtitles,
                 index = 4,
-                count = 7,
+                count = 8,
                 subtitle = "Mux selected captions inside the video container when supported".t,
                 modifier = Modifier.testTag("download_setting_media_embed_sub"),
             ) { Prefs.mediaEmbedSubtitles = it }
@@ -827,12 +1034,12 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Embed metadata & cover art".t,
                 checked = Prefs.mediaEmbedMetadata,
                 index = 5,
-                count = 7,
+                count = 8,
                 subtitle = "Tag title and thumbnail inside supported MP4, M4A, MKV and MP3 files".t,
                 modifier = Modifier.testTag("download_setting_media_embed_meta"),
             ) { Prefs.mediaEmbedMetadata = it }
             Surface(
-                shape = segmentShape(6, 7),
+                shape = segmentShape(6, 8),
                 color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -954,6 +1161,38 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                     }
                 }
             }
+            Surface(
+                shape = segmentShape(7, 8),
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { showOsKeyDialog = true }
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .testTag("download_setting_opensubtitles_key"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("OpenSubtitles API key".t, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (osKeyConfigured) "Configured (encrypted on device)".t
+                            else "Optional free key for movie subtitles".t,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    MIcon(
+                        if (osKeyConfigured) Sym.Check else Sym.Lock,
+                        null,
+                        Modifier.size(20.dp),
+                        tint = cs.primary,
+                    )
+                }
+            }
 
             SectionLabel("Speed & connections".t)
             Surface(
@@ -1033,7 +1272,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                                     .heightIn(min = 48.dp)
                                     .testTag("download_max_conn_$n"),
                             ) {
-                                FitText("${n}x")
+                                FitText(if (n <= 0) "Auto".t else "${n}x")
                             }
                         }
                     }
@@ -1080,6 +1319,333 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
             }
         }
     }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OpenSubtitlesKeyDialog(
+    configured: Boolean,
+    onSave: (String) -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val glass = glassOn()
+    val blurActive = glass && rememberCrossWindowBlurAvailable()
+    val baseColor = arcSheetContainerColor(cs, dark)
+    val dialogDark = baseColor.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(32.dp)
+    val rim = glassPopupBorder(alpha = 0.45f, dark = dialogDark)
+    val c = carried()
+    var keyDraft by remember { mutableStateOf("") }
+
+    BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        properties = arkDialogProperties(),
+    ) {
+        ApplyDialogWindowGlass(blurRadiusDp = 18f, blurBehindScreen = true)
+        c.Into {
+            CompositionLocalProvider(LocalInGlass provides (glass && blurActive)) {
+                Surface(
+                    shape = dialogShape,
+                    color = if (glass) Color.Transparent else baseColor,
+                    contentColor = cs.onSurface,
+                    border = rim ?: BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+                    tonalElevation = if (glass) 0.dp else 6.dp,
+                    shadowElevation = if (glass) 0.dp else 8.dp,
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 480.dp)
+                        .imePadding()
+                        .glassPopupBackdrop(
+                            base = baseColor,
+                            shape = dialogShape,
+                            strength = Prefs.glassStrength,
+                            gradientFade = Prefs.glassFade,
+                            enabled = glass,
+                            dark = dialogDark,
+                            blurActive = blurActive,
+                        )
+                        .testTag("opensubtitles_key_dialog"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(22.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Surface(
+                                shape = MaterialShapes.Cookie6Sided.toShape(),
+                                color = cs.primaryContainer,
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    MIcon(Sym.Lock, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "OpenSubtitles API key".t,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Optional free API key from opensubtitles.com to search movie subtitles. Stored encrypted on this device.".t,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                        OutlinedTextField(
+                            value = keyDraft,
+                            onValueChange = { keyDraft = it },
+                            singleLine = true,
+                            label = { Text("API key".t) },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("opensubtitles_key_input"),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (configured) {
+                                TextButton(
+                                    onClick = onRemove,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("opensubtitles_key_remove_button"),
+                                ) {
+                                    Text("Remove".t, color = cs.error, maxLines = 1)
+                                }
+                            }
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Cancel".t, maxLines = 1)
+                            }
+                            Button(
+                                onClick = { onSave(keyDraft) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("opensubtitles_key_save_button"),
+                            ) {
+                                Text("Save".t, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleHourStepper(
+    label: String,
+    hour: Int,
+    testTagPrefix: String,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceContainerHigh.glassy,
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { onChange(hour - 1) },
+                modifier = Modifier.testTag("${testTagPrefix}_minus"),
+            ) {
+                MIcon(Sym.Remove, "Decrease".t, Modifier.size(18.dp))
+            }
+            Text(
+                text = DownloadRules.formatHour(hour),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            IconButton(
+                onClick = { onChange(hour + 1) },
+                modifier = Modifier.testTag("${testTagPrefix}_plus"),
+            ) {
+                MIcon(Sym.Add, "Increase".t, Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun ActiveDownloadOptionsDialog(
+    active: Downloads.Active,
+    onRefreshLink: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val dark = isAppDark()
+    val glass = glassOn()
+    val blurActive = glass && rememberCrossWindowBlurAvailable()
+    val baseColor = arcSheetContainerColor(cs, dark)
+    val dialogDark = baseColor.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(32.dp)
+    val rim = glassPopupBorder(alpha = 0.45f, dark = dialogDark)
+    val c = carried()
+    val speedOptions = remember { listOf(0, 512, 1024, 2048, 5120, 10240) }
+
+    BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        properties = arkDialogProperties(),
+    ) {
+        ApplyDialogWindowGlass(blurRadiusDp = 18f, blurBehindScreen = true)
+        c.Into {
+            CompositionLocalProvider(LocalInGlass provides (glass && blurActive)) {
+                Surface(
+                    shape = dialogShape,
+                    color = if (glass) Color.Transparent else baseColor,
+                    contentColor = cs.onSurface,
+                    border = rim ?: BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+                    tonalElevation = if (glass) 0.dp else 6.dp,
+                    shadowElevation = if (glass) 0.dp else 8.dp,
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 480.dp)
+                        .glassPopupBackdrop(
+                            base = baseColor,
+                            shape = dialogShape,
+                            strength = Prefs.glassStrength,
+                            gradientFade = Prefs.glassFade,
+                            enabled = glass,
+                            dark = dialogDark,
+                            blurActive = blurActive,
+                        )
+                        .testTag("active_download_options_dialog"),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(22.dp),
+                    ) {
+                        Text(
+                            active.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(14.dp))
+
+                        val rowActions = buildList<Triple<String, String, () -> Unit>> {
+                            if (active.state != Downloads.State.Running && active.resumable) {
+                                add(
+                                    Triple(Sym.KeyboardArrowUp, "Download next".t) {
+                                        Downloads.moveToTop(ctx, active.id)
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                            if (active.resumable) {
+                                add(
+                                    Triple(Sym.Link, "Refresh link".t) {
+                                        onDismiss()
+                                        onRefreshLink()
+                                    },
+                                )
+                            }
+                        }
+                        rowActions.forEachIndexed { idx, (icon, label, action) ->
+                            Surface(
+                                onClick = action,
+                                shape = segmentShape(idx, rowActions.size),
+                                color = cs.surfaceContainerHighest.glassy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 2.dp)
+                                    .testTag("active_download_action_$idx"),
+                            ) {
+                                Row(
+                                    Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MIcon(icon, null, Modifier.size(18.dp), tint = cs.primary)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(label, style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "Speed limit for this download".t,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.primary,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            speedOptions.chunked(3).forEach { row ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    row.forEachIndexed { i, kbps ->
+                                        ToggleButton(
+                                            checked = active.speedLimitKbps == kbps,
+                                            onCheckedChange = { Downloads.setItemSpeedLimit(active.id, kbps) },
+                                            colors = arkGlassToggleButtonColors(),
+                                            shapes = when {
+                                                row.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                i == row.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("active_speed_limit_$kbps"),
+                                        ) {
+                                            FitText(
+                                                if (kbps <= 0) "Global".t else DownloadEngine.formatSpeedLimitLabel(kbps),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("Done".t)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun EditLinkDialog(
@@ -1295,6 +1861,16 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
     val userAgent = remember { runCatching { Engine.userAgent(false) }.getOrDefault("Mozilla/5.0") }
 
     var rawInput by remember { mutableStateOf("") }
+    var savedFailedBatch by remember {
+        mutableStateOf(DownloadRules.decodeFailedBatchUrls(Prefs.downloadFailedBatchUrls))
+    }
+    LaunchedEffect(Unit) {
+        val pending = Downloads.pendingBatchUrl
+        if (!pending.isNullOrBlank()) {
+            Downloads.pendingBatchUrl = null
+            rawInput = pending
+        }
+    }
     var preset by remember { mutableStateOf(BatchPreset.Best) }
     var showFormatPopup by remember { mutableStateOf(false) }
     var forceH264 by remember { mutableStateOf(Prefs.mediaForceH264) }
@@ -1362,6 +1938,9 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                 selectedUrls.addAll(res.entries.map { it.url })
             } else {
                 playlistError = res.error ?: "No playlist items found".t
+                val merged = (DownloadRules.decodeFailedBatchUrls(Prefs.downloadFailedBatchUrls) + singleUrl).distinct()
+                Prefs.downloadFailedBatchUrls = DownloadRules.encodeFailedBatchUrls(merged)
+                savedFailedBatch = merged
             }
             return@LaunchedEffect
         }
@@ -1381,6 +1960,9 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
             singleProbe = null
             singleError = err
             selectedDynamicOption = null
+            val merged = (DownloadRules.decodeFailedBatchUrls(Prefs.downloadFailedBatchUrls) + singleUrl).distinct()
+            Prefs.downloadFailedBatchUrls = DownloadRules.encodeFailedBatchUrls(merged)
+            savedFailedBatch = merged
         } else {
             singleProbe = res
             singleError = null
@@ -1474,6 +2056,61 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier.fillMaxWidth().testTag("batch_urls_input"),
                 )
+
+                if (rawInput.isBlank() && savedFailedBatch.isNotEmpty()) {
+                    val hi = updateHighlightColors(cs)
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = hi.cardBg,
+                        contentColor = hi.cardFg,
+                        modifier = Modifier.fillMaxWidth().testTag("batch_saved_failed_banner"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                "%s failed links saved".t(savedFailedBatch.size),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = hi.cardFg,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        Prefs.downloadFailedBatchUrls = ""
+                                        savedFailedBatch = emptyList()
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("batch_clear_failed_button"),
+                                ) {
+                                    Text("Clear".t, maxLines = 1)
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        rawInput = savedFailedBatch.joinToString("\n")
+                                        Prefs.downloadFailedBatchUrls = ""
+                                        savedFailedBatch = emptyList()
+                                    },
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = hi.badgeBg,
+                                        contentColor = hi.badgeFg,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("batch_retry_failed_button"),
+                                ) {
+                                    Text("Retry".t, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (hasInvalidInput) {
                     Spacer(Modifier.height(10.dp))

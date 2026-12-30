@@ -332,6 +332,7 @@ internal fun VideoTracksSheet(
     onSelectOff: () -> Unit,
     onSelectTrack: (TrackOption) -> Unit,
     onLoadExternal: (() -> Unit)? = null,
+    onFindOnline: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -407,24 +408,92 @@ internal fun VideoTracksSheet(
                 }
             }
 
-            if (onLoadExternal != null) {
+            if (onLoadExternal != null || onFindOnline != null) {
                 Spacer(Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = {
-                        onDismiss()
-                        onLoadExternal()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Icon(PlayerIcons.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Load subtitle file (.srt, .vtt, .ass)".t,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackVertically = onFindOnline != null && onLoadExternal != null && maxWidth < 310.dp
+                    val btnPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    if (stackVertically) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    onDismiss()
+                                    onFindOnline()
+                                },
+                                contentPadding = btnPadding,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("video_subtitle_find_online_button"),
+                            ) {
+                                MIcon(Sym.Search, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Find online".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    onDismiss()
+                                    onLoadExternal()
+                                },
+                                contentPadding = btnPadding,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("video_subtitle_load_file_button"),
+                            ) {
+                                Icon(PlayerIcons.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Load file".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (onFindOnline != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onFindOnline()
+                                    },
+                                    contentPadding = btnPadding,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("video_subtitle_find_online_button"),
+                                ) {
+                                    MIcon(Sym.Search, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Find online".t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (onLoadExternal != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onLoadExternal()
+                                    },
+                                    contentPadding = btnPadding,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("video_subtitle_load_file_button"),
+                                ) {
+                                    Icon(PlayerIcons.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (onFindOnline != null) "Load file".t else "Load subtitle file (.srt, .vtt, .ass)".t,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -277,10 +277,19 @@ object Prefs {
     var downloadWifiOnlyLarge by Pref("downloadWifiOnlyLarge", false)  // wait for unmetered Wi-Fi for >= 25 MB downloads
     var downloadTurbo by Pref("downloadTurbo", true)                   // multi-connection segmented downloads when server supports ranges
     var downloadSpeedLimitKbps by Pref("downloadSpeedLimitKbps", 0)    // 0 = unlimited; otherwise global KB/s cap
-    var downloadMaxConnections by Pref("downloadMaxConnections", 8)    // 2, 4, 6, or 8 parallel connections per file
-    var downloadMaxConcurrent by Pref("downloadMaxConcurrent", 2)      // 1..4 simultaneous active downloads
+    var downloadMaxConnections by Pref("downloadMaxConnections", 0)    // 0 = Auto (up to 16), or 4, 8, 16 parallel connections per file
+    var downloadMaxConcurrent by Pref("downloadMaxConcurrent", 4)      // 1..4 simultaneous active downloads
     var downloadAutoRenameDupes by Pref("downloadAutoRenameDupes", true) // automatically suffix duplicate filenames
     var downloadExternalByDefault by Pref("downloadExternalByDefault", false) // hand non-private web downloads to external download manager chooser
+    var downloadClipboardPrompt by Pref("downloadClipboardPrompt", false) // suggest copied downloadable links on foreground
+    var downloadAutoSortSubfolders by Pref("downloadAutoSortSubfolders", true) // sort completed downloads into category subfolders
+    var downloadChargingOnly by Pref("downloadChargingOnly", false)    // hold 25 MB+ downloads until device is charging
+    var downloadPauseLowBattery by Pref("downloadPauseLowBattery", false) // hold queued/resumed downloads when battery < 15% and discharging
+    var downloadScheduleEnabled by Pref("downloadScheduleEnabled", false) // restrict automatic queue runs to scheduled hours
+    var downloadScheduleStartHour by Pref("downloadScheduleStartHour", 1) // 0..23
+    var downloadScheduleEndHour by Pref("downloadScheduleEndHour", 6)     // 0..23
+    var downloadFailedBatchUrls by Pref("downloadFailedBatchUrls", "")    // device-local JSON array of failed batch URLs
+    var downloadLastPromptedClip by Pref("downloadLastPromptedClip", "")  // device-local last prompted clipboard URL
     var downloadShowLocalMediaIcon by Pref("downloadShowLocalMediaIcon", false) // show Local media shortcut icon in Downloads top bar
     var downloadShowLinkPlaylistIcon by Pref("downloadShowLinkPlaylistIcon", false) // show Link & playlist shortcut icon in Downloads top bar
     var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
@@ -349,7 +358,7 @@ object Prefs {
     private val NON_PORTABLE_KEYS = setOf(
         "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "updateCachedRelease", "updateNotifiedVersion",
         "updateEtag", "updateEtagChannel", "updateChangelogEtag", "updateDownloadedVersion", "updateDownloadedSha256",
-        "adBlockChecked", "downloadsActive",
+        "adBlockChecked", "downloadsActive", "downloadFailedBatchUrls", "downloadLastPromptedClip",
         "downloads", "askedNotifications", "tabs", "handover", "siteRoles",
         "syncEnabled", "syncLastAt", "syncEngines", "syncDeviceName", "syncDeviceId", "syncProfileIds", "syncSettingsUpdatedAt",
         "syncSettingsKeyTimestamps", "syncDomainRuleMeta", "syncSiteLookMeta", "syncZoomMeta", "syncHiddenMeta", "syncAddonsState",
@@ -649,6 +658,14 @@ object Prefs {
         val oldUpdateWifiOnly = updateWifiOnly
         val oldDownloadSpeedLimit = downloadSpeedLimitKbps
         val oldDownloadMaxConcurrent = downloadMaxConcurrent
+        val oldDownloadPowerRules = listOf(
+            downloadChargingOnly,
+            downloadPauseLowBattery,
+            downloadScheduleEnabled,
+            downloadScheduleStartHour,
+            downloadScheduleEndHour,
+        )
+        val oldDownloadClipboardPrompt = downloadClipboardPrompt
         val oldBackgroundPlay = backgroundPlay
 
         importingSettings = true
@@ -685,6 +702,14 @@ object Prefs {
             updateScheduleChanged = autoUpdate != oldAutoUpdate || updateWifiOnly != oldUpdateWifiOnly,
             downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
             downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
+            downloadPowerRulesChanged = listOf(
+                downloadChargingOnly,
+                downloadPauseLowBattery,
+                downloadScheduleEnabled,
+                downloadScheduleStartHour,
+                downloadScheduleEndHour,
+            ) != oldDownloadPowerRules,
+            downloadClipboardDisabled = oldDownloadClipboardPrompt && !downloadClipboardPrompt,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
         )
     }
@@ -720,6 +745,8 @@ object Prefs {
         updateScheduleChanged: Boolean = false,
         downloadSpeedChanged: Boolean = false,
         downloadConcurrentChanged: Boolean = false,
+        downloadPowerRulesChanged: Boolean = false,
+        downloadClipboardDisabled: Boolean = false,
         backgroundPlayChanged: Boolean = false,
     ) {
         if (::appCtx.isInitialized) {
@@ -767,8 +794,11 @@ object Prefs {
             if (downloadSpeedChanged) {
                 runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(downloadSpeedLimitKbps) }
             }
-            if (downloadConcurrentChanged) {
-                runCatching { dev.vis.ark.browser.Downloads.pumpQueue(appCtx) }
+            if (downloadConcurrentChanged || downloadPowerRulesChanged) {
+                runCatching { dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(appCtx) }
+            }
+            if (downloadClipboardDisabled) {
+                runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
             }
         }
     }

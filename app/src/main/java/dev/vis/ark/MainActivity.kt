@@ -776,7 +776,11 @@ class MainActivity : ComponentActivity(), Host {
         Browser.host = this
         // Asking the package manager who the default browser is costs a few milliseconds of the first frame;
         // only Settings shows the answer, so it's looked up after the frame is out.
-        window.decorView.post { isDefaultBrowser = checkDefaultBrowser() }
+        window.decorView.post {
+            isDefaultBrowser = checkDefaultBrowser()
+            dev.vis.ark.browser.Downloads.checkClipboardOnForeground(this)
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(this)
+        }
         dev.vis.ark.update.Updater.init(this)
         dev.vis.ark.update.Updater.onForeground()
     }

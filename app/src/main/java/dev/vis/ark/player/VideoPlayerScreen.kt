@@ -181,6 +181,7 @@ fun VideoPlayerScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showAudioTracksSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
+    var showOnlineSubtitleDialog by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
 
     val audioTracks = state.audioTracks
@@ -1197,7 +1198,21 @@ fun VideoPlayerScreen(
                     .build()
             },
             onLoadExternal = { subtitlePicker.launch(arrayOf("*/*")) },
+            onFindOnline = { showOnlineSubtitleDialog = true },
             onDismiss = { showSubtitleSheet = false },
+        )
+    }
+
+    if (showOnlineSubtitleDialog) {
+        dev.vis.ark.ui.OnlineSubtitleDialog(
+            initialTitle = currentItem.name,
+            confirmLabel = "Load".t,
+            onSubtitleReady = { uri, _ ->
+                showOnlineSubtitleDialog = false
+                ArkVideoHub.loadExternalSubtitle(ctx, uri)
+                showHud(PlayerIcons.Subtitles, "Subtitle loaded".t)
+            },
+            onDismiss = { showOnlineSubtitleDialog = false },
         )
     }
 

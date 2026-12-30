@@ -21,6 +21,7 @@ object DownloadEngine {
     const val MIN_SPLIT_BYTES = 2L * 1024 * 1024          // 2 MB minimum per chunk
     const val MIN_WORK_STEAL_REMAINING = 4L * 1024 * 1024 // split only if remaining >= 4 MB
     const val DEFAULT_MAX_CONNECTIONS = 8
+    const val MAX_CONNECTIONS_CAP = 16
     const val MAX_CHUNK_RETRIES = 8
     const val MAX_AUTO_RESUMES = 4
     const val PROGRESS_RESET_BYTES = 512L * 1024L
@@ -247,6 +248,12 @@ object DownloadEngine {
         }
         val byMinChunk = (totalBytes / minChunkBytes.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
         return minOf(cap, bySize, byMinChunk).coerceAtLeast(1)
+    }
+
+    /** Resolves user preference (0 = Smart Auto up to 16, else explicit cap 1..16) for a given file size. */
+    fun resolveConnections(prefValue: Int, totalBytes: Long): Int {
+        val cap = if (prefValue <= 0) MAX_CONNECTIONS_CAP else prefValue.coerceIn(1, MAX_CONNECTIONS_CAP)
+        return recommendedConnections(totalBytes = if (totalBytes > 0L) totalBytes else 128L * 1024 * 1024, maxConnections = cap)
     }
 
     /** Splits [totalBytes] into contiguous, non-overlapping initial [ChunkState]s. */
