@@ -36,6 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
@@ -49,6 +51,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -82,9 +85,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -811,30 +817,80 @@ fun MediaGrabberSheet(
                                         Switch(checked = embedMetadata, onCheckedChange = null)
                                     }
                                     Spacer(Modifier.height(8.dp))
+                                    val focusManager = LocalFocusManager.current
+                                    val startInvalid = trimStartText.isNotBlank() && startParsed == null
+                                    val endInvalid = trimEndText.isNotBlank() && (endParsed == null || (startParsed != null && endParsed <= startParsed))
+                                    val timeFieldColors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = cs.surfaceContainerLow.glassy,
+                                        unfocusedContainerColor = cs.surfaceContainerLow.glassy,
+                                        errorContainerColor = cs.errorContainer.copy(alpha = 0.25f),
+                                        focusedBorderColor = cs.primary,
+                                        unfocusedBorderColor = cs.outlineVariant,
+                                        errorBorderColor = cs.error,
+                                        cursorColor = cs.primary,
+                                        errorCursorColor = cs.error,
+                                    )
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        OutlinedTextField(
-                                            value = trimStartText,
-                                            onValueChange = { trimStartText = it },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            label = { Text("Start (MM:SS)".t) },
-                                            placeholder = { Text("0:00") },
-                                            isError = trimStartText.isNotBlank() && startParsed == null,
-                                            modifier = Modifier.weight(1f).testTag("media_trim_start_input"),
-                                        )
-                                        OutlinedTextField(
-                                            value = trimEndText,
-                                            onValueChange = { trimEndText = it },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            label = { Text("End (MM:SS)".t) },
-                                            placeholder = { Text("1:30") },
-                                            isError = trimEndText.isNotBlank() && (endParsed == null || (startParsed != null && endParsed <= startParsed)),
-                                            modifier = Modifier.weight(1f).testTag("media_trim_end_input"),
-                                        )
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                "Start (MM:SS)".t,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (startInvalid) cs.error else cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 12.dp),
+                                            )
+                                            OutlinedTextField(
+                                                value = trimStartText,
+                                                onValueChange = { trimStartText = it },
+                                                singleLine = true,
+                                                shape = CircleShape,
+                                                placeholder = { Text("0:00", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                isError = startInvalid,
+                                                colors = timeFieldColors,
+                                                keyboardOptions = KeyboardOptions(
+                                                    keyboardType = KeyboardType.Ascii,
+                                                    autoCorrectEnabled = false,
+                                                    imeAction = ImeAction.Next,
+                                                ),
+                                                modifier = Modifier.fillMaxWidth().testTag("media_trim_start_input"),
+                                            )
+                                        }
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                "End (MM:SS)".t,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (endInvalid) cs.error else cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 12.dp),
+                                            )
+                                            OutlinedTextField(
+                                                value = trimEndText,
+                                                onValueChange = { trimEndText = it },
+                                                singleLine = true,
+                                                shape = CircleShape,
+                                                placeholder = { Text("1:30", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                isError = endInvalid,
+                                                colors = timeFieldColors,
+                                                keyboardOptions = KeyboardOptions(
+                                                    keyboardType = KeyboardType.Ascii,
+                                                    autoCorrectEnabled = false,
+                                                    imeAction = ImeAction.Done,
+                                                ),
+                                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                                modifier = Modifier.fillMaxWidth().testTag("media_trim_end_input"),
+                                            )
+                                        }
                                     }
                                     if (trimInvalid) {
                                         Text(
