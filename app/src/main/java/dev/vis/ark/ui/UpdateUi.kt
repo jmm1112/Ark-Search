@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 
 package dev.vis.ark.ui
 
@@ -12,8 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,11 +58,10 @@ import dev.vis.ark.t
 import dev.vis.ark.update.UpdateState
 import dev.vis.ark.update.Updater
 
-/** True while there's a non-skipped newer release to show (or one is being downloaded/installed). */
+/** True while there's a newer release to show (or one is being downloaded/installed). */
 fun updatePending(): Boolean {
     val st = Updater.state.value
-    if (st == UpdateState.DOWNLOADING || st == UpdateState.INSTALLING) return true
-    return st == UpdateState.AVAILABLE && !Updater.isCurrentUpdateSkipped()
+    return st == UpdateState.AVAILABLE || st == UpdateState.DOWNLOADING || st == UpdateState.INSTALLING
 }
 
 /** Banner shown at the top of Settings and on the home screen when a newer release is on GitHub. */
@@ -223,7 +220,10 @@ internal fun UpdateAction(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                LoadingIndicator(Modifier.size(22.dp))
+                LoadingIndicator(
+                    Modifier.size(22.dp),
+                    color = if (highlighted) hi.badgeBg else cs.primary,
+                )
                 Text(
                     "Confirm the install in the system dialog.".t,
                     style = MaterialTheme.typography.bodyMedium,
@@ -241,7 +241,6 @@ internal fun UpdateAction(
             } else 0L
             val remainingText = Updater.formatSize(ctx, remainingBytes)
             val showNotesAction = rel.notes.isNotBlank() || rel.page.isNotEmpty()
-            val showSkipAction = !ready && !Updater.isCurrentUpdateSkipped()
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -305,58 +304,31 @@ internal fun UpdateAction(
                     )
                 }
 
-                if (showNotesAction || showSkipAction) {
+                if (showNotesAction) {
                     Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(
-                            8.dp,
-                            if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                    OutlinedButton(
+                        onClick = {
+                            if (rel.notes.isNotBlank()) showNotes = true
+                            else if (rel.page.isNotEmpty()) onOpenPage(rel.page)
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryBg,
+                            contentColor = secondaryFg,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, secondaryBorder),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("update_whats_new_button"),
                     ) {
-                        if (showNotesAction) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (rel.notes.isNotBlank()) showNotes = true
-                                    else if (rel.page.isNotEmpty()) onOpenPage(rel.page)
-                                },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = secondaryBg,
-                                    contentColor = secondaryFg,
-                                ),
-                                border = BorderStroke(1.dp, secondaryBorder),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("update_whats_new_button"),
-                            ) {
-                                Text(
-                                    "What's new".t,
-                                    color = secondaryFg,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (showSkipAction) {
-                            TextButton(
-                                onClick = { Updater.skipVersion(rel.version) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = mutedStatusColor),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("update_skip_button"),
-                            ) {
-                                Text(
-                                    "Skip".t,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        Text(
+                            "What's new".t,
+                            color = secondaryFg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

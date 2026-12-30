@@ -66,8 +66,6 @@ object Updater {
     private const val NOTIFY_ID = 0x41524B
     const val ACTION_SHOW = "jm.ark.search.SHOW_UPDATE"
     const val ACTION_DOWNLOAD_FROM_NOTIFY = "jm.ark.search.DOWNLOAD_UPDATE"
-    const val ACTION_SKIP_VERSION = "jm.ark.search.SKIP_UPDATE"
-    const val EXTRA_VERSION = "version"
 
     val state = mutableStateOf(UpdateState.IDLE)
     val latest = mutableStateOf<Release?>(null)
@@ -178,24 +176,6 @@ object Updater {
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    internal fun isSkippedVersion(version: String, skippedVersion: String): Boolean {
-        val v = version.trim().removePrefix("v")
-        val s = skippedVersion.trim().removePrefix("v")
-        return v.isNotEmpty() && s.isNotEmpty() && v == s
-    }
-
-    internal fun shouldOfferRelease(
-        rel: Release,
-        installedVersion: String,
-        includePreReleases: Boolean,
-        skippedVersion: String = "",
-        ignoreSkipped: Boolean = false,
-    ): Boolean {
-        if (!isEligibleRelease(rel, installedVersion, includePreReleases)) return false
-        if (!ignoreSkipped && isSkippedVersion(rel.version, skippedVersion)) return false
-        return true
-    }
-
     internal fun encodeReleaseJson(rel: Release): String = JSONObject()
         .put("version", rel.version)
         .put("notes", rel.notes)
@@ -241,74 +221,19 @@ object Updater {
     internal fun restoreCachedRelease(
         installedVersion: String = currentVersion,
         includePreReleases: Boolean = Prefs.isReady && Prefs.updateIncludePreRelease,
-        skippedVersion: String = if (Prefs.isReady) Prefs.updateSkippedVersion else "",
     ) {
         val raw = Prefs.updateCachedRelease
         val cached = decodeReleaseJson(raw)
         if (cached != null && isEligibleRelease(cached, installedVersion, includePreReleases)) {
             if (latest.value == null) latest.value = cached
             if (state.value == UpdateState.IDLE) {
-                state.value = if (isSkippedVersion(cached.version, skippedVersion)) UpdateState.IDLE else UpdateState.AVAILABLE
-            }
-            // Clear stale skip if a newer version superseded it.
-            if (Prefs.isReady && skippedVersion.isNotBlank() && isNewer(cached.version, skippedVersion)) {
-                Prefs.updateSkippedVersion = ""
+                state.value = UpdateState.AVAILABLE
             }
         } else {
             if (raw.isNotBlank()) Prefs.updateCachedRelease = ""
             if (Prefs.updateNotifiedVersion.isNotBlank() && !isNewer(Prefs.updateNotifiedVersion, installedVersion)) {
                 Prefs.updateNotifiedVersion = ""
             }
-            if (Prefs.updateSkippedVersion.isNotBlank() && !isNewer(Prefs.updateSkippedVersion, installedVersion)) {
-                Prefs.updateSkippedVersion = ""
-            }
-        }
-    }
-
-    /** True if the active update is skipped by the user (hides home/settings banners until un-skipped or superseded). */
-    fun isCurrentUpdateSkipped(): Boolean {
-        val rel = latest.value ?: return false
-        return Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)
-    }
-
-    fun skipVersion(version: String) {
-        val clean = version.trim().removePrefix("v")
-        if (clean.isEmpty()) return
-        if (Prefs.isReady) Prefs.updateSkippedVersion = clean
-        if (::ctx.isInitialized) {
-            runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
-        }
-        if (latest.value?.version?.removePrefix("v") == clean &&
-            state.value == UpdateState.AVAILABLE
-        ) {
-            state.value = UpdateState.IDLE
-        }
-        message.value = ""
-    }
-
-    fun clearSkippedVersion() {
-        if (Prefs.isReady) Prefs.updateSkippedVersion = ""
-        val cur = latest.value
-        if (cur != null && Prefs.isReady &&
-            isEligibleRelease(cur, currentVersion, Prefs.updateIncludePreRelease) &&
-            state.value != UpdateState.DOWNLOADING && state.value != UpdateState.INSTALLING
-        ) {
-            state.value = UpdateState.AVAILABLE
-        }
-        message.value = ""
-    }
-
-    fun onSkippedVersionChanged() {
-        val cur = latest.value ?: return
-        if (!Prefs.isReady) return
-        if (state.value == UpdateState.DOWNLOADING || state.value == UpdateState.INSTALLING) return
-        if (isSkippedVersion(cur.version, Prefs.updateSkippedVersion)) {
-            if (state.value == UpdateState.AVAILABLE) state.value = UpdateState.IDLE
-            if (::ctx.isInitialized) {
-                runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
-            }
-        } else if (isEligibleRelease(cur, currentVersion, Prefs.updateIncludePreRelease)) {
-            state.value = UpdateState.AVAILABLE
         }
     }
 
@@ -433,9 +358,8 @@ object Updater {
         val prevLatest = latest.value
         val channel = if (includePreReleases) "pre" else "stable"
         val savedEtag = if (Prefs.isReady && Prefs.updateEtagChannel == channel) Prefs.updateEtag else ""
-        val skipped = if (Prefs.isReady) Prefs.updateSkippedVersion else ""
         val keepBannerVisible = notify && prevState == UpdateState.AVAILABLE && prevLatest != null &&
-            shouldOfferRelease(prevLatest, currentVersion, includePreReleases, skipped)
+            isEligibleRelease(prevLatest, currentVersion, includePreReleases)
         if (!keepBannerVisible && !isBackground) state.value = UpdateState.CHECKING
         if (!notify) message.value = ""
 
@@ -465,18 +389,10 @@ object Updater {
                 }
                 if (rel != null && isEligibleRelease(rel, currentVersion, includePreReleases)) {
                     if (Prefs.isReady) Prefs.updateCachedRelease = encodeReleaseJson(rel)
-                    if (Prefs.isReady && Prefs.updateSkippedVersion.isNotBlank() && isNewer(rel.version, Prefs.updateSkippedVersion)) {
-                        Prefs.updateSkippedVersion = ""
-                    }
                     latest.value = rel
-                    val nowSkipped = Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)
-                    if (notify && nowSkipped) {
-                        state.value = UpdateState.IDLE
-                    } else {
-                        state.value = UpdateState.AVAILABLE
-                        message.value = ""
-                        if (notify) notifyAvailable(rel)
-                    }
+                    state.value = UpdateState.AVAILABLE
+                    message.value = ""
+                    if (notify) notifyAvailable(rel)
                     refreshLocalArtifactState()
                 } else {
                     if (Prefs.isReady) {
@@ -491,7 +407,7 @@ object Updater {
                 needsReschedule = true
                 if (Prefs.isReady) Prefs.updateLastFailure = now
                 val hasCachedUpdate = prevLatest != null &&
-                    shouldOfferRelease(prevLatest, currentVersion, includePreReleases, skipped, ignoreSkipped = !notify)
+                    isEligibleRelease(prevLatest, currentVersion, includePreReleases)
                 if (hasCachedUpdate) {
                     latest.value = prevLatest
                     state.value = UpdateState.AVAILABLE
@@ -1110,7 +1026,6 @@ object Updater {
     }
 
     private fun notifyAvailable(rel: Release) {
-        if (Prefs.isReady && isSkippedVersion(rel.version, Prefs.updateSkippedVersion)) return
         if (Prefs.isReady && !shouldNotify(rel.version, Prefs.updateNotifiedVersion)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -1126,14 +1041,6 @@ object Updater {
             Intent(ctx, MainActivity::class.java).setAction(ACTION_DOWNLOAD_FROM_NOTIFY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val skipIntent = PendingIntent.getBroadcast(
-            ctx, 2,
-            Intent(ctx, UpdateReceiver::class.java)
-                .setAction(ACTION_SKIP_VERSION)
-                .setPackage(ctx.packageName)
-                .putExtra(EXTRA_VERSION, rel.version),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         val sizeText = formatSize(ctx, rel.apkSize)
         val summary = if (sizeText.isNotEmpty()) "%s · Tap to update".t(sizeText) else "Tap to update".t
         val notesExcerpt = summarizeReleaseNotes(rel.notes)
@@ -1144,7 +1051,6 @@ object Updater {
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(android.app.Notification.Action.Builder(null, "Update".t, downloadIntent).build())
-            .addAction(android.app.Notification.Action.Builder(null, "Skip".t, skipIntent).build())
         if (notesExcerpt.isNotEmpty()) {
             b.setStyle(android.app.Notification.BigTextStyle().bigText("$summary\n$notesExcerpt"))
         }
@@ -1160,7 +1066,6 @@ object Updater {
             Prefs.updateNotifiedVersion = ""
             Prefs.updateDownloadedVersion = ""
             Prefs.updateDownloadedSha256 = ""
-            Prefs.updateSkippedVersion = ""
         }
         isReadyToInstall.value = false
         verifiedSha256.value = ""
@@ -1171,13 +1076,6 @@ object Updater {
 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Updater.ACTION_SKIP_VERSION) {
-            Prefs.init(context.applicationContext)
-            Updater.init(context.applicationContext)
-            val version = intent.getStringExtra(Updater.EXTRA_VERSION).orEmpty()
-            if (version.isNotEmpty()) Updater.skipVersion(version)
-            return
-        }
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")

@@ -68,6 +68,10 @@ fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    codeBg: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    codeFg: Color = textColor,
     highlightBg: Color = editorialHighlightBg(),
     highlightFg: Color = editorialHighlightFg(),
     onCitationClick: ((Int) -> Unit)? = null,
@@ -88,7 +92,7 @@ fun MarkdownText(
                             else -> MaterialTheme.typography.titleSmall
                         }
                         Text(
-                            inlineRichText(block.text, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                            inlineRichText(block.text, accentColor, codeBg, highlightBg, highlightFg, onCitationClick, codeFg),
                             style = style,
                             fontWeight = FontWeight.Bold,
                             color = textColor,
@@ -98,7 +102,7 @@ fun MarkdownText(
 
                     is MdBlock.Paragraph -> {
                         Text(
-                            inlineRichText(block.text, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                            inlineRichText(block.text, accentColor, codeBg, highlightBg, highlightFg, onCitationClick, codeFg),
                             style = MaterialTheme.typography.bodyLarge,
                             color = textColor,
                         )
@@ -111,11 +115,11 @@ fun MarkdownText(
                                 if (block.level == 0) "•" else "◦",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (block.level == 0) cs.primary else cs.onSurfaceVariant,
+                                color = if (block.level == 0) accentColor else mutedColor,
                                 modifier = Modifier.width(16.dp),
                             )
                             Text(
-                                inlineRichText(block.text, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                                inlineRichText(block.text, accentColor, codeBg, highlightBg, highlightFg, onCitationClick, codeFg),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = textColor,
                                 modifier = Modifier.weight(1f),
@@ -125,10 +129,10 @@ fun MarkdownText(
 
                     is MdBlock.Numbered -> {
                         Row(Modifier.fillMaxWidth().padding(start = 4.dp)) {
-                            Text("${block.number}.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = cs.primary, modifier = Modifier.widthIn(min = 24.dp))
+                            Text("${block.number}.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = accentColor, modifier = Modifier.widthIn(min = 24.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                inlineRichText(block.text, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                                inlineRichText(block.text, accentColor, codeBg, highlightBg, highlightFg, onCitationClick, codeFg),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = textColor,
                                 modifier = Modifier.weight(1f),
@@ -138,13 +142,13 @@ fun MarkdownText(
 
                     is MdBlock.Quote -> {
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Box(Modifier.width(3.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(cs.primary))
+                            Box(Modifier.width(3.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(accentColor))
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                inlineRichText(block.text, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                                inlineRichText(block.text, accentColor, codeBg, highlightBg, highlightFg, onCitationClick, codeFg),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontStyle = FontStyle.Italic,
-                                color = cs.onSurfaceVariant,
+                                color = mutedColor,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -194,7 +198,7 @@ fun MarkdownText(
                                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     block.headers.forEach { h ->
                                         Text(
-                                            inlineRichText(h, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                                            inlineRichText(h, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick, cs.onSurface),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = cs.onSurface,
@@ -207,7 +211,7 @@ fun MarkdownText(
                                     Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         row.forEach { cell ->
                                             Text(
-                                                inlineRichText(cell, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick),
+                                                inlineRichText(cell, cs.primary, cs.surfaceContainerHighest, highlightBg, highlightFg, onCitationClick, cs.onSurface),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = cs.onSurface,
                                                 modifier = Modifier.widthIn(min = 84.dp, max = 220.dp),
@@ -219,7 +223,7 @@ fun MarkdownText(
                         }
                     }
 
-                    MdBlock.Rule -> HorizontalDivider(color = cs.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+                    MdBlock.Rule -> HorizontalDivider(color = mutedColor.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))
                 }
             }
         }
@@ -355,8 +359,9 @@ internal fun inlineRichText(
     highlightBg: Color,
     highlightFg: Color = Color.Unspecified,
     onCitationClick: ((Int) -> Unit)? = null,
+    codeFg: Color = Color.Unspecified,
 ): AnnotatedString = buildAnnotatedString {
-    appendInlineRange(text, 0, text.length, accent, codeBg, highlightBg, highlightFg, onCitationClick)
+    appendInlineRange(text, 0, text.length, accent, codeBg, codeFg, highlightBg, highlightFg, onCitationClick)
 }
 
 private fun AnnotatedString.Builder.appendInlineRange(
@@ -365,6 +370,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
     endLimit: Int,
     accent: Color,
     codeBg: Color,
+    codeFg: Color,
     highlightBg: Color,
     highlightFg: Color,
     onCitationClick: ((Int) -> Unit)?,
@@ -376,7 +382,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
             text[i] == '`' -> {
                 val end = text.indexOf('`', i + 1).takeIf { it in (i + 1) until endLimit } ?: -1
                 if (end > i + 1) {
-                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 13.5.sp))
+                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeFg, background = codeBg, fontSize = 13.5.sp))
                     append(" ${text.substring(i + 1, end)} ")
                     pop()
                     i = end + 1
@@ -394,7 +400,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
                         ),
                     )
                     append("\u00A0")
-                    appendInlineRange(text, i + 2, end, accent, codeBg, highlightBg, highlightFg, onCitationClick)
+                    appendInlineRange(text, i + 2, end, accent, codeBg, codeFg, highlightBg, highlightFg, onCitationClick)
                     append("\u00A0")
                     pop()
                     i = end + 2
@@ -405,7 +411,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
                 val end = text.indexOf("**", i + 2).takeIf { it in (i + 2) until endLimit } ?: -1
                 if (end > i + 2) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                    appendInlineRange(text, i + 2, end, accent, codeBg, highlightBg, highlightFg, onCitationClick)
+                    appendInlineRange(text, i + 2, end, accent, codeBg, codeFg, highlightBg, highlightFg, onCitationClick)
                     pop()
                     i = end + 2
                 } else { append("**"); i += 2 }
@@ -415,7 +421,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
                 val end = text.indexOf("~~", i + 2).takeIf { it in (i + 2) until endLimit } ?: -1
                 if (end > i + 2) {
                     pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                    appendInlineRange(text, i + 2, end, accent, codeBg, highlightBg, highlightFg, onCitationClick)
+                    appendInlineRange(text, i + 2, end, accent, codeBg, codeFg, highlightBg, highlightFg, onCitationClick)
                     pop()
                     i = end + 2
                 } else { append("~~"); i += 2 }
@@ -426,7 +432,7 @@ private fun AnnotatedString.Builder.appendInlineRange(
                 val end = text.indexOf(marker, i + 1).takeIf { it in (i + 1) until endLimit } ?: -1
                 if (end > i + 1 && !text[i + 1].isWhitespace()) {
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                    appendInlineRange(text, i + 1, end, accent, codeBg, highlightBg, highlightFg, onCitationClick)
+                    appendInlineRange(text, i + 1, end, accent, codeBg, codeFg, highlightBg, highlightFg, onCitationClick)
                     pop()
                     i = end + 1
                 } else { append(marker); i++ }

@@ -404,7 +404,10 @@ fun AboutScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (updateState == UpdateState.CHECKING) {
-                                LoadingIndicator(Modifier.size(24.dp))
+                                LoadingIndicator(
+                                    Modifier.size(24.dp),
+                                    color = if (hasUpdate) hi.badgeFg else idleBadgeFg,
+                                )
                             } else {
                                 MIcon(
                                     badgeIcon,
@@ -658,7 +661,6 @@ fun UpdatesScreen(
     val autoCheckOn = Prefs.autoUpdate
     val preReleaseOn = Prefs.updateIncludePreRelease
     val wifiOnlyOn = Prefs.updateWifiOnly
-    val skippedVer = Prefs.updateSkippedVersion
     val needsNotify = Build.VERSION.SDK_INT >= 33 && autoCheckOn && !hasNotifyPerm
     val hasUpdate = state == UpdateState.AVAILABLE ||
         state == UpdateState.DOWNLOADING ||
@@ -702,7 +704,10 @@ fun UpdatesScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             when (state) {
-                                UpdateState.CHECKING -> LoadingIndicator(Modifier.size(34.dp))
+                                UpdateState.CHECKING -> LoadingIndicator(
+                                    Modifier.size(34.dp),
+                                    color = if (hasUpdate) hi.badgeFg else idleBadgeFg,
+                                )
                                 UpdateState.AVAILABLE, UpdateState.DOWNLOADING, UpdateState.INSTALLING ->
                                     MIcon(Sym.Download, null, Modifier.size(30.dp), tint = hi.badgeFg)
                                 UpdateState.UP_TO_DATE ->
@@ -786,65 +791,6 @@ fun UpdatesScreen(
                                 modifier = Modifier.testTag("updates_error_releases_button"),
                             ) {
                                 Text("GitHub Releases".t)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (skippedVer.isNotBlank() && !hasUpdate) {
-                item(key = "updates_skipped_banner") {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        shape = segmentShape(0, 1),
-                        color = cs.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth().testTag("updates_skipped_card"),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MIcon(
-                                    Sym.SkipNext,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = cs.primary,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Ark %s is skipped".t(skippedVer),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = cs.onSurface,
-                                    )
-                                    Text(
-                                        "Notifications for this version are muted.".t,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            TextButton(
-                                onClick = {
-                                    Updater.clearSkippedVersion()
-                                    toggleVersion++
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.End)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("updates_restore_skipped_button"),
-                            ) {
-                                Text(
-                                    "Restore".t,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }
@@ -1274,7 +1220,13 @@ private fun ChangelogReleaseCard(
                 ) {
                     MarkdownText(
                         markdown = release.notes.ifBlank { "No release notes provided.".t },
-                        textColor = if (isCurrent) hi.cardFg.copy(alpha = 0.88f) else cs.onSurfaceVariant,
+                        textColor = if (isCurrent) hi.cardFg else cs.onSurfaceVariant,
+                        accentColor = if (isCurrent) hi.badgeBg else cs.primary,
+                        mutedColor = if (isCurrent) hi.cardFg else cs.onSurfaceVariant,
+                        codeBg = if (isCurrent) hi.codeBg else cs.onSurface.copy(alpha = 0.10f),
+                        codeFg = if (isCurrent) hi.cardFg else cs.onSurface,
+                        highlightBg = if (isCurrent) hi.badgeBg.copy(alpha = 0.18f) else editorialHighlightBg(),
+                        highlightFg = if (isCurrent) hi.cardFg else editorialHighlightFg(),
                     )
                     Spacer(Modifier.height(12.dp))
                     if (isCurrent) {

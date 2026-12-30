@@ -287,12 +287,16 @@ class SettingsHubTest {
         val schemes = buildList {
             add("ArkLight" to dev.vis.ark.ui.ArkLight)
             add("ArkDark" to dev.vis.ark.ui.ArkDark.unbrown())
+            add("ArkOled" to dev.vis.ark.ui.ArkDark.unbrown().oled(expressiveTint = true))
             add("MonoLight" to dev.vis.ark.ui.ArkMonochromeLight)
             add("MonoDark" to dev.vis.ark.ui.ArkMonochromeDark)
+            add("MonoOled" to dev.vis.ark.ui.ArkMonochromeDark.oled(expressiveTint = false))
             for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
                 for (style in 0..2) {
                     add("seed=${Integer.toHexString(seed)}_light_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = false, style = style))
-                    add("seed=${Integer.toHexString(seed)}_dark_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = style).unbrown())
+                    val dark = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = style).unbrown()
+                    add("seed=${Integer.toHexString(seed)}_dark_s$style" to dark)
+                    add("seed=${Integer.toHexString(seed)}_oled_s$style" to dark.oled(expressiveTint = style == 2))
                 }
             }
         }
@@ -308,6 +312,57 @@ class SettingsHubTest {
             assertTrue("Update badge icon contrast too low for $label ($badgeIconContrast)", badgeIconContrast >= 4.5f)
             assertTrue("Update progress bar contrast too low for $label ($progressContrast)", progressContrast >= 4.5f)
             assertTrue("Update progress track alpha must remain subtle", hi.progressTrack.alpha in 0.15f..0.35f)
+            if (!label.startsWith("Mono") && !label.startsWith("seed=ff000000")) {
+                assertTrue("Update badgeBg should use vibrant theme accent rather than near-black cardFg for $label", hi.badgeBg != hi.cardFg)
+            }
+        }
+    }
+
+    @Test
+    fun changelogMarkdownColorsHaveReadableContrastAcrossAllThemes() {
+        fun compositeOver(fg: Color, bg: Color): Color {
+            val a = fg.alpha
+            return Color(
+                red = fg.red * a + bg.red * (1f - a),
+                green = fg.green * a + bg.green * (1f - a),
+                blue = fg.blue * a + bg.blue * (1f - a),
+                alpha = 1f,
+            )
+        }
+
+        val schemes = buildList {
+            add("ArkLight" to dev.vis.ark.ui.ArkLight)
+            add("ArkDark" to dev.vis.ark.ui.ArkDark.unbrown())
+            add("MonoLight" to dev.vis.ark.ui.ArkMonochromeLight)
+            add("MonoDark" to dev.vis.ark.ui.ArkMonochromeDark)
+            for (seed in dev.vis.ark.ui.APPEARANCE_PRESETS) {
+                for (style in 0..2) {
+                    add("seed=${Integer.toHexString(seed)}_light_s$style" to dev.vis.ark.ui.SchemeGen.scheme(seed, dark = false, style = style))
+                    val dark = dev.vis.ark.ui.SchemeGen.scheme(seed, dark = true, style = style).unbrown()
+                    add("seed=${Integer.toHexString(seed)}_dark_s$style" to dark)
+                    add("seed=${Integer.toHexString(seed)}_oled_s$style" to dark.oled(expressiveTint = style == 2))
+                }
+            }
+        }
+
+        for ((label, cs) in schemes) {
+            val hi = dev.vis.ark.ui.updateHighlightColors(cs)
+            // Current release card (highlighted container)
+            val currentBody = hi.cardFg
+            val currentMuted = hi.cardFg
+            val currentCodeBg = hi.codeBg
+            val currentCodeFg = hi.cardFg
+            assertTrue("Current changelog body contrast low for $label", dev.vis.ark.ui.colorContrastRatio(hi.cardBg, currentBody) >= 4.5f)
+            assertTrue("Current changelog muted/sub-bullet contrast low for $label", dev.vis.ark.ui.colorContrastRatio(hi.cardBg, currentMuted) >= 4.5f)
+            assertTrue("Current changelog accent bullet contrast low for $label", dev.vis.ark.ui.colorContrastRatio(hi.cardBg, hi.badgeBg) >= 4.5f)
+            assertTrue("Current changelog inline code contrast low for $label", dev.vis.ark.ui.colorContrastRatio(currentCodeBg, currentCodeFg) >= 4.5f)
+
+            // Past release card (standard surfaceContainerHighest)
+            val pastBg = cs.surfaceContainerHighest
+            val pastCodeBg = compositeOver(cs.onSurface.copy(alpha = 0.10f), pastBg)
+            assertTrue("Past changelog body contrast low for $label", dev.vis.ark.ui.colorContrastRatio(pastBg, cs.onSurfaceVariant) >= 4.5f)
+            assertTrue("Past changelog accent bullet contrast low for $label", dev.vis.ark.ui.colorContrastRatio(pastBg, cs.primary) >= 3.0f)
+            assertTrue("Past changelog inline code contrast low for $label", dev.vis.ark.ui.colorContrastRatio(pastCodeBg, cs.onSurface) >= 4.5f)
         }
     }
 

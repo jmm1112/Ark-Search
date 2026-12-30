@@ -298,7 +298,6 @@ class UpdatesAndUiImprovementsTest {
         assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("autoUpdate"))
         assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateIncludePreRelease"))
         assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateWifiOnly"))
-        assertFalse(dev.vis.ark.data.Prefs.isNonPortableKey("updateSkippedVersion"))
 
         // Device-local updater cache/bookkeeping (excluded from sync & backup)
         assertTrue(dev.vis.ark.data.Prefs.isNonPortableKey("updateEtag"))
@@ -332,10 +331,8 @@ class UpdatesAndUiImprovementsTest {
 
         val rel = Release("1.3.6", "notes", "https://example.com/a.apk", 100L, "https://example.com", sha256 = "c".repeat(64))
         assertEquals(rel, Updater.decodeReleaseJson(Updater.encodeReleaseJson(rel)))
-        assertTrue(Updater.isSkippedVersion("v1.3.6", "1.3.6"))
-        assertFalse(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.6"))
-        assertTrue(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.6", ignoreSkipped = true))
-        assertTrue(Updater.shouldOfferRelease(rel, installedVersion = "1.3.5", includePreReleases = false, skippedVersion = "1.3.4"))
+        assertTrue(Updater.isEligibleRelease(rel, installedVersion = "1.3.5", includePreReleases = false))
+        assertFalse(Updater.isEligibleRelease(rel, installedVersion = "1.3.6", includePreReleases = false))
     }
 
     // ------------------------------------------------------------------ Independent Interface Text Scaling

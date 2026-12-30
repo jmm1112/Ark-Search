@@ -313,7 +313,6 @@ object Prefs {
     var autoUpdate by Pref("autoUpdate", true)
     var updateIncludePreRelease by Pref("updateIncludePreRelease", false)
     var updateWifiOnly by Pref("updateWifiOnly", false)
-    var updateSkippedVersion by Pref("updateSkippedVersion", "")
     var updateLastCheck by Pref("updateLastCheck", "0")
     var updateLastFailure by Pref("updateLastFailure", "0")
     var updateCachedRelease by Pref("updateCachedRelease", "")
@@ -648,7 +647,6 @@ object Prefs {
         val oldIncludePreRelease = updateIncludePreRelease
         val oldAutoUpdate = autoUpdate
         val oldUpdateWifiOnly = updateWifiOnly
-        val oldUpdateSkippedVersion = updateSkippedVersion
         val oldDownloadSpeedLimit = downloadSpeedLimitKbps
         val oldDownloadMaxConcurrent = downloadMaxConcurrent
         val oldBackgroundPlay = backgroundPlay
@@ -685,7 +683,6 @@ object Prefs {
             preReleaseChanged = updateIncludePreRelease != oldIncludePreRelease,
             autoUpdateEnabled = autoUpdate && !oldAutoUpdate,
             updateScheduleChanged = autoUpdate != oldAutoUpdate || updateWifiOnly != oldUpdateWifiOnly,
-            updateSkippedChanged = updateSkippedVersion != oldUpdateSkippedVersion,
             downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
             downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
@@ -721,7 +718,6 @@ object Prefs {
         preReleaseChanged: Boolean = false,
         autoUpdateEnabled: Boolean = false,
         updateScheduleChanged: Boolean = false,
-        updateSkippedChanged: Boolean = false,
         downloadSpeedChanged: Boolean = false,
         downloadConcurrentChanged: Boolean = false,
         backgroundPlayChanged: Boolean = false,
@@ -762,9 +758,6 @@ object Prefs {
             }
             if (updateScheduleChanged) {
                 runCatching { dev.vis.ark.update.Updater.syncBackgroundSchedule() }
-            }
-            if (updateSkippedChanged) {
-                runCatching { dev.vis.ark.update.Updater.onSkippedVersionChanged() }
             }
             if (preReleaseChanged) {
                 runCatching { dev.vis.ark.update.Updater.onPreReleaseChannelChanged(updateIncludePreRelease) }

@@ -418,21 +418,82 @@ internal data class UpdateHighlightColors(
     val badgeFg: Color,
     val progress: Color,
     val progressTrack: Color,
+    val codeBg: Color,
 )
 
 /**
- * Resolves primary highlight card colors paired with a dark/high-contrast badge, CTA button, and
- * progress indicator that remain crisp across light, dark, OLED, monochrome, and dynamic themes.
+ * Resolves primary highlight card colors paired with a vibrant primary badge, CTA button, and
+ * progress indicator matching Ark's button color grading while remaining >= 4.5:1 across light,
+ * dark, OLED, monochrome, and dynamic themes.
  */
 internal fun updateHighlightColors(cs: ColorScheme): UpdateHighlightColors {
     val (cardBg, cardFg) = primaryBadgeColors(cs)
+    fun bestInk(bg: Color): Color {
+        val whiteContrast = colorContrastRatio(bg, Color.White)
+        val darkInk = Color(0xFF141416)
+        val darkContrast = colorContrastRatio(bg, darkInk)
+        val fgContrast = colorContrastRatio(bg, cardFg)
+        return when {
+            whiteContrast >= 4.5f -> Color.White
+            darkContrast >= fgContrast && darkContrast >= 4.5f -> darkInk
+            fgContrast >= 4.5f -> cardFg
+            whiteContrast >= darkContrast -> Color.White
+            else -> darkInk
+        }
+    }
+    fun valid(bg: Color, fg: Color): Boolean =
+        bg != Color.Unspecified && fg != Color.Unspecified &&
+            colorContrastRatio(cardBg, bg) >= 4.5f &&
+            colorContrastRatio(bg, fg) >= 4.5f
+
+    val candidates = buildList {
+        // 1. Standard primary button grading when primary itself meets 4.5:1 against the highlight card.
+        if (cs.primary != Color.Unspecified) {
+            add(cs.primary to bestInk(cs.primary))
+            if (cs.onPrimary != Color.Unspecified) add(cs.primary to cs.onPrimary)
+        }
+        val cardIsLight = cardBg.luminance() >= 0.25f
+        if (cardIsLight) {
+            // 2. Chromatic tone-30 accent (onPrimaryFixedVariant): vibrant & rich on bright/lifted cards
+            //    even when dark-mode cs.primary is lifted to pastel.
+            if (cs.onPrimaryFixedVariant != Color.Unspecified) {
+                add(cs.onPrimaryFixedVariant to bestInk(cs.onPrimaryFixedVariant))
+                for (t in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f, 0.88f)) {
+                    val blended = androidx.compose.ui.graphics.lerp(cs.onPrimaryFixedVariant, cardFg, t)
+                    add(blended to bestInk(blended))
+                }
+            }
+            if (cs.primary != Color.Unspecified) {
+                for (t in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f)) {
+                    val blended = androidx.compose.ui.graphics.lerp(cs.primary, cardFg, t)
+                    add(blended to bestInk(blended))
+                }
+            }
+        } else {
+            // 3. Dark highlight card (e.g. un-lifted cool dark Slate): lift chromatic primary slightly
+            //    so the badge/button keeps its rich theme tint rather than falling back to plain cardFg.
+            if (cs.primary != Color.Unspecified) {
+                for (t in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f, 0.88f)) {
+                    val blended = androidx.compose.ui.graphics.lerp(cs.primary, cardFg, t)
+                    add(blended to bestInk(blended))
+                }
+            }
+        }
+    }
+    val (badgeBg, badgeFg) = candidates.firstOrNull { (bg, fg) -> valid(bg, fg) } ?: (cardFg to cardBg)
+    val codePillBg = androidx.compose.ui.graphics.lerp(
+        cardBg,
+        if (cardFg.luminance() < 0.25f) Color.White else Color.Black,
+        0.30f,
+    )
     return UpdateHighlightColors(
         cardBg = cardBg,
         cardFg = cardFg,
-        badgeBg = cardFg,
-        badgeFg = cardBg,
-        progress = cardFg,
-        progressTrack = cardFg.copy(alpha = 0.24f),
+        badgeBg = badgeBg,
+        badgeFg = badgeFg,
+        progress = badgeBg,
+        progressTrack = badgeBg.copy(alpha = 0.24f),
+        codeBg = codePillBg,
     )
 }
 
