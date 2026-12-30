@@ -19,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.vis.ark.player.ArkMediaButtonRouter
+import dev.vis.ark.player.AudioOutputGuard
+import dev.vis.ark.player.MediaButtonTarget
 import dev.vis.ark.t
 
 /**
@@ -35,6 +38,7 @@ object Listen {
     private var focus: AudioFocusRequest? = null
     private var briefFocus: AudioFocusRequest? = null
     private var pausedForFocus = false
+    private var outputGuard: AudioOutputGuard? = null
     private const val BRIEF_UTTERANCE_ID = "ark_agent_brief"
     private var sentences: List<String> = emptyList()
 
@@ -136,10 +140,24 @@ object Listen {
         }
     }
 
+    private fun ensureOutputGuard(): AudioOutputGuard? {
+        if (!::ctx.isInitialized) return null
+        outputGuard?.let { return it }
+        return AudioOutputGuard(
+            context = ctx,
+            isPlaybackActive = { active && (playing || pausedForFocus) },
+            onPauseRequired = {
+                pausedForFocus = false
+                pause()
+            },
+        ).also { outputGuard = it }
+    }
+
     fun play() {
         if ((tab == null && standalone == null) || sentences.isEmpty()) return
         if (!requestFocus()) return
         playing = true
+        ensureOutputGuard()?.start()
         speak()
         update()
     }
@@ -151,6 +169,7 @@ object Listen {
 
     fun pause() {
         playing = false
+        if (!pausedForFocus) outputGuard?.stop()
         tts?.stop()
         update()
         // Paused: the notification stays, but Ark no longer needs to run in the foreground.
@@ -174,6 +193,8 @@ object Listen {
 
     fun stop() {
         playing = false
+        pausedForFocus = false
+        outputGuard?.stop()
         tab = null
         standalone = null
         sentences = emptyList(); index = 0
@@ -196,7 +217,7 @@ object Listen {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         main.post {
             when (change) {
-                AudioManager.AUDIOFOCUS_LOSS -> { pausedForFocus = false; if (playing) pause(); abandonFocus() }
+                AudioManager.AUDIOFOCUS_LOSS -> { pausedForFocus = false; outputGuard?.stop(); if (playing) pause(); abandonFocus() }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (playing) { pausedForFocus = true; pause() }
                 AudioManager.AUDIOFOCUS_GAIN -> if (pausedForFocus) { pausedForFocus = false; play() }
             }
@@ -253,6 +274,12 @@ object Listen {
             override fun onStop() = stop()
             override fun onSkipToNext() = next()
             override fun onSkipToPrevious() = previous()
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                if (ArkMediaButtonRouter.interceptSessionMediaButton(MediaButtonTarget.LISTEN, mediaButtonIntent)) {
+                    return true
+                }
+                return super.onMediaButtonEvent(mediaButtonIntent)
+            }
         })
         val open = Intent(ctx, dev.vis.ark.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         s.setSessionActivity(PendingIntent.getActivity(ctx, 2, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -304,7 +331,7 @@ object Listen {
     fun handle(action: String?): Boolean {
         when (action) {
             "l_play" -> play()
-            "l_pause" -> pause()
+            "l_pause" -> { pausedForFocus = false; pause() }
             "l_next" -> next()
             "l_prev" -> previous()
             "l_stop" -> stop()

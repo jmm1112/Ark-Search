@@ -79,6 +79,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -1150,25 +1152,54 @@ fun ArkRoot(activity: MainActivity) {
                         layout(c.maxWidth, c.maxHeight) { p.place(0, -(barPx.intValue * lift.value).roundToInt()) }
                     }.glassSource(),
                 )
-                // Pull-to-refresh indicator: follows the finger, spins while the page reloads.
+                // Pull-to-refresh indicator: Material 3 Expressive morphing loader follows the finger, then animates while the page reloads.
                 val loading = tab?.loading == true
                 LaunchedEffect(refreshing, loading) {
                     if (refreshing) { kotlinx.coroutines.delay(450); if (!loading) refreshing = false }
                 }
                 LaunchedEffect(loading) { if (!loading) { kotlinx.coroutines.delay(250); refreshing = false } }
                 val shownPull = animateFloatAsState(if (refreshing) pullTrigger else pull, if (pull > 0f) androidx.compose.animation.core.snap() else MaterialTheme.motionScheme.fastEffectsSpec(), label = "pull")
-                if (tab != null && (shownPull.value > 1f || refreshing)) {
+                val pullReady = !refreshing && pull >= pullTrigger
+                val pullPop = animateFloatAsState(if (pullReady) 1.06f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "pullPop")
+                if (tab != null && !coverUp && (shownPull.value > 1f || refreshing)) {
                     val progress = (shownPull.value / pullTrigger).coerceIn(0f, 1f)
-                    Box(
-                        Modifier.align(Alignment.TopCenter).graphicsLayer {
-                            translationY = (kotlin.math.min(shownPull.value, pullTrigger * 1.6f) * 0.8f) - 24.dp.toPx()
-                            alpha = if (refreshing) 1f else progress
-                            scaleX = 0.6f + 0.4f * progress; scaleY = scaleX
-                        }.size(44.dp).clip(CircleShape).background(cs.primaryContainer),
-                        contentAlignment = Alignment.Center,
+                    val indicatorBg = cs.primaryContainer
+                    val indicatorFg = cs.onPrimaryContainer
+                    androidx.compose.material3.Surface(
+                        shape = CircleShape,
+                        color = if (glass) androidx.compose.ui.graphics.Color.Transparent else indicatorBg,
+                        contentColor = indicatorFg,
+                        shadowElevation = if (glass) 0.dp else 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .graphicsLayer {
+                                translationY = (kotlin.math.min(shownPull.value, pullTrigger * 1.6f) * 0.8f) - 24.dp.toPx()
+                                alpha = if (refreshing) 1f else progress
+                                val s = (0.6f + 0.4f * progress) * pullPop.value
+                                scaleX = s; scaleY = s
+                            }
+                            .size(48.dp)
+                            .then(if (glass) Modifier.glass(indicatorBg, CircleShape) else Modifier),
                     ) {
-                        if (refreshing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), color = cs.onPrimaryContainer, strokeWidth = 3.dp)
-                        else MIcon(Sym.Refresh, "Refresh".t, Modifier.graphicsLayer { rotationZ = progress * 270f }, tint = if (progress >= 1f) cs.primary else cs.onPrimaryContainer)
+                        Box(
+                            Modifier.fillMaxSize().semantics { contentDescription = "Refresh".t },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (refreshing) {
+                                androidx.compose.material3.ContainedLoadingIndicator(
+                                    modifier = Modifier.size(48.dp),
+                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    indicatorColor = indicatorFg,
+                                )
+                            } else {
+                                androidx.compose.material3.ContainedLoadingIndicator(
+                                    progress = { (shownPull.value / pullTrigger).coerceIn(0f, 1f) },
+                                    modifier = Modifier.size(48.dp),
+                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    indicatorColor = indicatorFg,
+                                )
+                            }
+                        }
                     }
                 }
                 // Pinch-in to summarize indicator: rises smoothly with two-finger pinch progress.

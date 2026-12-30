@@ -23,7 +23,7 @@ object OnlineSubtitleFinder {
     const val SECRET_OPENSUBTITLES_KEY = "opensubtitles_api_key"
     private const val GESTDOWN_BASE = "https://api.gestdown.info"
     private const val OPENSUBTITLES_BASE = "https://api.opensubtitles.com/api/v1"
-    private const val USER_AGENT = "ArkSearch v1.4.0"
+    private const val USER_AGENT = "ArkSearch v1.4.1"
 
     data class ParsedQuery(
         val title: String,

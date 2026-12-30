@@ -765,6 +765,13 @@ class MainActivity : ComponentActivity(), Host {
         dev.vis.ark.update.Updater.onBackground()
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (dev.vis.ark.player.ArkMediaButtonRouter.dispatchActivityKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     /** Whether Ark currently handles web links. Refreshed every time the app comes back to the foreground. */
     var isDefaultBrowser by mutableStateOf(false)
         private set

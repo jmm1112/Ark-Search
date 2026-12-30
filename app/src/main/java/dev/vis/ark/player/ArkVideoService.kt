@@ -40,6 +40,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.vis.ark.MainActivity
 import dev.vis.ark.R
+import dev.vis.ark.browser.Listen
+import dev.vis.ark.browser.Media
 import dev.vis.ark.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +107,9 @@ object ArkVideoHub {
     private var serviceRef: ArkVideoService? = null
     @Volatile
     private var mediaSessionRef: MediaSession? = null
+    @Volatile
+    private var localMediaSessionRef: MediaSession? = null
+    private var outputGuard: AudioOutputGuard? = null
     private var appCtx: Context? = null
     private var progressJob: Job? = null
     private var metaJob: Job? = null
@@ -122,7 +127,15 @@ object ArkVideoHub {
     private var pendingRepairSeekTargetMs: Long? = null
     private var activeRepairedFileUri: String = ""
 
+    internal fun isPlaybackActiveNow(): Boolean {
+        val p = playerRef ?: return false
+        return _state.value.isActive && (p.isPlaying || p.playWhenReady)
+    }
+
+    internal fun hasActiveMediaSession(): Boolean = mediaSessionRef != null || localMediaSessionRef != null
+
     internal fun attachMediaSession(service: ArkVideoService, session: MediaSession) {
+        releaseLocalMediaSession()
         serviceRef = service
         mediaSessionRef = session
         syncMediaButtonPreferences()
@@ -131,6 +144,109 @@ object ArkVideoHub {
     internal fun detachMediaSession(service: ArkVideoService, session: MediaSession?) {
         if (mediaSessionRef === session) mediaSessionRef = null
         if (serviceRef === service) serviceRef = null
+        val ctx = appCtx
+        if (ctx != null && _state.value.isActive && !_state.value.backgroundAudio) {
+            ensureLocalMediaSession(ctx)
+        }
+    }
+
+    internal fun buildSessionCallback(ctx: Context): MediaSession.Callback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(CMD_TOGGLE_LIKE)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .setMediaButtonPreferences(buildLikeButtons(_state.value.isFavorite))
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_TOGGLE_LIKE) {
+                toggleCurrentFavorite(ctx)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            if (ArkMediaButtonRouter.interceptSessionMediaButton(MediaButtonTarget.VIDEO, intent)) {
+                return true
+            }
+            return super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+    }
+
+    private fun ensureOutputGuard(ctx: Context): AudioOutputGuard {
+        outputGuard?.let { return it }
+        return AudioOutputGuard(
+            context = ctx,
+            isPlaybackActive = { isPlaybackActiveNow() },
+            onPauseRequired = { pause() },
+        ).also { outputGuard = it }
+    }
+
+    private fun ensureLocalMediaSession(ctx: Context) {
+        if (mediaSessionRef != null || localMediaSessionRef != null || !_state.value.isActive) return
+        val player = playerRef ?: return
+        val context = ctx.applicationContext
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_VIDEO_PLAYER
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            903,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        runCatching {
+            val session = MediaSession.Builder(context, ArkVideoSessionPlayer(player))
+                .setId("ark_video_inline")
+                .setSessionActivity(pi)
+                .setMediaButtonPreferences(buildLikeButtons(_state.value.isFavorite))
+                .setCallback(buildSessionCallback(context))
+                .build()
+            localMediaSessionRef = session
+        }
+    }
+
+    internal fun releaseLocalMediaSession() {
+        val s = localMediaSessionRef
+        localMediaSessionRef = null
+        runCatching { s?.release() }
+    }
+
+    private fun syncVideoMediaSession(ctx: Context) {
+        val context = ctx.applicationContext
+        if (!_state.value.isActive) {
+            releaseLocalMediaSession()
+            stopService(context)
+            return
+        }
+        if (_state.value.backgroundAudio) {
+            releaseLocalMediaSession()
+            startServiceIfEnabled(context)
+        } else {
+            if (serviceRef != null) {
+                stopService(context)
+            } else {
+                ensureLocalMediaSession(context)
+            }
+        }
     }
 
     internal fun buildLikeButtons(isFavorite: Boolean): List<CommandButton> = listOf(
@@ -144,7 +260,7 @@ object ArkVideoHub {
     )
 
     internal fun syncMediaButtonPreferences() {
-        val session = mediaSessionRef ?: return
+        val session = mediaSessionRef ?: localMediaSessionRef ?: return
         session.setMediaButtonPreferences(buildLikeButtons(_state.value.isFavorite))
     }
 
@@ -179,13 +295,15 @@ object ArkVideoHub {
             prefsRevision = cur.prefsRevision + 1,
         )
         syncMediaButtonPreferences()
-        if (bgAudio) startServiceIfEnabled(context) else stopService(context)
+        syncVideoMediaSession(context)
     }
 
     private fun startServiceIfEnabled(ctx: Context) {
         if (!_state.value.isActive || !_state.value.backgroundAudio) return
         runCatching {
             ctx.startService(Intent(ctx, ArkVideoService::class.java))
+        }.onFailure {
+            ensureLocalMediaSession(ctx)
         }
     }
 
@@ -199,11 +317,7 @@ object ArkVideoHub {
         appCtx = ctx.applicationContext
         PlayerPrefs.setBackgroundVideoAudio(ctx, enabled)
         _state.value = _state.value.copy(backgroundAudio = enabled)
-        if (enabled) {
-            startServiceIfEnabled(ctx)
-        } else {
-            stopService(ctx)
-        }
+        syncVideoMediaSession(ctx)
     }
 
     private val playerListener = object : Player.Listener {
@@ -385,12 +499,17 @@ object ArkVideoHub {
         appCtx = context
         if (request.items.isEmpty()) return ensurePlayer(context)
 
-        // Ensure audio player & video player don't fight over audio focus or notifications
+        // Ensure audio player, web media & Listen don't fight over audio focus or notifications
         if (ArkAudioHub.state.value.isActive) {
             ArkAudioHub.stopAndClear()
         }
+        if (request.autoPlay) {
+            Media.pauseAll()
+            if (Listen.playing) Listen.pause()
+        }
 
         val p = ensurePlayer(context)
+        ensureOutputGuard(context).start()
         val safeIdx = request.safeStartIndex
         val targetItem = request.items[safeIdx]
         val bgEnabled = PlayerPrefs.getBackgroundVideoAudio(context)
@@ -410,7 +529,7 @@ object ArkVideoHub {
                 _state.value = cur.copy(backgroundAudio = bgEnabled, isFavorite = fav)
                 syncMediaButtonPreferences()
             }
-            if (bgEnabled) startServiceIfEnabled(context) else stopService(context)
+            syncVideoMediaSession(context)
             return p
         }
 
@@ -435,7 +554,7 @@ object ArkVideoHub {
             isActive = true,
         )
         loadIndex(safeIdx, autoPlay = request.autoPlay)
-        if (bgEnabled) startServiceIfEnabled(context) else stopService(context)
+        syncVideoMediaSession(context)
         return p
     }
 
@@ -507,7 +626,12 @@ object ArkVideoHub {
 
     fun play() {
         val p = playerRef ?: return
-        appCtx?.let { if (_state.value.backgroundAudio && serviceRef == null) startServiceIfEnabled(it) }
+        Media.pauseAll()
+        if (Listen.playing) Listen.pause()
+        appCtx?.let { ctx ->
+            ensureOutputGuard(ctx).start()
+            syncVideoMediaSession(ctx)
+        }
         if (p.playbackState == Player.STATE_IDLE && _state.value.currentItem != null) {
             _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
             p.prepare()
@@ -523,7 +647,7 @@ object ArkVideoHub {
 
     fun togglePlayPause() {
         val p = playerRef ?: return
-        if (p.isPlaying) pause() else play()
+        if (p.isPlaying || p.playWhenReady) pause() else play()
     }
 
     private fun emitSeekWarning(uri: String) {
@@ -872,6 +996,8 @@ object ArkVideoHub {
             saveResumeNow(c)
         }
         stopProgressLoop()
+        outputGuard?.stop()
+        releaseLocalMediaSession()
         metaJob?.cancel()
         seekCheckJob?.cancel()
         seekCheckJob = null
@@ -1110,6 +1236,7 @@ class ArkVideoService : MediaSessionService() {
         setMediaNotificationProvider(provider)
 
         val player = ArkVideoHub.ensurePlayer(this)
+        ArkVideoHub.releaseLocalMediaSession()
         val sessionPlayer = ArkVideoSessionPlayer(player)
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             action = MainActivity.ACTION_OPEN_VIDEO_PLAYER
@@ -1126,34 +1253,7 @@ class ArkVideoService : MediaSessionService() {
             .setId("ark_video")
             .setSessionActivity(pi)
             .setMediaButtonPreferences(initialButtons)
-            .setCallback(object : MediaSession.Callback {
-                override fun onConnect(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                ): MediaSession.ConnectionResult {
-                    val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-                        .buildUpon()
-                        .add(ArkVideoHub.CMD_TOGGLE_LIKE)
-                        .build()
-                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                        .setAvailableSessionCommands(sessionCommands)
-                        .setMediaButtonPreferences(ArkVideoHub.buildLikeButtons(ArkVideoHub.state.value.isFavorite))
-                        .build()
-                }
-
-                override fun onCustomCommand(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    customCommand: SessionCommand,
-                    args: Bundle,
-                ): ListenableFuture<SessionResult> {
-                    if (customCommand.customAction == ArkVideoHub.ACTION_TOGGLE_LIKE) {
-                        ArkVideoHub.toggleCurrentFavorite(this@ArkVideoService)
-                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-                    }
-                    return super.onCustomCommand(session, controller, customCommand, args)
-                }
-            })
+            .setCallback(ArkVideoHub.buildSessionCallback(this))
             .build()
         mediaSession = session
         addSession(session)

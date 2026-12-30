@@ -21,6 +21,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.vis.ark.data.Prefs
+import dev.vis.ark.player.ArkMediaButtonRouter
+import dev.vis.ark.player.AudioOutputGuard
+import dev.vis.ark.player.MediaButtonTarget
 import dev.vis.ark.t
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoSession
@@ -102,6 +105,9 @@ object Media {
     private var rate = 1f
     /** The foreground service is up (started once per playback, then only its notification is updated). */
     private var serviceUp = false
+    private var outputGuard: AudioOutputGuard? = null
+
+    val hasActiveSession get() = gecko != null
 
     var activeTabId by mutableStateOf<Long?>(null)
         private set
@@ -154,7 +160,7 @@ object Media {
     private var pausedForFocus = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> { pausedForFocus = false; if (playing) gecko?.pause(); abandonFocus() }
+            AudioManager.AUDIOFOCUS_LOSS -> { pausedForFocus = false; outputGuard?.stop(); if (playing) gecko?.pause(); abandonFocus() }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { pausedForFocus = true; gecko?.pause() }
             AudioManager.AUDIOFOCUS_GAIN -> if (pausedForFocus) { pausedForFocus = false; gecko?.play() }
         }
@@ -184,6 +190,14 @@ object Media {
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Playing media".t, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         }
+        outputGuard = AudioOutputGuard(
+            context = ctx,
+            isPlaybackActive = { gecko != null && (playing || pausedForFocus) },
+            onPauseRequired = {
+                pausedForFocus = false
+                gecko?.pause()
+            },
+        )
     }
 
     private fun activeSiteControls(): SiteMediaControls =
@@ -240,6 +254,12 @@ object Media {
             override fun onCustomAction(action: String, extras: android.os.Bundle?) {
                 if (action == CUSTOM_ACTION_LIKE) toggleSiteLike()
             }
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                if (ArkMediaButtonRouter.interceptSessionMediaButton(MediaButtonTarget.WEB_MEDIA, mediaButtonIntent)) {
+                    return true
+                }
+                return super.onMediaButtonEvent(mediaButtonIntent)
+            }
         })
         val open = Intent(ctx, dev.vis.ark.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         s.setSessionActivity(PendingIntent.getActivity(ctx, 1, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -272,6 +292,7 @@ object Media {
 
         override fun onPlay(s: GeckoSession, m: GeckoMedia) {
             tab = t; gecko = m; playing = true; pausedForFocus = false
+            outputGuard?.start()
             requestFocus()
             if (title.isBlank()) title = t.displayTitle
             if (artist.isBlank()) artist = hostOf(t.url)
@@ -286,7 +307,11 @@ object Media {
         override fun onPause(s: GeckoSession, m: GeckoMedia) {
             if (gecko !== m) return
             playing = false
-            if (!pausedForFocus) { abandonFocus(); Browser.mediaIdle(t) }
+            if (!pausedForFocus) {
+                outputGuard?.stop()
+                abandonFocus()
+                Browser.mediaIdle(t)
+            }
             syncUiState()
             update()
         }
@@ -402,7 +427,7 @@ object Media {
     fun handle(action: String?) {
         when (action) {
             "play" -> gecko?.play()
-            "pause" -> gecko?.pause()
+            "pause" -> { pausedForFocus = false; outputGuard?.stop(); gecko?.pause() }
             "next" -> triggerNext()
             "prev" -> triggerPrevious()
             "like" -> toggleSiteLike()
@@ -416,6 +441,7 @@ object Media {
     fun serviceStopped() { serviceUp = false }
 
     private fun release() {
+        outputGuard?.stop()
         abandonFocus(); pausedForFocus = false; serviceUp = false
         playing = false; gecko = null; tab = null; features = 0; art = null; title = ""; artist = ""; album = ""; position = PlaybackState.PLAYBACK_POSITION_UNKNOWN; duration = -1
         syncUiState()

@@ -158,7 +158,7 @@ object Prefs {
     var customSeed by Pref("customSeed", 0xFFEF6C00.toInt()) // ARGB colour the custom theme is built from (defaults to Ark Orange)
     var paletteStyle by Pref("paletteStyle", 0)    // how colourful: 0 balanced, 1 vibrant, 2 expressive
     var appIcon by Pref("appIcon", 0)              // launcher icon: 0 Theme (follows colour & mode), 1 Original (Orange), 2..8 static styles
-    var fontStyle by Pref("fontStyle", 0)          // 0 system font, then Google Sans Flex: 1 as it is, 2 chunky, 3 tall
+    var fontStyle by Pref("fontStyle", 1)          // 0 system font, then Google Sans Flex: 1 as it is (default), 2 chunky, 3 tall
     var fontRounded by Pref("fontRounded", true)   // Google Sans Flex with rounded ends
     var readingFont by Pref("readingFont", 0)      // replaces the font: 0 none, 1 Lexend, 2 OpenDyslexic
     var cardStyle by Pref("cardStyle", 0)          // home page cards: 0 filled, 1 outlined, 2 plain

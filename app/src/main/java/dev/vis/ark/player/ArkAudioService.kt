@@ -35,6 +35,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.vis.ark.MainActivity
 import dev.vis.ark.R
+import dev.vis.ark.browser.Listen
+import dev.vis.ark.browser.Media
 import dev.vis.ark.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +116,7 @@ object ArkAudioHub {
     private var serviceRef: ArkAudioService? = null
     @Volatile
     private var mediaSessionRef: MediaSession? = null
+    private var outputGuard: AudioOutputGuard? = null
     private var appCtx: Context? = null
     private var progressJob: Job? = null
     private var sleepJob: Job? = null
@@ -123,6 +126,22 @@ object ArkAudioHub {
     private var lastSeekTargetMs: Long = 0L
     private var lastSeekAtMs: Long = 0L
     private var seekWarningShownForUri: String = ""
+
+    internal fun isPlaybackActiveNow(): Boolean {
+        val p = playerRef ?: return false
+        return _state.value.isActive && (p.isPlaying || p.playWhenReady)
+    }
+
+    internal fun hasActiveMediaSession(): Boolean = mediaSessionRef != null
+
+    private fun ensureOutputGuard(ctx: Context): AudioOutputGuard {
+        outputGuard?.let { return it }
+        return AudioOutputGuard(
+            context = ctx,
+            isPlaybackActive = { isPlaybackActiveNow() },
+            onPauseRequired = { pause() },
+        ).also { outputGuard = it }
+    }
 
     internal fun attachMediaSession(service: ArkAudioService, session: MediaSession) {
         serviceRef = service
@@ -366,6 +385,7 @@ object ArkAudioHub {
 
     internal fun releasePlayer() {
         stopProgressLoop()
+        outputGuard?.stop()
         sleepJob?.cancel()
         metaJob?.cancel()
         lastSeekAtMs = 0L
@@ -404,8 +424,13 @@ object ArkAudioHub {
         if (ArkVideoHub.state.value.isActive) {
             ArkVideoHub.stopAndClear()
         }
+        if (autoPlay) {
+            Media.pauseAll()
+            if (Listen.playing) Listen.pause()
+        }
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         val p = ensurePlayer(ctx)
+        ensureOutputGuard(ctx).start()
         startService(ctx)
 
         val current = _state.value
@@ -524,16 +549,30 @@ object ArkAudioHub {
         )
     }
 
+    fun play() {
+        val p = playerRef ?: return
+        Media.pauseAll()
+        if (Listen.playing) Listen.pause()
+        appCtx?.let { ctx ->
+            ensureOutputGuard(ctx).start()
+            if (serviceRef == null) startService(ctx)
+        }
+        if (p.playbackState == Player.STATE_ENDED) {
+            p.seekTo(0L)
+        }
+        p.play()
+    }
+
+    fun pause() {
+        playerRef?.pause()
+    }
+
     fun togglePlayPause() {
         val p = playerRef ?: return
-        if (p.isPlaying) {
-            p.pause()
+        if (p.isPlaying || p.playWhenReady) {
+            pause()
         } else {
-            appCtx?.let { if (serviceRef == null) startService(it) }
-            if (p.playbackState == Player.STATE_ENDED) {
-                p.seekTo(0L)
-            }
-            p.play()
+            play()
         }
     }
 
@@ -669,6 +708,7 @@ object ArkAudioHub {
     fun stopAndClear() {
         sleepJob?.cancel()
         metaJob?.cancel()
+        outputGuard?.stop()
         lastSeekAtMs = 0L
         lastSeekTargetMs = 0L
         seekWarningShownForUri = ""
@@ -1016,6 +1056,17 @@ class ArkAudioService : MediaSessionService() {
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     return super.onCustomCommand(session, controller, customCommand, args)
+                }
+
+                override fun onMediaButtonEvent(
+                    session: MediaSession,
+                    controllerInfo: MediaSession.ControllerInfo,
+                    intent: Intent,
+                ): Boolean {
+                    if (ArkMediaButtonRouter.interceptSessionMediaButton(MediaButtonTarget.AUDIO, intent)) {
+                        return true
+                    }
+                    return super.onMediaButtonEvent(session, controllerInfo, intent)
                 }
             })
             .build()
