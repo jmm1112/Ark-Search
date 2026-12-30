@@ -966,6 +966,7 @@ private fun InstallFromLinkDialog(
                     },
                     placeholder = { Text("https://addons.mozilla.org/...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    shape = CircleShape,
                     isError = error != null,
                     enabled = !submitting,
                     keyboardOptions = KeyboardOptions(
