@@ -104,10 +104,22 @@ private val mono: TextStyle
     )
 
 /**
- * Site settings › DevTools: styled to match Ark's design system and open in full-screen view by
- * default. Users can shrink it to half-height anytime (and Element picker shrinks it automatically)
- * so the live page stays visible and tappable above.
+ * Site settings › DevTools: styled to match Ark's design system and open in half-height view by
+ * default so the live page stays visible and tappable above. Users can expand it to full-screen
+ * anytime with the arrow toggle (and Element picker collapses it automatically).
  */
+internal fun clampDevToolsCorner(corner: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    corner.coerceAtLeast(0.dp)
+
+internal fun computeDevToolsSheetHeight(
+    maxHeight: androidx.compose.ui.unit.Dp,
+    share: Float,
+): androidx.compose.ui.unit.Dp {
+    val safeMax = maxHeight.coerceAtLeast(0.dp)
+    val safeMin = minOf(320.dp, safeMax)
+    return (safeMax * share.coerceIn(0f, 1f)).coerceIn(safeMin, safeMax)
+}
+
 @Composable
 fun DevToolsPanel(tools: DevTools?) {
     val motion = MaterialTheme.motionScheme
@@ -126,10 +138,16 @@ fun DevToolsPanel(tools: DevTools?) {
         LaunchedEffect(current, current.picking) {
             if (current.picking) current.fullScreen = false
         }
+        val backdropAlpha by animateFloatAsState(
+            if (tall) 1f else 0f,
+            motion.fastEffectsSpec(),
+            label = "devtools_backdrop",
+        )
+        val safeBackdropAlpha = backdropAlpha.coerceIn(0f, 1f)
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .then(if (tall) Modifier.background(cs.surface) else Modifier)
+                .then(if (safeBackdropAlpha > 0f) Modifier.background(cs.surface.copy(alpha = safeBackdropAlpha)) else Modifier)
                 .statusBarsPadding()
                 .imePadding(),
             contentAlignment = Alignment.BottomCenter,
@@ -139,23 +157,27 @@ fun DevToolsPanel(tools: DevTools?) {
                 motion.defaultSpatialSpec(),
                 label = "devtools_height",
             )
+            // Use effects spec (no overshoot) + clamp >= 0.dp so rapid half <-> full toggles never
+            // feed a negative radius into RoundedCornerShape (which throws IllegalArgumentException).
             val corner by animateDpAsState(
                 if (tall) 0.dp else rd(32.dp),
-                motion.defaultSpatialSpec(),
+                motion.defaultEffectsSpec(),
                 label = "devtools_corner",
             )
-            val sheetShape = RoundedCornerShape(topStart = corner, topEnd = corner)
+            val safeCorner = clampDevToolsCorner(corner)
+            val sheetShape = RoundedCornerShape(topStart = safeCorner, topEnd = safeCorner)
             val glass = !tall && LocalGlass.current != null
             val border = if (tall) null else glassPopupBorder()
             val containerColor = if (tall) cs.surface else cs.surfaceContainer
+            val sheetHeight = computeDevToolsSheetHeight(maxHeight, share)
             Surface(
                 shape = sheetShape,
                 color = if (glass) Color.Transparent else containerColor,
                 border = border,
                 shadowElevation = if (tall || glass) 0.dp else 14.dp,
                 modifier = Modifier
-                    .then(if (tall) Modifier.fillMaxSize() else Modifier.widthIn(max = 900.dp).fillMaxWidth())
-                    .height((maxHeight * share).coerceAtLeast(320.dp).coerceAtMost(maxHeight))
+                    .then(if (tall) Modifier.fillMaxWidth() else Modifier.widthIn(max = 900.dp).fillMaxWidth())
+                    .height(sheetHeight)
                     .then(if (glass) Modifier.glass(containerColor, sheetShape) else Modifier),
             ) {
                 CompositionLocalProvider(LocalInGlass provides glass) {

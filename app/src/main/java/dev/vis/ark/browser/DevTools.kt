@@ -38,8 +38,8 @@ class DevTools private constructor(val tab: Tab) {
     enum class State { Connecting, Ready, Failed }
 
     var state by mutableStateOf(State.Connecting); private set
-    /** True while DevTools fills the screen; false when collapsed to half-height (e.g. picking an element). */
-    var fullScreen by mutableStateOf(true)
+    /** True while DevTools fills the screen; false when collapsed to half-height (default and while picking an element). */
+    var fullScreen by mutableStateOf(DEFAULT_FULL_SCREEN)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rdp: Rdp? = null
@@ -514,6 +514,8 @@ class DevTools private constructor(val tab: Tab) {
     private fun gone(e: Exception): Nothing? { android.util.Log.i("Ark", "DevTools: ${e.message}"); return null }
 
     companion object {
+        const val DEFAULT_FULL_SCREEN = false
+
         /** The open tools, or null. One page at a time. */
         var current by mutableStateOf<DevTools?>(null); private set
 
