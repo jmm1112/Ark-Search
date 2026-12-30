@@ -1837,7 +1837,7 @@ fun ArkRoot(activity: MainActivity) {
                     Screen.DownloadSettings -> DownloadSettingsScreen(onBack = ::popScreen)
                     Screen.BatchDownload -> BatchDownloadScreen(onBack = ::popScreen)
                     Screen.LocalMedia -> dev.vis.ark.player.OpenLocalMediaScreen(onBack = ::popScreen, isActive = isCurrentScreen)
-                    Screen.Extensions -> ExtensionsScreen(onBack = ::popScreen, onOpenTab = ::clearScreens)
+                    Screen.Extensions -> ExtensionsScreen(onBack = ::popScreen, onOpenTab = ::clearScreens, isActive = isCurrentScreen)
                     Screen.Passwords -> PasswordsScreen(activity, onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Ai -> AiProviderScreen(onBack = ::popScreen)
                     Screen.SearchEngine -> SearchEngineScreen(onBack = ::popScreen, isActive = isCurrentScreen)

@@ -241,6 +241,43 @@ object Engine {
 
     const val UBO_ID = "uBlock0@raymondhill.net"
     private const val UBO_AMO = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+    private const val DARK_AMO = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi"
+    internal const val BUNDLED_ADDON_UPDATE_INTERVAL_MS = 24 * 3600_000L
+    private const val BUNDLED_ADDON_UPDATE_DELAY_MS = 15_000L
+    private val pendingAddonUpdates = HashSet<String>()
+
+    /** Returns true when a bundled add-on has never been checked online or its 24h window has elapsed. */
+    internal fun isBundledAddonUpdateDue(lastCheckedRaw: String, nowMs: Long): Boolean {
+        val last = lastCheckedRaw.toLongOrNull() ?: 0L
+        if (last <= 0L) return true
+        return nowMs - last > BUNDLED_ADDON_UPDATE_INTERVAL_MS
+    }
+
+    /**
+     * Defers a GeckoView update check so newly started extensions finish opening storage.local
+     * without being shut down mid-startup. Stamps [setChecked] only after the online check succeeds.
+     */
+    private fun scheduleBundledAddonUpdate(
+        id: String,
+        fallback: WebExtension,
+        lastChecked: () -> String,
+        setChecked: (String) -> Unit,
+        isStillActive: () -> Boolean,
+    ) {
+        if (!isBundledAddonUpdateDue(lastChecked(), System.currentTimeMillis())) return
+        if (!pendingAddonUpdates.add(id)) return
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            pendingAddonUpdates.remove(id)
+            if (!isReady || !isStillActive()) return@postDelayed
+            if (!isBundledAddonUpdateDue(lastChecked(), System.currentTimeMillis())) return@postDelayed
+            val cur = extensions.firstOrNull { it.id == id } ?: fallback
+            runtime.webExtensionController.update(cur).accept({
+                setChecked(System.currentTimeMillis().toString())
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ refreshExtensions() }, 5_000)
+            }, { })
+        }, BUNDLED_ADDON_UPDATE_DELAY_MS)
+    }
+
     val adBlocker: WebExtension? get() = extensions.firstOrNull { it.id == UBO_ID }
     var adBlockInstalling = androidx.compose.runtime.mutableStateOf(false)
 
@@ -260,19 +297,13 @@ object Engine {
             if (!ext.metaData.allowedInPrivateBrowsing) {
                 ctrl.setAllowedInPrivateBrowsing(ext, true).accept({ refreshExtensions() }, { })
             }
-            val now = System.currentTimeMillis()
-            if (now - (Prefs.adBlockChecked.toLongOrNull() ?: 0L) > 24 * 3600_000L) {
-                // Defer the update check so uBlock Origin can finish opening storage.local on cold start
-                // without being shut down mid-initialization.
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    if (!Prefs.adBlock || !isReady) return@postDelayed
-                    val cur = adBlocker ?: ext
-                    ctrl.update(cur).accept({
-                        Prefs.adBlockChecked = System.currentTimeMillis().toString()
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ refreshExtensions() }, 5_000)
-                    }, { })
-                }, 15_000)
-            }
+            scheduleBundledAddonUpdate(
+                id = UBO_ID,
+                fallback = ext,
+                lastChecked = { Prefs.adBlockChecked },
+                setChecked = { Prefs.adBlockChecked = it },
+                isStillActive = { Prefs.adBlock },
+            )
         }
     }
 
@@ -301,9 +332,13 @@ object Engine {
             runCatching { ctx.assets.open("ublock_origin.xpi").use { i -> f.outputStream().use { i.copyTo(it) } } }
             main.post {
                 val ctrl = runtime.webExtensionController
-                val done = { ext: WebExtension? ->
+                val done = { ext: WebExtension?, fromOnline: Boolean ->
                     adBlockInstalling.value = false
-                    Prefs.adBlockChecked = System.currentTimeMillis().toString()
+                    // Only stamp adBlockChecked after an online install; offline bundled installs should
+                    // run one deferred update check shortly after first launch once online.
+                    if (fromOnline && ext != null) {
+                        Prefs.adBlockChecked = System.currentTimeMillis().toString()
+                    }
                     f.delete()
                     if (ext != null) {
                         val finishState = {
@@ -311,6 +346,15 @@ object Engine {
                                 ctrl.disable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
                             } else {
                                 refreshExtensions()
+                                if (!fromOnline) {
+                                    scheduleBundledAddonUpdate(
+                                        id = UBO_ID,
+                                        fallback = ext,
+                                        lastChecked = { Prefs.adBlockChecked },
+                                        setChecked = { Prefs.adBlockChecked = it },
+                                        isStillActive = { Prefs.adBlock },
+                                    )
+                                }
                             }
                         }
                         // onInstallPromptRequest already grants private browsing; avoid a redundant
@@ -324,10 +368,10 @@ object Engine {
                         refreshExtensions()
                     }
                 }
-                ctrl.install("file://" + f.absolutePath, WebExtensionController.INSTALLATION_METHOD_FROM_FILE).accept({ done(it) }, { e ->
+                ctrl.install("file://" + f.absolutePath, WebExtensionController.INSTALLATION_METHOD_FROM_FILE).accept({ done(it, false) }, { e ->
                     f.delete()
                     Log.w(TAG, "bundled uBO install failed, trying AMO", e)
-                    ctrl.install(UBO_AMO).accept({ done(it) }, { e2 -> adBlockInstalling.value = false; Log.e(TAG, "uBO install failed", e2) })
+                    ctrl.install(UBO_AMO).accept({ done(it, true) }, { e2 -> adBlockInstalling.value = false; Log.e(TAG, "uBO install failed", e2) })
                 })
             }
         }
@@ -357,7 +401,7 @@ object Engine {
 
     /**
      * Settings › Appearance › "Darken every site": Dark Reader (bundled, signed by Mozilla) runs while pages are
-     * shown dark and is switched off while they're light. Installed the first time it's needed.
+     * shown dark and is switched off while they're light. Installed the first time it's needed and kept updated.
      */
     fun applyDarkReader() {
         if (!isReady) return
@@ -368,14 +412,29 @@ object Engine {
             when {
                 ext == null && want && !darkInstalling -> {
                     darkInstalling = true
-                    installBundled("darkreader.xpi") { e ->
+                    installBundled("darkreader.xpi", DARK_AMO) { e, fromOnline ->
                         darkInstalling = false
                         if (e != null) {
                             Prefs.darkOwned = true
-                            if (!e.metaData.allowedInPrivateBrowsing) {
-                                ctrl.setAllowedInPrivateBrowsing(e, true).accept({ refreshExtensions() }, { refreshExtensions() })
-                            } else {
+                            if (fromOnline) {
+                                Prefs.darkReaderChecked = System.currentTimeMillis().toString()
+                            }
+                            val finishState = {
                                 refreshExtensions()
+                                if (!fromOnline) {
+                                    scheduleBundledAddonUpdate(
+                                        id = DARK_ID,
+                                        fallback = e,
+                                        lastChecked = { Prefs.darkReaderChecked },
+                                        setChecked = { Prefs.darkReaderChecked = it },
+                                        isStillActive = { Prefs.darkenSites && webIsDark() },
+                                    )
+                                }
+                            }
+                            if (!e.metaData.allowedInPrivateBrowsing) {
+                                ctrl.setAllowedInPrivateBrowsing(e, true).accept({ finishState() }, { finishState() })
+                            } else {
+                                finishState()
                             }
                         }
                     }
@@ -385,25 +444,66 @@ object Engine {
                 ext != null && !Prefs.darkOwned -> {
                     cleanupBundledXpiCopy(appCtx.filesDir, "darkreader.xpi")
                     if (want && !ext.metaData.enabled) ctrl.enable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
+                    if (ext.metaData.enabled || want) {
+                        scheduleBundledAddonUpdate(
+                            id = DARK_ID,
+                            fallback = ext,
+                            lastChecked = { Prefs.darkReaderChecked },
+                            setChecked = { Prefs.darkReaderChecked = it },
+                            isStillActive = { Prefs.darkenSites || (darkReader?.metaData?.enabled == true) },
+                        )
+                    }
                 }
                 ext != null && ext.metaData.enabled != want -> {
                     cleanupBundledXpiCopy(appCtx.filesDir, "darkreader.xpi")
                     (if (want) ctrl.enable(ext, WebExtensionController.EnableSource.USER) else ctrl.disable(ext, WebExtensionController.EnableSource.USER)).accept({ refreshExtensions() }, { })
+                    if (want) {
+                        scheduleBundledAddonUpdate(
+                            id = DARK_ID,
+                            fallback = ext,
+                            lastChecked = { Prefs.darkReaderChecked },
+                            setChecked = { Prefs.darkReaderChecked = it },
+                            isStillActive = { Prefs.darkenSites && webIsDark() },
+                        )
+                    }
                 }
-                ext != null -> cleanupBundledXpiCopy(appCtx.filesDir, "darkreader.xpi")
+                ext != null -> {
+                    cleanupBundledXpiCopy(appCtx.filesDir, "darkreader.xpi")
+                    if (want) {
+                        scheduleBundledAddonUpdate(
+                            id = DARK_ID,
+                            fallback = ext,
+                            lastChecked = { Prefs.darkReaderChecked },
+                            setChecked = { Prefs.darkReaderChecked = it },
+                            isStillActive = { Prefs.darkenSites && webIsDark() },
+                        )
+                    }
+                }
             }
         }
     }
 
-    /** Installs a Mozilla-signed add-on shipped in the APK's assets (works offline). */
-    private fun installBundled(asset: String, done: (WebExtension?) -> Unit) {
+    /** Installs a Mozilla-signed add-on shipped in the APK's assets (offline), falling back to [amoFallback] online. */
+    private fun installBundled(asset: String, amoFallback: String? = null, done: (WebExtension?, Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         kotlin.concurrent.thread {
             val f = java.io.File(appCtx.filesDir, asset)
             runCatching { appCtx.assets.open(asset).use { i -> f.outputStream().use { i.copyTo(it) } } }
             main.post {
                 runtime.webExtensionController.install("file://" + f.absolutePath, WebExtensionController.INSTALLATION_METHOD_FROM_FILE)
-                    .accept({ f.delete(); done(it) }, { e -> f.delete(); Log.w(TAG, "bundled $asset install failed", e); done(null) })
+                    .accept(
+                        { f.delete(); done(it, false) },
+                        { e ->
+                            f.delete()
+                            Log.w(TAG, "bundled $asset install failed", e)
+                            if (amoFallback != null) {
+                                runtime.webExtensionController.install(amoFallback)
+                                    .accept({ done(it, true) }, { e2 -> Log.e(TAG, "AMO fallback install failed for $asset", e2); done(null, true) })
+                            } else {
+                                done(null, false)
+                            }
+                        },
+                    )
             }
         }
     }

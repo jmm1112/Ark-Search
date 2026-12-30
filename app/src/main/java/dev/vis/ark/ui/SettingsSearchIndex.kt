@@ -879,13 +879,31 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Add-ons".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "extensions ublock dark reader addons xpi import zip sideload",
+        keywords = "extensions ublock dark reader addons xpi import zip sideload browse filter",
         directScreen = Screen.Extensions, englishTitle = "Add-ons",
+        status = { Engine.extensions.size.takeIf { it > 0 }?.toString() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Show add-ons in menu".t, subtitle = "Add-ons".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "extensions menu buttons toolbar show hide addons",
+        directScreen = Screen.Extensions, englishTitle = "Show add-ons in menu",
+        toggle = { Prefs.showAddonsInMenu },
+        onToggle = { on, _ -> Prefs.showAddonsInMenu = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Browse Addon".t, subtitle = "Add-ons".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "mozilla amo store extensions discover download",
+        directScreen = Screen.Extensions, englishTitle = "Browse Addon",
     ))
     add(SettingsSearchEntry(
         title = "Install from file".t, subtitle = "Add-ons".t, category = SettingsCategory.DATA_SYNC,
         keywords = "import extension addon xpi zip local file third party custom",
         directScreen = Screen.Extensions, englishTitle = "Install from file",
+    ))
+    add(SettingsSearchEntry(
+        title = "Install from link".t, subtitle = "Add-ons".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "import extension addon url link xpi mozilla amo",
+        directScreen = Screen.Extensions, englishTitle = "Install from link",
     ))
     add(SettingsSearchEntry(
         title = "Installed web apps".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,

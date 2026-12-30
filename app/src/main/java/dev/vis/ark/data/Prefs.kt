@@ -213,6 +213,7 @@ object Prefs {
     var safeBrowsing by Pref("safeBrowsing", true)
     var adBlock by Pref("adBlock", true)
     var adBlockChecked by Pref("adBlockChecked", "0")
+    var darkReaderChecked by Pref("darkReaderChecked", "0")
     var showAddonsInMenu by Pref("showAddonsInMenu", true) // show add-on toolbar buttons at the bottom of the menu sheet
     var forget by Pref("forget", false)            // fire mode: erase everything (but fireproofed sites) whenever Ark closes
     var fireAsk by Pref("fireAsk", true)           // offer to fireproof a site after signing in to it
@@ -358,7 +359,7 @@ object Prefs {
     private val NON_PORTABLE_KEYS = setOf(
         "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "updateCachedRelease", "updateNotifiedVersion",
         "updateEtag", "updateEtagChannel", "updateChangelogEtag", "updateDownloadedVersion", "updateDownloadedSha256",
-        "adBlockChecked", "downloadsActive", "downloadFailedBatchUrls", "downloadLastPromptedClip",
+        "adBlockChecked", "darkReaderChecked", "downloadsActive", "downloadFailedBatchUrls", "downloadLastPromptedClip",
         "downloads", "askedNotifications", "tabs", "handover", "siteRoles",
         "syncEnabled", "syncLastAt", "syncEngines", "syncDeviceName", "syncDeviceId", "syncProfileIds", "syncSettingsUpdatedAt",
         "syncSettingsKeyTimestamps", "syncDomainRuleMeta", "syncSiteLookMeta", "syncZoomMeta", "syncHiddenMeta", "syncAddonsState",
