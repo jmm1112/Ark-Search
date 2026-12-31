@@ -289,6 +289,8 @@ object Listen {
 
     private var serviceUp = false
 
+    fun serviceStopped() { serviceUp = false }
+
     private fun currentTitle(): String = tab?.displayTitle ?: standalone?.title ?: "Listening".t
     private fun currentHost(): String = tab?.host ?: standalone?.host.orEmpty()
 

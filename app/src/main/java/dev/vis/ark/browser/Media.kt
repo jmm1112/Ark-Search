@@ -321,9 +321,9 @@ object Media {
 
         override fun onPositionState(s: GeckoSession, m: GeckoMedia, st: GeckoMedia.PositionState) {
             if (gecko !== m) return
-            position = (st.position * 1000).toLong()
+            position = if (st.position.isFinite() && st.position >= 0.0) (st.position * 1000).toLong() else 0L
             duration = if (st.duration.isFinite() && st.duration > 0) (st.duration * 1000).toLong() else -1L
-            rate = st.playbackRate.toFloat()
+            rate = if (st.playbackRate.isFinite() && st.playbackRate > 0.0) st.playbackRate.toFloat() else 1f
             update()
         }
     }
@@ -487,10 +487,18 @@ class MediaService : Service() {
         }
         intent?.action?.let { Media.handle(it) }
         if (!Media.isPlaying || (Prefs.isReady && !Prefs.backgroundPlay && !Browser.isForeground)) {
-            stopForeground(STOP_FOREGROUND_DETACH)
             Media.serviceStopped()
-            if (intent?.action == "stop") stopSelf()
+            if (!Listen.playing) {
+                stopForeground(STOP_FOREGROUND_DETACH)
+                if (intent?.action == "stop") stopSelf()
+            }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        Media.serviceStopped()
+        Listen.serviceStopped()
+        super.onDestroy()
     }
 }

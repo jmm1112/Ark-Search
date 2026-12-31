@@ -60,6 +60,7 @@ object MediaDownloadRunner {
     private val main = Handler(Looper.getMainLooper())
     private val jobs = ConcurrentHashMap<Long, MediaJobSpec>()
     private val activeCoroutines = ConcurrentHashMap<Long, Job>()
+    private val activeYtdlpSpeedLimits = ConcurrentHashMap<Long, Int>()
 
     private const val DEFAULT_CHUNK_THRESHOLD = 4L * 1024 * 1024
     private const val DEFAULT_WORK_STEAL_BYTES = 1L * 1024 * 1024
@@ -93,16 +94,47 @@ object MediaDownloadRunner {
         jobs.containsKey(id) || specFile(ctx, id).isFile
 
     fun cancelJob(id: Long) {
+        activeYtdlpSpeedLimits.remove(id)
         activeCoroutines[id]?.cancel()
         DownloadEngine.registry.abort(id)
         YtdlpEngine.cancel("dl_$id")
     }
 
     fun removeJob(id: Long) {
+        activeYtdlpSpeedLimits.remove(id)
         jobs.remove(id)
         activeCoroutines.remove(id)?.cancel()
         DownloadEngine.registry.abort(id)
         YtdlpEngine.cancel("dl_$id")
+    }
+
+    /**
+     * Restarts active yt-dlp/aria2c subprocesses when global or per-download speed limits change
+     * so the new --limit-rate / --max-download-limit applies immediately via --continue.
+     */
+    fun notifySpeedLimitChanged(ctx: Context, targetDownloadId: Long? = null) {
+        val app = ctx.applicationContext
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { notifySpeedLimitChanged(app, targetDownloadId) }
+            return
+        }
+        val globalKbps = if (Prefs.isReady) Prefs.downloadSpeedLimitKbps else 0
+        val snapshot = activeYtdlpSpeedLimits.entries.toList()
+        for ((id, launchedKbps) in snapshot) {
+            if (targetDownloadId != null && id != targetDownloadId) continue
+            val d = Downloads.active[id] ?: continue
+            if (d.state != Downloads.State.Running || d.cancel) continue
+            val desiredKbps = DownloadEngine.effectiveSpeedLimitKbps(globalKbps, d.speedLimitKbps)
+            if (desiredKbps == launchedKbps) continue
+            val spec = jobs[id] ?: continue
+            activeYtdlpSpeedLimits.remove(id, launchedKbps)
+            val prevJob = activeCoroutines[id]
+            val prevId = "dl_$id"
+            DownloadEngine.registry.abort(id)
+            YtdlpEngine.cancel(prevId)
+            prevJob?.cancel()
+            launchSpec(app, d, spec, skipDirectFastPath = true)
+        }
     }
 
     fun registerDeferred(
@@ -422,7 +454,7 @@ object MediaDownloadRunner {
         }
     }
 
-    private fun launchSpec(ctx: Context, d: Downloads.Active, spec: MediaJobSpec) {
+    private fun launchSpec(ctx: Context, d: Downloads.Active, spec: MediaJobSpec, skipDirectFastPath: Boolean = false) {
         if (Prefs.isReady) {
             DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps)
         }
@@ -451,7 +483,7 @@ object MediaDownloadRunner {
                     else -> ""
                 }
             }
-            Downloads.registerExternalActive(ctx, d, showSnack = spec.notifyEach)
+            Downloads.registerExternalActive(ctx, d, showSnack = if (skipDirectFastPath) false else spec.notifyEach)
         }
 
         val job = scope.launch {
@@ -475,7 +507,7 @@ object MediaDownloadRunner {
                     return@launch
                 }
                 val (resultFile, usedYtdlpProcess) = when (spec.option.sourceKind) {
-                    SourceKind.YTDLP -> runYtdlpJob(ctx, d, spec, tempDir, cookieNetscape, cookieHeader, isStaleOrCancelled)
+                    SourceKind.YTDLP -> runYtdlpJob(ctx, d, spec, tempDir, cookieNetscape, cookieHeader, isStaleOrCancelled, skipDirectFastPath)
                     SourceKind.HLS -> runHlsJob(ctx, d, spec, tempDir, cookieHeader, isStaleOrCancelled) to false
                     SourceKind.DASH -> runDashJob(ctx, d, spec, tempDir, cookieHeader, isStaleOrCancelled) to false
                     SourceKind.MSE -> runMseJob(ctx, d, spec, tempDir, isStaleOrCancelled) to false
@@ -805,6 +837,7 @@ object MediaDownloadRunner {
         cookieNetscape: String,
         cookieHeader: String,
         isCancelled: () -> Boolean,
+        skipDirectFastPath: Boolean = false,
     ): Pair<File, Boolean> {
         val opt = spec.option
         val effOrigin = MediaAnalyzer.deriveOrigin(opt.referer, opt.origin)
@@ -916,10 +949,12 @@ object MediaDownloadRunner {
         }
 
         // Fast-path native HTTP / HLS download when probe already resolved fresh direct/manifest URLs
-        tryDirectFastPath(opt)?.let { return it to false }
+        if (!skipDirectFastPath) {
+            tryDirectFastPath(opt)?.let { return it to false }
+        }
 
         // If the cached direct URL expired or returned 403, race all InnerTube client profiles (ANDROID_VR first)
-        if (YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !isCancelled()) {
+        if (!skipDirectFastPath && YtdlpEngine.isYouTubeUrl(opt.url) && opt.audioConvertFormat.isBlank() && !isCancelled()) {
             triedInnerTube = true
             main.post { if (!isCancelled()) d.statusDetail = "Fetching video info…".t }
             val candidates = runCatching {
@@ -953,6 +988,8 @@ object MediaDownloadRunner {
         var lastPassTotal = -1L
         var lastPassPercent = -1f
         var audioPassStarted = false
+        val myRunGen = d.runGen
+        activeYtdlpSpeedLimits[d.id] = effSpeedKbps
         try {
             val file = YtdlpEngine.download(
                 ctx = ctx,
@@ -1049,6 +1086,10 @@ object MediaDownloadRunner {
                 }
             }
             throw t
+        } finally {
+            if (d.runGen == myRunGen) {
+                activeYtdlpSpeedLimits.remove(d.id, effSpeedKbps)
+            }
         }
     }
 

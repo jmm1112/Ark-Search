@@ -1217,8 +1217,7 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                                     ToggleButton(
                                         checked = speedLimitKbps == limit,
                                         onCheckedChange = {
-                                            Prefs.downloadSpeedLimitKbps = limit
-                                            DownloadEngine.speedLimiter.setLimitKbps(limit)
+                                            Downloads.setGlobalSpeedLimit(ctx, limit)
                                         },
                                         colors = arkGlassToggleButtonColors(),
                                         shapes = when (i) {
@@ -1604,6 +1603,15 @@ fun ActiveDownloadOptionsDialog(
                             color = cs.primary,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
+                        val globalLimitKbps = Prefs.downloadSpeedLimitKbps
+                        if (globalLimitKbps > 0 && (active.speedLimitKbps == 0 || active.speedLimitKbps > globalLimitKbps)) {
+                            Text(
+                                "${"Global".t}: ${DownloadEngine.formatSpeedLimitLabel(globalLimitKbps)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             speedOptions.chunked(3).forEach { row ->
                                 Row(
@@ -1613,7 +1621,7 @@ fun ActiveDownloadOptionsDialog(
                                     row.forEachIndexed { i, kbps ->
                                         ToggleButton(
                                             checked = active.speedLimitKbps == kbps,
-                                            onCheckedChange = { Downloads.setItemSpeedLimit(active.id, kbps) },
+                                            onCheckedChange = { Downloads.setItemSpeedLimit(active.id, kbps, ctx) },
                                             colors = arkGlassToggleButtonColors(),
                                             shapes = when {
                                                 row.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

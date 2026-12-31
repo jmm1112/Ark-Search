@@ -518,8 +518,11 @@ class MediaEngineDeepTest {
 
         val limiter = DownloadEngine.SpeedLimiter()
         limiter.setLimitKbps(100) // 102,400 B/s
-        // Initial burst consumes available tokens quickly
-        limiter.acquire(128 * 1024)
+        // Bounded burst (~32 KB) means 128 KB cannot finish instantaneously
+        val firstWait = limiter.acquire(128 * 1024)
+        assertTrue("Expected bounded initial burst to throttle 128 KB (>= 500ms), saw ${firstWait}ms", firstWait >= 500L)
+        // Re-applying the same limit must NOT refill the bucket with a fresh burst
+        limiter.setLimitKbps(100)
         // Next 25 KB should wait ~200+ ms
         val waited = limiter.acquire(25 * 1024)
         assertTrue("Expected throttling wait >= 150ms, saw ${waited}ms", waited >= 150L)

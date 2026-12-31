@@ -131,7 +131,11 @@ fun VideoPlayerScreen(
     val exoPlayer = remember(ctx) { ArkVideoHub.ensurePlayer(ctx) }
     val playlist = state.queue.ifEmpty { request.items }
     val currentIndex = if (state.queue.isNotEmpty()) state.currentIndex else request.safeStartIndex
-    val currentItem = state.currentItem ?: playlist.getOrNull(currentIndex) ?: playlist.first()
+    val currentItem = state.currentItem ?: playlist.getOrNull(currentIndex) ?: playlist.firstOrNull()
+    if (currentItem == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
 
     val isPlaying = state.isPlaying
     val isBuffering = state.isBuffering

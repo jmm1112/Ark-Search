@@ -1072,6 +1072,13 @@ fun ArkRoot(activity: MainActivity) {
                 var refreshing by remember { mutableStateOf(false) }
                 var pinchProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
                 val pinchReady = pinchProgress >= 1f
+                LaunchedEffect(tab?.id) {
+                    pull = 0f
+                    refreshing = false
+                }
+                LaunchedEffect(coverUp) {
+                    if (coverUp) pull = 0f
+                }
                 LaunchedEffect(tab?.id, tab?.url) {
                     pinchProgress = 0f
                     (gecko as? PullGeckoView)?.resetZoomEstimate()

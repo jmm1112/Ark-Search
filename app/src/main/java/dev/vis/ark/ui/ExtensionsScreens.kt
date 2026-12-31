@@ -973,6 +973,17 @@ private fun InstallFromLinkDialog(
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Done,
                     ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (link.isNotBlank() && !submitting) {
+                                submitting = true
+                                onInstallUrl(link) { msg ->
+                                    submitting = false
+                                    error = msg
+                                }
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("addons_link_input"),
                 )
                 error?.let {

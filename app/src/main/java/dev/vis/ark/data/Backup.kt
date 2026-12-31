@@ -179,7 +179,7 @@ object Backup {
                 Prefs.importAll(p, stampRestoredKeysAt = restoredAtMs)
                 Saved.reload()
                 Spaces.reload()
-                runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(Prefs.downloadSpeedLimitKbps) }
+                runCatching { dev.vis.ark.browser.Downloads.applyGlobalSpeedLimit(ctx, Prefs.downloadSpeedLimitKbps) }
                 if (!Prefs.downloadClipboardPrompt) {
                     runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
                 }

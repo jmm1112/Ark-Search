@@ -974,7 +974,8 @@ object YtdlpEngine {
                 addOption("--fragment-retries", fragmentRetries.toString())
                 addOption("--file-access-retries", "5")
                 addOption("--retry-sleep", if (isYouTube) "fragment:exp=1:3" else "fragment:exp=1:8")
-                addOption("--concurrent-fragments", if (isYouTube) "1" else "6")
+                val concurrentFragments = if (isYouTube || speedLimitKbps > 0) 1 else 6
+                addOption("--concurrent-fragments", concurrentFragments.toString())
                 addOption("--socket-timeout", socketTimeoutSec.toString())
                 if (speedLimitKbps > 0) {
                     addOption("--limit-rate", "${speedLimitKbps}K")

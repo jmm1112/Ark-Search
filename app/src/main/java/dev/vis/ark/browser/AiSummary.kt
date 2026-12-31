@@ -126,7 +126,9 @@ object AiSummary {
         val n = cleaned.length
         val mid1Start = (n * 0.42).toInt().coerceIn(headLen, (n - tailLen - mid1Len).coerceAtLeast(headLen))
         val mid1 = snapWindow(cleaned, mid1Start, mid1Len)
-        val mid2Start = (n * 0.68).toInt().coerceIn((mid1Start + mid1Len).coerceAtMost(n), (n - tailLen - mid2Len).coerceAtLeast(mid1Start))
+        val mid2Min = (mid1Start + mid1Len).coerceAtMost(n)
+        val mid2Max = (n - tailLen - mid2Len).coerceAtLeast(mid2Min)
+        val mid2Start = (n * 0.68).toInt().coerceIn(mid2Min, mid2Max)
         val mid2 = if (mid2Start > mid1Start + mid1Len + 120) snapWindow(cleaned, mid2Start, mid2Len) else ""
         val tailStart = (n - tailLen).coerceAtLeast(0)
         val tail = snapStart(cleaned, tailStart, n)

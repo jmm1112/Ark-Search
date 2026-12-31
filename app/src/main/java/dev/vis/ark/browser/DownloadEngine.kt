@@ -639,18 +639,33 @@ object DownloadEngine {
     class SpeedLimiter(initialBytesPerSec: Long = 0L) {
         private val lock = Any()
         @Volatile private var limitBps: Long = initialBytesPerSec.coerceAtLeast(0L)
-        private var tokens: Double = 0.0
+        private var tokens: Double = if (limitBps > 0L) burstCapFor(limitBps) else 0.0
         private var lastRefillNs: Long = System.nanoTime()
+
+        private fun burstCapFor(bps: Long): Double =
+            minOf(maxOf(bps * 0.25, 32.0 * 1024.0), 128.0 * 1024.0)
 
         fun setLimitKbps(kbps: Int) {
             setLimitBytesPerSec(if (kbps <= 0) 0L else kbps.toLong() * 1024L)
         }
 
         fun setLimitBytesPerSec(bps: Long) {
+            val nextBps = bps.coerceAtLeast(0L)
             synchronized(lock) {
-                limitBps = bps.coerceAtLeast(0L)
-                tokens = if (limitBps > 0L) limitBps.toDouble() else 0.0
-                lastRefillNs = System.nanoTime()
+                val prevBps = limitBps
+                if (nextBps == prevBps) return
+                val now = System.nanoTime()
+                if (prevBps > 0L) {
+                    val elapsedSec = ((now - lastRefillNs).coerceAtLeast(0L)) / 1_000_000_000.0
+                    tokens = (tokens + elapsedSec * prevBps).coerceAtMost(burstCapFor(prevBps))
+                }
+                limitBps = nextBps
+                tokens = when {
+                    nextBps <= 0L -> 0.0
+                    prevBps <= 0L -> burstCapFor(nextBps)
+                    else -> tokens.coerceAtMost(burstCapFor(nextBps))
+                }
+                lastRefillNs = now
             }
         }
 
@@ -669,7 +684,7 @@ object DownloadEngine {
                     val now = System.nanoTime()
                     val elapsedSec = ((now - lastRefillNs).coerceAtLeast(0L)) / 1_000_000_000.0
                     lastRefillNs = now
-                    val burstCap = maxOf(liveBps.toDouble(), 128.0 * 1024.0)
+                    val burstCap = burstCapFor(liveBps)
                     tokens = (tokens + elapsedSec * liveBps).coerceAtMost(burstCap)
                     if (tokens >= remaining) {
                         tokens -= remaining

@@ -945,7 +945,7 @@ object Downloads {
             @Suppress("DEPRECATION")
             Environment.getExternalStoragePublicDirectory(envDir)
         } else {
-            ctx.getExternalFilesDir(envDir)!!
+            ctx.getExternalFilesDir(envDir) ?: File(ctx.filesDir, envDir)
         }
         val sub = legacySubpathFor(collection, name, mime)
         return (if (sub != null) File(root, sub) else root).apply { mkdirs() }
@@ -1347,11 +1347,29 @@ object Downloads {
         DownloadService.sync(ctx)
     }
 
-    fun setItemSpeedLimit(id: Long, kbps: Int) {
+    fun setGlobalSpeedLimit(ctx: Context, kbps: Int) {
+        val clean = kbps.coerceAtLeast(0)
+        Prefs.downloadSpeedLimitKbps = clean
+        applyGlobalSpeedLimit(ctx, clean)
+    }
+
+    fun applyGlobalSpeedLimit(ctx: Context, kbps: Int) {
+        val clean = kbps.coerceAtLeast(0)
+        if (appContext == null) appContext = ctx.applicationContext
+        DownloadEngine.speedLimiter.setLimitKbps(clean)
+        runCatching { dev.vis.ark.media.MediaDownloadRunner.notifySpeedLimitChanged(ctx.applicationContext) }
+    }
+
+    fun setItemSpeedLimit(id: Long, kbps: Int, ctx: Context? = null) {
+        val effCtx = ctx?.applicationContext ?: appContext
+        if (effCtx != null && appContext == null) appContext = effCtx
         val d = active[id] ?: return
         val clean = kbps.coerceAtLeast(0)
         d.speedLimitKbps = clean
         d.speedLimiter.setLimitKbps(clean)
+        if (effCtx != null) {
+            runCatching { dev.vis.ark.media.MediaDownloadRunner.notifySpeedLimitChanged(effCtx, id) }
+        }
         persistActive()
     }
 

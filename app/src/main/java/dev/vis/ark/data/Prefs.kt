@@ -793,7 +793,7 @@ object Prefs {
                 runCatching { dev.vis.ark.update.Updater.checkIfDue() }
             }
             if (downloadSpeedChanged) {
-                runCatching { dev.vis.ark.browser.DownloadEngine.speedLimiter.setLimitKbps(downloadSpeedLimitKbps) }
+                runCatching { dev.vis.ark.browser.Downloads.applyGlobalSpeedLimit(appCtx, downloadSpeedLimitKbps) }
             }
             if (downloadConcurrentChanged || downloadPowerRulesChanged) {
                 runCatching { dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(appCtx) }
