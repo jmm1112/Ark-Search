@@ -107,7 +107,10 @@ import dev.vis.ark.MainActivity
 import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.vis.ark.browser.Browser
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -187,6 +190,8 @@ fun VideoPlayerScreen(
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showOnlineSubtitleDialog by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val deleteScope = rememberCoroutineScope()
 
     val audioTracks = state.audioTracks
     val subtitleTracks = state.subtitleTracks
@@ -1147,6 +1152,11 @@ fun VideoPlayerScreen(
                     onOpenLocalVideo = { localVideoPicker.launch(arrayOf("video/*")) },
                     onShare = { ArkMediaViewer.shareItem(ctx, currentItem) },
                     onOpenExternally = { ArkMediaViewer.openExternally(ctx, currentItem) },
+                    onDelete = if (LocalMediaActions.canAttemptDelete(ctx, currentItem)) {
+                        { confirmDelete = true }
+                    } else {
+                        null
+                    },
                     onDismiss = { showOptionsSheet = false; hideNonce++ },
                 )
             }
@@ -1217,6 +1227,29 @@ fun VideoPlayerScreen(
                 showHud(PlayerIcons.Subtitles, "Subtitle loaded".t)
             },
             onDismiss = { showOnlineSubtitleDialog = false },
+        )
+    }
+
+    if (confirmDelete) {
+        val target = currentItem
+        DeleteMediaConfirmDialog(
+            fileName = target.name,
+            kind = MediaViewerKind.VIDEO,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                val isDl = LocalMediaActions.isDownloadItem(target)
+                deleteScope.launch {
+                    val deleted = LocalMediaActions.deleteItem(ctx, target)
+                    if (deleted) {
+                        val empty = ArkVideoHub.removeUriFromQueue(target.uri)
+                        Browser.host?.snack("File deleted".t)
+                        if (empty) onClose()
+                    } else {
+                        Browser.host?.snack(LocalMediaActions.deleteFailureMessage(isDl).t)
+                    }
+                }
+            },
         )
     }
 

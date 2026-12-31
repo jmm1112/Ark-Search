@@ -387,25 +387,61 @@ object Engine {
     const val DARK_ID = "addon@darkreader.org"
     val darkReader: WebExtension? get() = extensions.firstOrNull { it.id == DARK_ID }
     private var darkInstalling = false
+    private var darkReaderInitialSyncDone = false
     private lateinit var appCtx: Context
 
     /** Whether pages are being shown dark right now (Websites: Dark, or Auto while Ark / the phone is dark). */
-    fun webIsDark(): Boolean = when (Prefs.webTheme) {
+    fun webIsDark(config: android.content.res.Configuration? = null): Boolean = when (Prefs.webTheme) {
         1 -> false
         2 -> true
         else -> when (Prefs.themeMode) {
             1 -> false; 2 -> true
-            else -> ::appCtx.isInitialized && (appCtx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            else -> {
+                val cfg = config ?: if (::appCtx.isInitialized) appCtx.resources.configuration else null
+                cfg != null && (cfg.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            }
         }
+    }
+
+    /** Single entry point for changing Settings › Appearance › "Darken every site". */
+    fun setDarkenSites(enabled: Boolean) {
+        if (Prefs.isReady) Prefs.darkenSites = enabled
+        applyDarkReader(explicitToggleOff = !enabled)
+    }
+
+    /** Keeps Prefs.darkenSites aligned when Dark Reader is manually flipped in Add-ons. */
+    fun onDarkReaderManualToggle(enabled: Boolean) {
+        if (!Prefs.isReady) return
+        when {
+            !enabled -> Prefs.darkenSites = false
+            webIsDark() -> Prefs.darkenSites = true
+        }
+    }
+
+    /** Clears Dark Reader preferences when the extension is uninstalled from Add-ons or sync. */
+    fun onDarkReaderRemoved() {
+        if (!Prefs.isReady) return
+        Prefs.darkenSites = false
+        Prefs.darkOwned = false
+    }
+
+    /** Opens Dark Reader's browser-action popup directly when enabled on the active tab. */
+    fun openDarkReaderPanel(): Boolean {
+        val ext = darkReader ?: return false
+        if (!ext.metaData.enabled) return false
+        val btn = AddonActions.buttonOf(ext, Browser.current) ?: return false
+        btn.run()
+        return true
     }
 
     /**
      * Settings › Appearance › "Darken every site": Dark Reader (bundled, signed by Mozilla) runs while pages are
      * shown dark and is switched off while they're light. Installed the first time it's needed and kept updated.
+     * When [explicitToggleOff] is true, even a user-installed Dark Reader is disabled to match the user's action.
      */
-    fun applyDarkReader() {
+    fun applyDarkReader(explicitToggleOff: Boolean = false, config: android.content.res.Configuration? = null) {
         if (!isReady) return
-        val want = Prefs.darkenSites && webIsDark()
+        val want = Prefs.darkenSites && webIsDark(config)
         val ctrl = runtime.webExtensionController
         ctrl.list().accept { list ->
             val ext = list?.firstOrNull { it.id == DARK_ID }
@@ -439,12 +475,16 @@ object Engine {
                         }
                     }
                 }
-                // A Dark Reader the user added themselves (Ark 1.7 recommended it) is theirs to manage: only
-                // switched on when they ask Ark to darken sites, never switched off by Ark.
+                // A Dark Reader the user added themselves (Ark 1.7 recommended it) is theirs to manage on passive
+                // theme switches, while explicit "Darken every site" toggles still switch it on or off cleanly.
                 ext != null && !Prefs.darkOwned -> {
                     cleanupBundledXpiCopy(appCtx.filesDir, "darkreader.xpi")
-                    if (want && !ext.metaData.enabled) ctrl.enable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
-                    if (ext.metaData.enabled || want) {
+                    if (want && !ext.metaData.enabled) {
+                        ctrl.enable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
+                    } else if (!want && explicitToggleOff && ext.metaData.enabled) {
+                        ctrl.disable(ext, WebExtensionController.EnableSource.USER).accept({ refreshExtensions() }, { })
+                    }
+                    if ((ext.metaData.enabled && !(explicitToggleOff && !want)) || want) {
                         scheduleBundledAddonUpdate(
                             id = DARK_ID,
                             fallback = ext,
@@ -558,6 +598,12 @@ object Engine {
             }
             initialExtensionsLoaded = true
             AddonActions.sync()
+            if (!darkReaderInitialSyncDone) {
+                darkReaderInitialSyncDone = true
+                if (Prefs.isReady && Prefs.darkenSites) {
+                    applyDarkReader()
+                }
+            }
         }
     }
 
@@ -640,6 +686,7 @@ object Engine {
                     val localAt = Prefs.addonTimestamp(ext.id)
                     if (delAt > localAt) {
                         Prefs.removeAddonMeta(ext.id)
+                        if (ext.id == DARK_ID) onDarkReaderRemoved()
                         ctrl.uninstall(ext).accept({
                             dev.vis.ark.MainActivity.snack = dev.vis.ark.ui.Snack(
                                 "Removed synced add-on: %s".t(ext.metaData.name ?: ext.id),

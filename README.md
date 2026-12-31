@@ -17,7 +17,7 @@ Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, 
 
 <br><br>
 
-<a href="https://github.com/jmm1112/Ark-Search/releases/latest"><img src="docs/badges/release.svg" height="34" alt="Latest release v1.4.1"></a>
+<a href="https://github.com/jmm1112/Ark-Search/releases/latest"><img src="docs/badges/release.svg" height="34" alt="Latest release v1.4.2"></a>
 <img src="docs/badges/android.svg" height="34" alt="Android 8.0+">
 <img src="docs/badges/geckoview.svg" height="34" alt="GeckoView (Firefox engine)">
 <img src="docs/badges/languages.svg" height="34" alt="18 languages supported">
@@ -27,8 +27,6 @@ Built-in uBlock Origin, Firefox add-ons, encrypted Local Sync, smart downloads, 
 </div>
 
 <br>
-
-<img src="docs/screenshots/hero-dark.jpg" alt="Ark Search for Android in OLED black with the default orange theme: Blank Home with the woven orange-and-peach Ark Search emblem, webpage view, Arc-style bottom menu sheet, Settings, and the card tab switcher" width="100%" />
 
 **Contents:** [At a glance](#at-a-glance) · [Screenshots](#screenshots) · [What's new in this fork](#whats-new-in-this-fork) · [Features](#features) · [The layout](#the-layout) · [Local Sync](#local-sync) · [Smart downloads](#smart-downloads) · [AI & Browser agent](#ai-summaries-and-browse-for-me) · [Spaces and profiles](#spaces-and-profiles) · [Web apps](#installable-web-apps) · [Privacy](#privacy) · [FAQ](#faq) · [Build](#build) · [License](#license)
 
@@ -50,10 +48,22 @@ Setup       Install the APK and start browsing. Optionally set Ark Search as you
 ## Screenshots
 
 ### OLED Dark theme
-<img src="docs/screenshots/hero-dark.jpg" alt="Ark Search OLED dark screenshots: Blank Home, webpage, bottom menu sheet, Settings, and tab switcher" width="100%" />
+<p align="center">
+  <img src="docs/screenshots/dark-1-home.jpg" alt="Blank Home (dark)" width="19%" />
+  <img src="docs/screenshots/dark-2-page.jpg" alt="Webpage view (dark)" width="19%" />
+  <img src="docs/screenshots/dark-3-menu.jpg" alt="Bottom menu sheet (dark)" width="19%" />
+  <img src="docs/screenshots/dark-5-settings.jpg" alt="Settings (dark)" width="19%" />
+  <img src="docs/screenshots/dark-4-tabs.jpg" alt="Tab switcher (dark)" width="19%" />
+</p>
 
 ### Light theme
-<img src="docs/screenshots/hero-light.jpg" alt="Ark Search light theme screenshots: Blank Home, webpage, bottom menu sheet, Settings, and tab switcher" width="100%" />
+<p align="center">
+  <img src="docs/screenshots/light-1-home.jpg" alt="Blank Home (light)" width="19%" />
+  <img src="docs/screenshots/light-2-page.jpg" alt="Webpage view (light)" width="19%" />
+  <img src="docs/screenshots/light-3-menu.jpg" alt="Bottom menu sheet (light)" width="19%" />
+  <img src="docs/screenshots/light-5-settings.jpg" alt="Settings (light)" width="19%" />
+  <img src="docs/screenshots/light-4-tabs.jpg" alt="Tab switcher (light)" width="19%" />
+</p>
 
 ## What's new in this fork
 

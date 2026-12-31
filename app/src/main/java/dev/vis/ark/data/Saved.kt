@@ -142,12 +142,26 @@ object Saved {
     }
 
     /** Adds imported bookmarks that aren't there yet; returns how many were new. */
-    fun import(items: List<Item>): Int {
+    fun import(items: List<Item>): Int = importItems(items, reading = false)
+
+    /** Adds imported items into Bookmarks ([reading]=false) or Reading list ([reading]=true), skipping duplicates. */
+    fun importItems(items: List<Item>, reading: Boolean): Int {
         load()
-        val have = list.filter { !it.reading }.mapTo(HashSet()) { dev.vis.ark.sync.LocalSyncMerge.normalizeUrlKey(it.url) }
-        val fresh = items.filter { have.add(dev.vis.ark.sync.LocalSyncMerge.normalizeUrlKey(it.url)) }
+        val have = list.filter { it.reading == reading }.mapTo(HashSet()) { dev.vis.ark.sync.LocalSyncMerge.normalizeUrlKey(it.url) }
+        val fresh = items.mapNotNull { raw ->
+            val cleanUrl = raw.url.trim()
+            if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) return@mapNotNull null
+            if (!have.add(dev.vis.ark.sync.LocalSyncMerge.normalizeUrlKey(cleanUrl))) return@mapNotNull null
+            raw.copy(
+                url = cleanUrl,
+                title = raw.title.ifBlank { cleanUrl },
+                reading = reading,
+                read = if (reading) raw.read else false,
+            )
+        }
         if (fresh.isNotEmpty()) {
             list.addAll(fresh)
+            list.sortByDescending { it.at }
             save()
         }
         return fresh.size
@@ -159,52 +173,144 @@ object Saved {
     // ---------------------------------------------------------------- the bookmarks file every browser reads and writes
 
     private val token = Regex(
-        """<h3[^>]*>(.*?)</h3>|<a\s[^>]*?href\s*=\s*"([^"]*)"[^>]*>(.*?)</a>|<dl\b|</dl>""",
+        """<h3[^>]*>(.*?)</h3>|<a\s[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>|<dl\b|</dl>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
+    private val addDateRegex = Regex("""add_date\s*=\s*["']?(\d{9,13})["']?""", RegexOption.IGNORE_CASE)
 
     /** Reads a bookmarks.html exported by Chrome, Firefox, Safari, Edge… Nested folders become "Outer / Inner". */
-    fun parse(html: String): List<Item> {
+    fun parse(html: String): List<Item> = parseStream(html.byteInputStream(Charsets.UTF_8))
+
+    /**
+     * Streaming Netscape bookmark HTML parser using bounded memory so very large files
+     * (tens of thousands of bookmarks) import safely without loading the whole file into a String.
+     */
+    fun parseStream(input: java.io.InputStream, readingDefault: Boolean = false): List<Item> {
         val out = ArrayList<Item>()
         val path = ArrayList<String?>()
         var pending: String? = null
         val now = System.currentTimeMillis()
-        token.findAll(html).forEach { m ->
-            val t = m.value
-            when {
-                t.startsWith("<h3", true) -> pending = plain(m.groupValues[1])
-                t.startsWith("<dl", true) -> {
-                    path += pending
-                    pending = null
+        val reader = java.io.BufferedReader(java.io.InputStreamReader(input, Charsets.UTF_8), 16 * 1024)
+        val buffer = StringBuilder(32 * 1024)
+        val chunk = CharArray(16 * 1024)
+        val maxWindow = 128 * 1024
+
+        fun consume(eof: Boolean) {
+            var pos = 0
+            while (pos < buffer.length) {
+                val match = token.find(buffer, pos) ?: break
+                // Wait for more bytes if an opening tag ends right at chunk boundary.
+                if (!eof && match.range.last >= buffer.length - 1 && match.value.startsWith("<dl", true).not() && match.value.startsWith("</dl", true).not()) {
+                    break
                 }
-                t.startsWith("</dl", true) -> path.removeLastOrNull()
-                else -> {
-                    val url = plain(m.groupValues[2])
-                    if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-                        out += Item(
-                            url = url,
-                            title = plain(m.groupValues[3]).ifBlank { url },
-                            folder = path.filterNot { it.isNullOrBlank() }.joinToString(" / "),
-                            at = now,
-                        )
+                val t = match.value
+                when {
+                    t.startsWith("<h3", true) -> pending = plain(match.groupValues[1])
+                    t.startsWith("<dl", true) -> {
+                        path += pending
+                        pending = null
+                    }
+                    t.startsWith("</dl", true) -> path.removeLastOrNull()
+                    else -> {
+                        val rawHref = match.groupValues[2].ifEmpty { match.groupValues[3] }
+                        val url = plain(rawHref)
+                        if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                            val rawTs = addDateRegex.find(t)?.groupValues?.get(1)?.toLongOrNull()
+                            val atMs = when {
+                                rawTs == null || rawTs <= 0L -> now
+                                rawTs < 10_000_000_000L -> rawTs * 1000L
+                                else -> rawTs
+                            }
+                            out += Item(
+                                url = url,
+                                title = plain(match.groupValues[4]).ifBlank { url },
+                                folder = path.filterNot { it.isNullOrBlank() }.joinToString(" / "),
+                                at = atMs,
+                                reading = readingDefault,
+                            )
+                        }
                     }
                 }
+                pos = match.range.last + 1
+            }
+            if (pos > 0) {
+                buffer.delete(0, pos)
+            }
+            if (!eof && buffer.length > maxWindow) {
+                // Keep tail from the last '<' so malformed huge non-tag blocks never grow unbounded.
+                val lastLt = buffer.lastIndexOf('<')
+                if (lastLt > 0) buffer.delete(0, lastLt)
+                else buffer.clear()
             }
         }
+
+        while (true) {
+            val read = reader.read(chunk)
+            if (read <= 0) break
+            buffer.append(chunk, 0, read)
+            consume(eof = false)
+        }
+        consume(eof = true)
         return out
     }
 
-    fun html(items: List<Item>): String = buildString {
-        append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
-        fun line(i: Item) = append("<DT><A HREF=\"${esc(i.url)}\" ADD_DATE=\"${i.at / 1000}\">${esc(i.title)}</A>\n")
-        val groups = items.groupBy { it.folder }
-        groups.keys.filter { it.isNotEmpty() }.sorted().forEach { f ->
-            append("<DT><H3>${esc(f)}</H3>\n<DL><p>\n")
-            groups.getValue(f).forEach { line(it) }
-            append("</DL><p>\n")
+    /** Exports bookmarks as a Chrome/Firefox/Safari-compatible Netscape HTML file preserving nested folders. */
+    fun html(items: List<Item>, title: String = "Bookmarks"): String {
+        val out = java.io.ByteArrayOutputStream()
+        writeHtml(items, out, title)
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    /** Streams a Netscape HTML bookmarks/reading-list file directly to [out] using bounded memory. */
+    fun writeHtml(items: List<Item>, out: java.io.OutputStream, title: String = "Bookmarks") {
+        val w = java.io.BufferedWriter(java.io.OutputStreamWriter(out, Charsets.UTF_8), 16 * 1024)
+        w.write("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>")
+        w.write(esc(title))
+        w.write("</TITLE>\n<H1>")
+        w.write(esc(title))
+        w.write("</H1>\n<DL><p>\n")
+        class Node {
+            val children = sortedMapOf<String, Node>(String.CASE_INSENSITIVE_ORDER)
+            val entries = mutableListOf<Item>()
         }
-        groups[""]?.forEach { line(it) }
-        append("</DL><p>\n")
+        val root = Node()
+        items.forEach { item ->
+            val parts = item.folder.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            var cur = root
+            parts.forEach { segment -> cur = cur.children.getOrPut(segment) { Node() } }
+            cur.entries += item
+        }
+        fun emit(node: Node, indent: String) {
+            node.children.forEach { (name, child) ->
+                w.write("$indent<DT><H3>${esc(name)}</H3>\n$indent<DL><p>\n")
+                emit(child, "$indent    ")
+                w.write("$indent</DL><p>\n")
+            }
+            node.entries.forEach { i ->
+                w.write("$indent<DT><A HREF=\"${esc(i.url)}\" ADD_DATE=\"${i.at / 1000}\">${esc(i.title)}</A>\n")
+            }
+        }
+        emit(root, "    ")
+        w.write("</DL><p>\n")
+        w.flush()
+    }
+
+    /** Renames a bookmark folder across all matching bookmarks. */
+    fun renameFolder(oldName: String, newName: String): Int {
+        load()
+        val target = oldName.trim()
+        val cleanNew = newName.trim()
+        if (target.isEmpty()) return 0
+        var changed = 0
+        for (i in list.indices) {
+            val it = list[i]
+            if (!it.reading && it.folder.equals(target, ignoreCase = true)) {
+                list[i] = it.copy(folder = cleanNew)
+                changed++
+            }
+        }
+        if (changed > 0) save()
+        return changed
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
@@ -213,6 +319,8 @@ object Saved {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
         .replace(number) { m ->
             m.groupValues[1].let { if (it.startsWith("x")) it.drop(1).toIntOrNull(16) else it.toIntOrNull() }
                 ?.takeIf { it in 1..0x10FFFF }

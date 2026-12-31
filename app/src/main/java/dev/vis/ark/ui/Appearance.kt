@@ -98,7 +98,7 @@ private val PresetShapes: List<RoundedPolygon> = listOf(
 
 /** Settings › Appearance: theme, colours, font, layout, effects and how websites look. */
 @Composable
-fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
+fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit, onExtensions: () -> Unit = {}) {
     val haptics = LocalHapticFeedback.current
     val view = LocalView.current
     fun tick() = haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -110,11 +110,14 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
     val source = colorSource()
     val cs = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val webRows = if (Prefs.webLook == 2) 6 else 5
+    val drExt = Engine.darkReader
+    val hasDrRow = drExt != null
+    val webRows = 5 + (if (Prefs.webLook == 2) 1 else 0) + (if (hasDrRow) 1 else 0)
+    val webOffset = if (Prefs.webLook == 2) 3 else 2
     val effectRows = if (Build.VERSION.SDK_INT < 31) 2 else if (Prefs.glass) 5 else 3
     val listState = rememberLazyListState()
     val glassActive = glassOn()
-    val appearanceScrollKeys = remember(glassActive, Prefs.webLook) {
+    val appearanceScrollKeys = remember(glassActive, Prefs.webLook, hasDrRow) {
         buildList {
             add("app_palette_preview")
             add("sec_theme"); add("app_theme_mode"); add("app_oled"); add("app_private_theme")
@@ -128,7 +131,9 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
             add("sec_home"); add("home_section_controls")
             add("sec_web"); add("app_web_theme"); add("app_web_look")
             if (Prefs.webLook == 2) add("app_web_color")
-            add("app_darken_sites"); add("app_web_text_size"); add("app_custom_sites")
+            add("app_darken_sites")
+            if (hasDrRow) add("app_dark_reader_settings")
+            add("app_web_text_size"); add("app_custom_sites")
         }
     }
     HandleSettingsJumpIndexed(
@@ -682,12 +687,40 @@ fun AppearanceScreen(onBack: () -> Unit, onSites: () -> Unit) {
                 ) { webColourOpen = true }
             }
             item(key = "app_darken_sites") {
+                val hasCustomColors = Prefs.webLook != 0 || Looks.all.isNotEmpty()
+                val darkenSubtitle = if (Prefs.darkenSites && hasCustomColors) {
+                    "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.".t +
+                        " " +
+                        "Customized site colors apply separately from Dark Reader.".t
+                } else {
+                    "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.".t
+                }
                 LookSwitch(
-                    "Darken every site".t, "Sites without a dark mode turn dark too while websites are dark. Uses Dark Reader, built in.".t,
-                    Sym.Tonality, MaterialShapes.Pentagon, webRows - 3, webRows, Prefs.darkenSites,
+                    "Darken every site".t, darkenSubtitle,
+                    Sym.Tonality, MaterialShapes.Pentagon, webOffset, webRows, Prefs.darkenSites,
                     badgeSlot = 2,
                     modifier = Modifier.settingsPulseHighlight("app_darken_sites"),
-                ) { flip(it); Prefs.darkenSites = it; Engine.applyDarkReader() }
+                ) { flip(it); Engine.setDarkenSites(it) }
+            }
+            if (hasDrRow) item(key = "app_dark_reader_settings") {
+                val drEnabled = drExt?.metaData?.enabled == true
+                LookAction(
+                    "Dark Reader settings".t,
+                    if (drEnabled) {
+                        "Open Dark Reader to pick Auto, adjust contrast, or exclude sites".t
+                    } else {
+                        "Paused in light mode — open Add-ons to manage Dark Reader".t
+                    },
+                    Sym.Settings, MaterialShapes.Cookie6Sided, webOffset + 1, webRows,
+                    trailing = {},
+                    badgeSlot = 1,
+                    modifier = Modifier.testTag("dark_reader_settings_row").settingsPulseHighlight("app_dark_reader_settings"),
+                    onClick = {
+                        if (!Engine.openDarkReaderPanel()) {
+                            onExtensions()
+                        }
+                    },
+                )
             }
             item(key = "app_web_text_size") {
                 LookSlider(

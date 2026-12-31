@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -121,7 +122,7 @@ fun AboutSummaryCard(
     Surface(
         onClick = onClick,
         shape = segmentShape(0, 1),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_about_card"),
@@ -291,7 +292,7 @@ fun AboutScreen(
                 Surface(
                     onClick = { onOpenPage(CREATOR_GITHUB) },
                     shape = segmentShape(0, 1),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("about_creator_card"),
@@ -376,13 +377,12 @@ fun AboutScreen(
                     updateState == UpdateState.UP_TO_DATE -> Sym.Check
                     else -> Sym.Refresh
                 }
-                val hi = updateHighlightColors(cs)
-                val (idleBadgeBg, idleBadgeFg) = primaryBadgeColors(cs)
+                val (badgeBg, badgeFg) = primaryBadgeColors(cs)
                 Surface(
                     onClick = onOpenUpdates,
                     shape = segmentShape(0, 1),
-                    color = if (hasUpdate) hi.cardBg else cs.surfaceContainerHighest,
-                    contentColor = if (hasUpdate) hi.cardFg else cs.onSurface,
+                    color = cs.surfaceContainerHighest.glassy,
+                    contentColor = cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("about_check_updates_row"),
@@ -390,6 +390,15 @@ fun AboutScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (hasUpdate) {
+                                    Modifier.background(
+                                        Brush.verticalGradient(
+                                            listOf(cs.primary.copy(alpha = 0.20f), Color.Transparent),
+                                        ),
+                                    )
+                                } else Modifier,
+                            )
                             .heightIn(min = 68.dp)
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -398,22 +407,20 @@ fun AboutScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (hasUpdate) hi.badgeBg else idleBadgeBg,
-                                ),
+                                .background(badgeBg),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (updateState == UpdateState.CHECKING) {
                                 LoadingIndicator(
                                     Modifier.size(24.dp),
-                                    color = if (hasUpdate) hi.badgeFg else idleBadgeFg,
+                                    color = badgeFg,
                                 )
                             } else {
                                 MIcon(
                                     badgeIcon,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
-                                    tint = if (hasUpdate) hi.badgeFg else idleBadgeFg,
+                                    tint = badgeFg,
                                 )
                             }
                         }
@@ -423,12 +430,12 @@ fun AboutScreen(
                                 "Check for updates".t,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (hasUpdate) hi.cardFg else cs.onSurface,
+                                color = cs.onSurface,
                             )
                             Text(
                                 subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (hasUpdate) hi.cardFg.copy(alpha = 0.85f) else cs.onSurfaceVariant,
+                                color = cs.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -436,14 +443,14 @@ fun AboutScreen(
                         if (hasUpdate) {
                             Surface(
                                 shape = CircleShape,
-                                color = hi.badgeBg,
+                                color = badgeBg,
                                 modifier = Modifier.padding(end = 8.dp),
                             ) {
                                 Text(
                                     "New".t,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = hi.badgeFg,
+                                    color = badgeFg,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
@@ -452,7 +459,7 @@ fun AboutScreen(
                             Sym.ArrowForward,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = if (hasUpdate) hi.cardFg else cs.onSurfaceVariant,
+                            tint = cs.onSurfaceVariant,
                         )
                     }
                 }
@@ -680,12 +687,11 @@ fun UpdatesScreen(
         ) {
             // Hero status card
             item(key = "updates_hero") {
-                val hi = updateHighlightColors(cs)
-                val (idleBadgeBg, idleBadgeFg) = primaryBadgeColors(cs)
+                val (badgeBg, badgeFg) = primaryBadgeColors(cs)
                 Surface(
-                    shape = RoundedCornerShape(rd(28.dp)),
-                    color = if (hasUpdate) hi.cardBg else cs.surfaceContainerHighest,
-                    contentColor = if (hasUpdate) hi.cardFg else cs.onSurface,
+                    shape = RoundedCornerShape(rd(32.dp)),
+                    color = cs.surfaceContainerHigh.glassy,
+                    contentColor = cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("updates_status_card"),
@@ -693,6 +699,14 @@ fun UpdatesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        cs.primary.copy(alpha = if (hasUpdate) 0.22f else 0.14f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            )
                             .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -700,20 +714,20 @@ fun UpdatesScreen(
                             modifier = Modifier
                                 .size(68.dp)
                                 .clip(MaterialShapes.Cookie9Sided.toShape())
-                                .background(if (hasUpdate) hi.badgeBg else idleBadgeBg),
+                                .background(badgeBg),
                             contentAlignment = Alignment.Center,
                         ) {
                             when (state) {
                                 UpdateState.CHECKING -> LoadingIndicator(
                                     Modifier.size(34.dp),
-                                    color = if (hasUpdate) hi.badgeFg else idleBadgeFg,
+                                    color = badgeFg,
                                 )
                                 UpdateState.AVAILABLE, UpdateState.DOWNLOADING, UpdateState.INSTALLING ->
-                                    MIcon(Sym.Download, null, Modifier.size(30.dp), tint = hi.badgeFg)
+                                    MIcon(Sym.Download, null, Modifier.size(30.dp), tint = badgeFg)
                                 UpdateState.UP_TO_DATE ->
-                                    MIcon(Sym.Check, null, Modifier.size(30.dp), tint = idleBadgeFg)
+                                    MIcon(Sym.Check, null, Modifier.size(30.dp), tint = badgeFg)
                                 else ->
-                                    MIcon(Sym.Refresh, null, Modifier.size(30.dp), tint = idleBadgeFg)
+                                    MIcon(Sym.Refresh, null, Modifier.size(30.dp), tint = badgeFg)
                             }
                         }
                         Spacer(Modifier.height(14.dp))
@@ -728,19 +742,19 @@ fun UpdatesScreen(
                             },
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (hasUpdate) hi.cardFg else cs.onSurface,
+                            color = cs.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         if (rel?.isPreRelease == true && hasUpdate) {
                             Spacer(Modifier.height(6.dp))
                             Surface(
                                 shape = CircleShape,
-                                color = hi.cardFg.copy(alpha = 0.14f),
+                                color = cs.tertiaryContainer,
                             ) {
                                 Text(
                                     "Pre-release".t,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = hi.cardFg,
+                                    color = cs.onTertiaryContainer,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -755,16 +769,17 @@ fun UpdatesScreen(
                         Text(
                             "Installed: Ark %s".t(Updater.currentVersion) + sizeSuffix,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (hasUpdate) hi.cardFg.copy(alpha = 0.85f) else cs.onSurfaceVariant,
+                            color = cs.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(16.dp))
                         if (hasUpdate) {
-                            UpdateAction(onOpenPage = onOpenPage, highlighted = true, centered = true)
+                            UpdateAction(onOpenPage = onOpenPage, highlighted = false, centered = true)
                         } else {
                             Button(
                                 onClick = { Updater.check() },
                                 enabled = state != UpdateState.CHECKING,
+                                shape = CircleShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -1119,21 +1134,32 @@ private fun ChangelogReleaseCard(
     val motion = MaterialTheme.motionScheme
     val dateLabel = remember(release.publishedAt) { Updater.formatReleaseDate(release.publishedAt) }
 
-    val hi = updateHighlightColors(cs)
-    val (latestBg, latestFg) = primaryBadgeColors(cs)
+    val (badgeBg, badgeFg) = primaryBadgeColors(cs)
 
     Surface(
         shape = RoundedCornerShape(rd(24.dp)),
-        color = if (isCurrent) hi.cardBg else cs.surfaceContainerHighest,
-        contentColor = if (isCurrent) hi.cardFg else cs.onSurface,
+        color = if (isCurrent) cs.surfaceContainerHigh.glassy else cs.surfaceContainerHighest.glassy,
+        contentColor = cs.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("changelog_card_${release.version}"),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isCurrent) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(cs.primary.copy(alpha = 0.20f), Color.Transparent),
+                            ),
+                        )
+                    } else Modifier,
+                ),
+        ) {
             Surface(
                 onClick = onToggleExpand,
-                color = androidx.compose.ui.graphics.Color.Transparent,
+                color = Color.Transparent,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -1152,27 +1178,27 @@ private fun ChangelogReleaseCard(
                                 "v${release.version.removePrefix("v")}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCurrent) hi.cardFg else cs.onSurface,
+                                color = cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (isCurrent) {
-                                Surface(shape = CircleShape, color = hi.badgeBg) {
+                                Surface(shape = CircleShape, color = badgeBg) {
                                     Text(
                                         "Current".t,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = hi.badgeFg,
+                                        color = badgeFg,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
                             } else if (isLatestNewer) {
-                                Surface(shape = CircleShape, color = latestBg) {
+                                Surface(shape = CircleShape, color = badgeBg) {
                                     Text(
                                         "Latest".t,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = latestFg,
+                                        color = badgeFg,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -1180,12 +1206,12 @@ private fun ChangelogReleaseCard(
                             if (release.isPreRelease) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isCurrent) hi.cardFg.copy(alpha = 0.14f) else cs.tertiaryContainer,
+                                    color = cs.tertiaryContainer,
                                 ) {
                                     Text(
                                         "Pre-release".t,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isCurrent) hi.cardFg else cs.onTertiaryContainer,
+                                        color = cs.onTertiaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -1196,7 +1222,7 @@ private fun ChangelogReleaseCard(
                             Text(
                                 dateLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isCurrent) hi.cardFg.copy(alpha = 0.85f) else cs.onSurfaceVariant,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                     }
@@ -1204,7 +1230,7 @@ private fun ChangelogReleaseCard(
                         if (isExpanded) Sym.KeyboardArrowUp else Sym.KeyboardArrowDown,
                         contentDescription = if (isExpanded) "Collapse".t else "Expand".t,
                         modifier = Modifier.size(22.dp),
-                        tint = if (isCurrent) hi.cardFg else cs.onSurfaceVariant,
+                        tint = if (isCurrent) cs.primary else cs.onSurfaceVariant,
                     )
                 }
             }
@@ -1220,21 +1246,22 @@ private fun ChangelogReleaseCard(
                 ) {
                     MarkdownText(
                         markdown = release.notes.ifBlank { "No release notes provided.".t },
-                        textColor = if (isCurrent) hi.cardFg else cs.onSurfaceVariant,
-                        accentColor = if (isCurrent) hi.badgeBg else cs.primary,
-                        mutedColor = if (isCurrent) hi.cardFg else cs.onSurfaceVariant,
-                        codeBg = if (isCurrent) hi.codeBg else cs.onSurface.copy(alpha = 0.10f),
-                        codeFg = if (isCurrent) hi.cardFg else cs.onSurface,
-                        highlightBg = if (isCurrent) hi.badgeBg.copy(alpha = 0.18f) else editorialHighlightBg(),
-                        highlightFg = if (isCurrent) hi.cardFg else editorialHighlightFg(),
+                        textColor = if (isCurrent) cs.onSurface.copy(alpha = 0.90f) else cs.onSurfaceVariant,
+                        accentColor = cs.primary,
+                        mutedColor = cs.onSurfaceVariant,
+                        codeBg = cs.onSurface.copy(alpha = 0.10f),
+                        codeFg = cs.onSurface,
+                        highlightBg = editorialHighlightBg(),
+                        highlightFg = editorialHighlightFg(),
                     )
                     Spacer(Modifier.height(12.dp))
                     if (isCurrent) {
                         Button(
                             onClick = onOpenRelease,
+                            shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = hi.badgeBg,
-                                contentColor = hi.badgeFg,
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
                             ),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -1247,6 +1274,7 @@ private fun ChangelogReleaseCard(
                     } else {
                         FilledTonalButton(
                             onClick = onOpenRelease,
+                            shape = CircleShape,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("changelog_view_github_${release.version}"),

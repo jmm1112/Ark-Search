@@ -279,7 +279,8 @@ class FeatureAndBugFixTest {
     @Test
     fun menuGridRemainsBalancedWithoutDarkTile() {
         assertEquals(20, MenuLayout.GRID.size)
-        assertTrue(listOf("local_media", "batch_playlist", "duplicate", "private").all { it in MenuLayout.GRID })
+        assertTrue(listOf("local_media", "screenshot", "reopen", "duplicate", "private").all { it in MenuLayout.GRID })
+        assertFalse("batch_playlist" in MenuLayout.GRID)
         assertFalse("dark" in MenuLayout.GRID)
         assertFalse("dark" in MenuLayout.ALL)
         val quick = quickToolIds("", MenuLayout.QUICK_TOOLS.toSet())

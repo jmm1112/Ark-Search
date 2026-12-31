@@ -36,12 +36,33 @@ class DownloadService : Service() {
     }
     private var receiverRegistered = false
     private var scheduleTimerActive = false
+    private var lastInScheduleWindow: Boolean = false
 
     private val scheduleCheckRunnable = object : Runnable {
         override fun run() {
             if (!scheduleTimerActive) return
             val app = applicationContext
-            if (Prefs.isReady && Prefs.downloadScheduleEnabled && Downloads.runningOrQueuedCount() > 0) {
+            val hasWork = Downloads.runningOrQueuedCount() > 0 ||
+                (Prefs.isReady && Prefs.downloadAutoRetryOnSchedule && Downloads.failedResumableCount() > 0)
+            if (Prefs.isReady && Prefs.downloadScheduleEnabled && hasWork) {
+                val hour = DownloadRules.currentHour()
+                val inWindow = dev.vis.ark.data.DownloadProfiles.isInScheduleWindow(
+                    hour,
+                    Prefs.downloadScheduleStartHour,
+                    Prefs.downloadScheduleEndHour,
+                )
+                if (dev.vis.ark.data.DownloadProfiles.shouldAutoRetryFailed(
+                        hour = hour,
+                        startHour = Prefs.downloadScheduleStartHour,
+                        endHour = Prefs.downloadScheduleEndHour,
+                        scheduleEnabled = Prefs.downloadScheduleEnabled,
+                        autoRetryEnabled = Prefs.downloadAutoRetryOnSchedule,
+                        wasInWindow = lastInScheduleWindow,
+                    )
+                ) {
+                    Downloads.retryFailedScheduled(app)
+                }
+                lastInScheduleWindow = inWindow
                 Downloads.reevaluateQueueAndConstraints(app)
                 mainHandler.postDelayed(this, SCHEDULE_CHECK_INTERVAL_MS)
             } else {
@@ -51,8 +72,14 @@ class DownloadService : Service() {
     }
 
     private fun updateScheduleTimer(activeCount: Int) {
-        val shouldRun = activeCount > 0 && Prefs.isReady && Prefs.downloadScheduleEnabled
+        val hasFailedRetry = Prefs.isReady && Prefs.downloadAutoRetryOnSchedule && Downloads.failedResumableCount() > 0
+        val shouldRun = (activeCount > 0 || hasFailedRetry) && Prefs.isReady && Prefs.downloadScheduleEnabled
         if (shouldRun && !scheduleTimerActive) {
+            lastInScheduleWindow = dev.vis.ark.data.DownloadProfiles.isInScheduleWindow(
+                DownloadRules.currentHour(),
+                Prefs.downloadScheduleStartHour,
+                Prefs.downloadScheduleEndHour,
+            )
             scheduleTimerActive = true
             mainHandler.removeCallbacks(scheduleCheckRunnable)
             mainHandler.postDelayed(scheduleCheckRunnable, SCHEDULE_CHECK_INTERVAL_MS)

@@ -36,10 +36,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -71,12 +75,19 @@ import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.Listen
 import dev.vis.ark.browser.Tab
 import dev.vis.ark.browser.WebApps
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.rememberCoroutineScope
 import dev.vis.ark.data.OfflineReader
+import dev.vis.ark.data.PageArchive
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.data.Saved
+import dev.vis.ark.data.SavedTransfer
 import dev.vis.ark.net.Net
 import dev.vis.ark.t
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ======================================================================= Add to… (ArcSheet over live page)
@@ -150,6 +161,8 @@ fun AddToContent(
         }
         Spacer(Modifier.height(16.dp))
 
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val scope = rememberCoroutineScope()
         // 0: Bookmark (with folder editor button when saved)
         Surface(
             onClick = {
@@ -157,7 +170,7 @@ fun AddToContent(
                 Browser.host?.snack(if (added) "Bookmarked".t else "Bookmark removed".t)
                 if (!added) onDone()
             },
-            shape = segmentShape(0, 5),
+            shape = segmentShape(0, 6),
             color = if (bookmark != null) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
             contentColor = if (bookmark != null) cs.onPrimaryContainer else cs.onSurface,
             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("add_to_bookmark_row"),
@@ -199,7 +212,7 @@ fun AddToContent(
         // 1: Reading list
         AddToActionRow(
             index = 1,
-            count = 5,
+            count = 6,
             icon = if (inReading) "*" + Sym.Description else Sym.Description,
             title = if (inReading) "In reading list".t else "Reading list".t,
             subtitle = if (inReading) "Tap to remove from your reading list".t else "Save to read later".t,
@@ -216,7 +229,7 @@ fun AddToContent(
         // 2: Pin to Home
         AddToActionRow(
             index = 2,
-            count = 5,
+            count = 6,
             icon = if (pinned) "*" + Sym.PushPin else Sym.PushPin,
             title = if (pinned) "Pinned to Home".t else "Pin to Home".t,
             subtitle = if (pinned) "Tap to unpin from your home screen".t else "Keep as a shortcut on your home screen".t,
@@ -232,7 +245,7 @@ fun AddToContent(
         // 3: Home screen / Install app
         AddToActionRow(
             index = 3,
-            count = 5,
+            count = 6,
             icon = if (installable) Sym.InstallMobile else Sym.AddToHomeScreen,
             title = if (installable) "Install app".t else "Add to home screen".t,
             subtitle = if (installable) "Open this site in its own app window".t else "Place a shortcut on your phone's launcher".t,
@@ -244,13 +257,35 @@ fun AddToContent(
         // 4: Save as PDF
         AddToActionRow(
             index = 4,
-            count = 5,
+            count = 6,
             icon = Sym.PictureAsPdf,
             title = "Save as PDF".t,
             subtitle = "Keep an offline PDF copy of this page".t,
             active = false,
             tag = "add_to_pdf_row",
             onClick = { onDone(); onPdf() },
+        )
+
+        // 5: Save offline page (single-file HTML snapshot)
+        AddToActionRow(
+            index = 5,
+            count = 6,
+            icon = Sym.DownloadForOffline,
+            title = "Save offline page".t,
+            subtitle = "Keep a single-file HTML snapshot in Ark".t,
+            active = false,
+            tag = "add_to_archive_row",
+            onClick = {
+                onDone()
+                Browser.host?.snack("Saving offline snapshot…".t)
+                scope.launch {
+                    val saved = PageArchive.capture(ctx, tab)
+                    Browser.host?.snack(
+                        if (saved != null) "Saved for offline viewing".t
+                        else "Couldn't archive this page".t,
+                    )
+                }
+            },
         )
 
         Spacer(Modifier.height(8.dp))
@@ -385,9 +420,12 @@ fun SavedScreen(
     LaunchedEffect(Unit) {
         Saved.load()
         OfflineReader.init(activity)
+        PageArchive.init(activity)
     }
-    var tabIdx by remember { mutableIntStateOf(0) } // 0 = Bookmarks, 1 = Reading list
+    var tabIdx by remember { mutableIntStateOf(0) } // 0 = Bookmarks, 1 = Reading list, 2 = Offline archives
     var query by remember { mutableStateOf("") }
+    var selectedFolder by remember { mutableStateOf<String?>(null) } // null = All, "" = Unfiled, else folder name
+    var renameTarget by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Saved.Item?>(null) }
     var readerItem by remember { mutableStateOf<Saved.Item?>(null) }
 
@@ -432,70 +470,184 @@ fun SavedScreen(
     }
 
     val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     val bookmarks = Saved.list.filter { !it.reading }
     val reading = Saved.list.filter { it.reading }
+    val archiveCount = PageArchive.items.size
+    val hasAnySaved = bookmarks.isNotEmpty() || reading.isNotEmpty() || archiveCount > 0
+    var exportMenuOpen by remember { mutableStateOf(false) }
+    var transferStatus by remember { mutableStateOf<String?>(null) }
+    val transferBusy = transferStatus != null
+
+    val startExport: (SavedTransfer.Scope) -> Unit = { exportScope ->
+        exportMenuOpen = false
+        val (fileName, mime) = SavedTransfer.suggestedExportFile(exportScope)
+        activity.createDocumentUri(fileName, mime) { uri ->
+            if (uri == null) return@createDocumentUri
+            transferStatus = when (exportScope) {
+                SavedTransfer.Scope.BOOKMARKS -> "Exporting bookmarks…".t
+                SavedTransfer.Scope.READING, SavedTransfer.Scope.READING_HTML -> "Exporting reading list…".t
+                SavedTransfer.Scope.OFFLINE -> "Exporting offline pages…".t
+                SavedTransfer.Scope.ALL -> "Exporting all saved data…".t
+            }
+            scope.launch(Dispatchers.IO) {
+                val res = runCatching {
+                    val out = activity.contentResolver.openOutputStream(uri) ?: error("Cannot open output stream")
+                    out.use { stream ->
+                        SavedTransfer.exportToStream(activity, exportScope, stream) { done, total, label ->
+                            val text = if (total > 0) "$label ($done/$total)" else label
+                            activity.runOnUiThread { transferStatus = text }
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    transferStatus = null
+                    res.onSuccess {
+                        val msg = when (exportScope) {
+                            SavedTransfer.Scope.BOOKMARKS -> "Bookmarks exported".t
+                            SavedTransfer.Scope.READING, SavedTransfer.Scope.READING_HTML -> "Reading list exported".t
+                            SavedTransfer.Scope.OFFLINE -> "Offline pages exported".t
+                            SavedTransfer.Scope.ALL -> "All saved data exported".t
+                        }
+                        Browser.host?.snack(msg)
+                    }.onFailure {
+                        Browser.host?.snack("Couldn't save the file".t)
+                    }
+                }
+            }
+        }
+    }
+
+    val startImport: () -> Unit = {
+        val defaultScope = when (tabIdx) {
+            1 -> SavedTransfer.Scope.READING
+            2 -> SavedTransfer.Scope.OFFLINE
+            else -> SavedTransfer.Scope.BOOKMARKS
+        }
+        activity.pickDocumentUri(arrayOf("text/html", "application/zip", "application/octet-stream", "*/*")) { uri ->
+            if (uri == null) return@pickDocumentUri
+            val hint = activity.displayNameOf(uri)
+            transferStatus = "Importing…".t
+            scope.launch(Dispatchers.IO) {
+                val res = runCatching {
+                    val input = activity.contentResolver.openInputStream(uri) ?: error("Cannot open input stream")
+                    input.use { stream ->
+                        SavedTransfer.importFromStream(activity, stream, defaultScope, hint) { _, label ->
+                            activity.runOnUiThread { transferStatus = label }
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    transferStatus = null
+                    res.onSuccess { result ->
+                        Browser.host?.snack(result.summaryMessage())
+                    }.onFailure {
+                        Browser.host?.snack("Couldn't read that file".t)
+                    }
+                }
+            }
+        }
+    }
 
     FullScreen(
         title = "Bookmarks & reading list".t,
         onBack = onBack,
         actions = {
             TextButton(
-                onClick = {
-                    activity.openBackup { bytes ->
-                        if (bytes == null) return@openBackup
-                        val html = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: return@openBackup
-                        val parsed = Saved.parse(html)
-                        if (parsed.isEmpty()) {
-                            Browser.host?.snack("No bookmarks found in that file".t)
-                        } else {
-                            val added = Saved.import(parsed)
-                            Browser.host?.snack(
-                                when (added) {
-                                    0 -> "Those bookmarks are already saved".t
-                                    1 -> "Imported 1 bookmark".t
-                                    else -> "Imported %s bookmarks".t(added)
-                                },
-                            )
+                enabled = !transferBusy,
+                onClick = startImport,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("saved_import_button"),
+            ) { FitText("Import".t) }
+            if (hasAnySaved) {
+                Box {
+                    TextButton(
+                        enabled = !transferBusy,
+                        onClick = { exportMenuOpen = true },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("saved_export_button"),
+                    ) { FitText("Export".t) }
+                    DropdownMenu(
+                        expanded = exportMenuOpen,
+                        onDismissRequest = { exportMenuOpen = false },
+                    ) {
+                        when (tabIdx) {
+                            0 -> if (bookmarks.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Bookmarks (.html)".t) },
+                                    leadingIcon = { MIcon(Sym.Bookmark, null) },
+                                    onClick = { startExport(SavedTransfer.Scope.BOOKMARKS) },
+                                )
+                            }
+                            1 -> if (reading.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Reading list + articles (.zip)".t) },
+                                    leadingIcon = { MIcon(Sym.Description, null) },
+                                    onClick = { startExport(SavedTransfer.Scope.READING) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reading list (.html)".t) },
+                                    leadingIcon = { MIcon(Sym.Download, null) },
+                                    onClick = { startExport(SavedTransfer.Scope.READING_HTML) },
+                                )
+                            }
+                            2 -> if (archiveCount > 0) {
+                                DropdownMenuItem(
+                                    text = { Text("Offline pages (.zip)".t) },
+                                    leadingIcon = { MIcon(Sym.DownloadForOffline, null) },
+                                    onClick = { startExport(SavedTransfer.Scope.OFFLINE) },
+                                )
+                            }
                         }
-                    }
-                },
-                modifier = Modifier.testTag("saved_import_button"),
-            ) { Text("Import".t) }
-            if (bookmarks.isNotEmpty()) {
-                TextButton(
-                    onClick = {
-                        activity.saveTextFile(
-                            name = "bookmarks.html",
-                            mime = "text/html",
-                            text = Saved.html(bookmarks),
-                            done = "Bookmarks exported".t,
+                        DropdownMenuItem(
+                            text = { Text("Export all saved data (.zip)".t) },
+                            leadingIcon = { MIcon(Sym.Backup, null) },
+                            onClick = { startExport(SavedTransfer.Scope.ALL) },
                         )
-                    },
-                    modifier = Modifier.testTag("saved_export_button"),
-                ) { Text("Export".t) }
+                    }
+                }
             }
         },
     ) {
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            // Connected expressive toggle pair: Bookmarks / Reading list
+            transferStatus?.let { status ->
+                Surface(
+                    shape = RoundedCornerShape(rd(20.dp)),
+                    color = cs.primaryContainer.glassy,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("saved_transfer_progress"),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(status, style = MaterialTheme.typography.labelMedium, color = cs.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            // Connected expressive toggle trio: Bookmarks / Reading / Offline
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
+                val archiveCount = PageArchive.items.size
                 val labels = listOf(
-                    if (bookmarks.isEmpty()) "Bookmarks".t else "${"Bookmarks".t} (${bookmarks.size})",
-                    if (reading.isEmpty()) "Reading list".t else "${"Reading list".t} (${reading.size})",
+                    "Bookmarks".t,
+                    "Reading".t,
+                    if (archiveCount > 0) "${"Offline".t} ($archiveCount)" else "Offline".t,
                 )
                 labels.forEachIndexed { idx, label ->
                     ToggleButton(
                         checked = tabIdx == idx,
                         onCheckedChange = { tabIdx = idx },
-                        shapes = if (idx == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        else ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                        modifier = Modifier.weight(1f).testTag(if (idx == 0) "saved_tab_bookmarks" else "saved_tab_reading"),
+                        shapes = when (idx) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(
+                            when (idx) {
+                                0 -> "saved_tab_bookmarks"
+                                1 -> "saved_tab_reading"
+                                else -> "saved_tab_offline"
+                            },
+                        ),
                     ) {
-                        MIcon(if (idx == 0) Sym.Bookmark else Sym.Description, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
                         FitText(label)
                     }
                 }
@@ -504,7 +656,7 @@ fun SavedScreen(
             // Search bar
             Surface(
                 shape = CircleShape,
-                color = cs.surfaceContainerHigh,
+                color = cs.surfaceContainerHigh.glassy,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(52.dp),
             ) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -513,7 +665,11 @@ fun SavedScreen(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                if (tabIdx == 0) "Search bookmarks…".t else "Search reading list…".t,
+                                when (tabIdx) {
+                                    0 -> "Search bookmarks…".t
+                                    1 -> "Search reading list…".t
+                                    else -> "Search offline pages…".t
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = cs.onSurfaceVariant,
                             )
@@ -540,50 +696,163 @@ fun SavedScreen(
             val q = query.trim()
             AnimatedContent(tabIdx, label = "saved_tab") { currentTab ->
                 if (currentTab == 0) {
-                    val filtered = if (q.isEmpty()) bookmarks else bookmarks.filter {
-                        it.title.contains(q, true) || it.url.contains(q, true) || it.folder.contains(q, true)
+                    val allFolders = Saved.folders()
+                    val filtered = bookmarks.filter { item ->
+                        val matchesQuery = q.isEmpty() || item.title.contains(q, true) || item.url.contains(q, true) || item.folder.contains(q, true)
+                        val matchesFolder = when (selectedFolder) {
+                            null -> true
+                            "" -> item.folder.isEmpty()
+                            else -> item.folder.equals(selectedFolder, ignoreCase = true)
+                        }
+                        matchesQuery && matchesFolder
                     }
-                    if (filtered.isEmpty()) {
+                    Column(Modifier.fillMaxSize()) {
+                        if (allFolders.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            ) {
+                                item(key = "f_all") {
+                                    FilterChip(
+                                        selected = selectedFolder == null,
+                                        onClick = { selectedFolder = null },
+                                        label = { Text("All".t, maxLines = 1) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                                if (bookmarks.any { it.folder.isEmpty() }) {
+                                    item(key = "f_unfiled") {
+                                        FilterChip(
+                                            selected = selectedFolder == "",
+                                            onClick = { selectedFolder = "" },
+                                            label = { Text("Unfiled".t, maxLines = 1) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        )
+                                    }
+                                }
+                                items(allFolders, key = { "f_$it" }) { f ->
+                                    FilterChip(
+                                        selected = selectedFolder?.equals(f, true) == true,
+                                        onClick = { selectedFolder = f },
+                                        label = { Text(f, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (filtered.isEmpty()) {
+                            SavedEmptyState(
+                                icon = Sym.Bookmark,
+                                title = if (q.isEmpty()) "No bookmarks yet".t else "No matching bookmarks".t,
+                                subtitle = if (q.isEmpty()) "Save any page from the menu's Add to… button, or import a bookmarks.html file from another browser.".t else "Try a different search word.".t,
+                            )
+                        } else {
+                            val groups = filtered.groupBy { it.folder }
+                            val folderOrder = buildList {
+                                if (groups.containsKey("")) add("")
+                                addAll(groups.keys.filter { it.isNotEmpty() }.sortedBy { it.lowercase() })
+                            }
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                folderOrder.forEach { folder ->
+                                    val list = groups.getValue(folder)
+                                    if (folder.isNotEmpty() || folderOrder.size > 1) {
+                                        item(key = "hdr_$folder") {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                SectionLabel(folder.ifEmpty { "Bookmarks".t }, Modifier.weight(1f))
+                                                if (folder.isNotEmpty()) {
+                                                    IconButton(onClick = { renameTarget = folder }) {
+                                                        MIcon(Sym.Edit, "Rename folder".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    itemsIndexed(list, key = { _, it -> "bm_${it.url}_${it.at}" }) { idx, item ->
+                                        SavedItemRow(
+                                            item = item,
+                                            index = idx,
+                                            count = list.size,
+                                            onOpen = { onOpenTab(item.url) },
+                                            trailing = {
+                                                IconButton(onClick = { editing = item }) {
+                                                    MIcon(Sym.Edit, "Edit bookmark".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                                                }
+                                                IconButton(onClick = {
+                                                    Saved.remove(item)
+                                                    Browser.host?.snack("Bookmark removed".t, "Undo".t) { Saved.restore(item) }
+                                                }) {
+                                                    MIcon(Sym.Delete, "Remove".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (currentTab == 2) {
+                    val archives = PageArchive.items.filter {
+                        q.isEmpty() || it.title.contains(q, true) || it.host.contains(q, true) || it.url.contains(q, true)
+                    }
+                    if (archives.isEmpty()) {
                         SavedEmptyState(
-                            icon = Sym.Bookmark,
-                            title = if (q.isEmpty()) "No bookmarks yet".t else "No matching bookmarks".t,
-                            subtitle = if (q.isEmpty()) "Save any page from the menu's Add to… button, or import a bookmarks.html file from another browser.".t else "Try a different search word.".t,
+                            icon = Sym.DownloadForOffline,
+                            title = if (q.isEmpty()) "No offline pages yet".t else "No matching offline pages".t,
+                            subtitle = "Save any web page as a single-file HTML snapshot from Add to… to read it offline or share it.".t,
                         )
                     } else {
-                        val groups = filtered.groupBy { it.folder }
-                        val folderOrder = buildList {
-                            if (groups.containsKey("")) add("")
-                            addAll(groups.keys.filter { it.isNotEmpty() }.sortedBy { it.lowercase() })
-                        }
                         LazyColumn(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            folderOrder.forEach { folder ->
-                                val list = groups.getValue(folder)
-                                if (folder.isNotEmpty() || folderOrder.size > 1) {
-                                    item(key = "hdr_$folder") {
-                                        SectionLabel(folder.ifEmpty { "Bookmarks".t })
+                            item(key = "arch_summary") {
+                                SectionLabel("${"Saved snapshots".t} (${PageArchive.formatSize(PageArchive.totalBytes())})")
+                            }
+                            itemsIndexed(archives, key = { _, a -> "arch_${a.id}" }) { idx, entry ->
+                                Surface(
+                                    onClick = {
+                                        PageArchive.openOffline(activity, entry)
+                                        onBack()
+                                    },
+                                    shape = segmentShape(idx, archives.size),
+                                    color = cs.surfaceContainerHigh.glassy,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                ) {
+                                    Row(
+                                        Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Favicon(
+                                            entry.host.takeIf { it.isNotBlank() }?.let { Net.faviconFor(it) },
+                                            entry.host.ifBlank { entry.title },
+                                            38.dp,
+                                            container = cs.surfaceContainerHighest,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${entry.host.ifBlank { entry.url }} · ${PageArchive.formatSize(entry.sizeBytes)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(onClick = { PageArchive.share(activity, entry) }) {
+                                            MIcon(Sym.Share, "Share offline page".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                                        }
+                                        IconButton(onClick = {
+                                            PageArchive.delete(entry)
+                                            Browser.host?.snack("Offline page deleted".t)
+                                        }) {
+                                            MIcon(Sym.Delete, "Delete".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                                        }
                                     }
-                                }
-                                itemsIndexed(list, key = { _, it -> "bm_${it.url}_${it.at}" }) { idx, item ->
-                                    SavedItemRow(
-                                        item = item,
-                                        index = idx,
-                                        count = list.size,
-                                        onOpen = { onOpenTab(item.url) },
-                                        trailing = {
-                                            IconButton(onClick = { editing = item }) {
-                                                MIcon(Sym.Edit, "Edit bookmark".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                                            }
-                                            IconButton(onClick = {
-                                                Saved.remove(item)
-                                                Browser.host?.snack("Bookmark removed".t, "Undo".t) { Saved.restore(item) }
-                                            }) {
-                                                MIcon(Sym.Delete, "Remove".t, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                                            }
-                                        },
-                                    )
                                 }
                             }
                         }
@@ -694,6 +963,37 @@ fun SavedScreen(
                 }
             }
         }
+    }
+
+    renameTarget?.let { oldFolder ->
+        var newName by remember(oldFolder) { mutableStateOf(oldFolder) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename folder".t) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Folder name".t) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(rd(18.dp)),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        Saved.renameFolder(oldFolder, newName)
+                        if (selectedFolder?.equals(oldFolder, true) == true) {
+                            selectedFolder = newName.trim().ifEmpty { "" }
+                        }
+                        renameTarget = null
+                    },
+                ) { Text("Save".t) }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel".t) } },
+            properties = arkDialogProperties(),
+        )
     }
 }
 

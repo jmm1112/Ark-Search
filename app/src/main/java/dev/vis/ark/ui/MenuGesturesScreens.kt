@@ -80,9 +80,9 @@ object MenuLayout {
     val GRID = listOf(
         "agent", "downloads", "media", "settings",
         "history", "home", "addons", "print",
-        "reader", "hide", "pdf", "reopen",
+        "reader", "hide", "pdf", "screenshot",
         "add", "saved", "lock", "exit",
-        "local_media", "batch_playlist", "duplicate", "private",
+        "local_media", "reopen", "duplicate", "private",
     )
     val QUICK_TOOLS = listOf("summarize", "pin", "find", "share")
 
@@ -126,7 +126,14 @@ object MenuLayout {
     fun parse(raw: String, defaults: List<String>, allowed: Set<String>): List<String> {
         if (raw == "-") return emptyList()
         if (raw.isBlank()) return defaults.filter { it in allowed }
-        return raw.split(',').map { it.trim() }.filter { it in allowed }.distinct()
+        return raw.split(',')
+            .map { id ->
+                val trimmed = id.trim()
+                // Migrate legacy standalone "batch_playlist" slot cleanly to "screenshot" (merged into Ark Downloader).
+                if (trimmed == "batch_playlist") "screenshot" else trimmed
+            }
+            .filter { it in allowed }
+            .distinct()
     }
 
     fun rows(allowed: Set<String> = ALL.toSet()): List<String> = parse(Prefs.menuRows, ROWS, allowed)
@@ -197,7 +204,7 @@ object MenuLayout {
         "pin" -> "Pin".t
         "find" -> "Find".t
         "share" -> "Share".t
-        "batch_playlist" -> "Link & playlist".t
+        "screenshot" -> "Screenshot".t
         "local_media" -> "Local media".t
         else -> id
     }
@@ -229,7 +236,7 @@ object MenuLayout {
         "pin" -> Sym.PushPin
         "find" -> Sym.FindInPage
         "share" -> Sym.Share
-        "batch_playlist" -> Sym.ViewList
+        "screenshot" -> Sym.CameraAlt
         "local_media" -> Sym.PlayArrow
         else -> Sym.Widgets
     }

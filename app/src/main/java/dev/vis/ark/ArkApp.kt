@@ -25,6 +25,8 @@ class ArkApp : Application() {
         // its own thread while the window is being set up, instead of after it.
         Prefs.init(this)
         Lang.apply(this)
+        dev.vis.ark.data.PageArchive.init(this)
+        runCatching { dev.vis.ark.browser.ProxyConfig.apply() }
         dev.vis.ark.data.Profiles.load()
         dev.vis.ark.security.WindowSecurityPolicy.installGlobalActivityGuard(this)
         HistoryStore.init(this)

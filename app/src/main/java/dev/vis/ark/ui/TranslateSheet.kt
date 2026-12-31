@@ -459,7 +459,7 @@ private fun TranslateLanguagePicker(
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(36.dp).testTag("translate_language_search_clear"),
+                        modifier = Modifier.testTag("translate_language_search_clear"),
                     ) {
                         MIcon(Sym.Close, "Clear".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                     }

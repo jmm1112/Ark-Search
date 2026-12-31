@@ -6,28 +6,42 @@ import android.util.Base64
 import dev.vis.ark.t
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.security.SecureRandom
 import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
+import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Settings › Backup: one file, locked with a password, holding settings, profiles, spaces and pins, the
- * addresses of open tabs, history, and saved passwords, cards and addresses. Website cookies and sign-ins
- * aren't in it. The password never leaves the phone and can't be recovered: without it the file is noise.
+ * Settings › Backup: one password-locked file holding settings, bookmarks, reading list
+ * (including cached [OfflineReader] article snapshots), offline pages ([PageArchive]),
+ * profiles, spaces, pins, open tabs, history, and saved passwords, cards, and addresses.
+ * Website cookies and sign-ins aren't in it. The password never leaves the phone and can't
+ * be recovered: without it the file is noise.
  *
- * File: "ARKB" 1 · salt (16) · iv (12) · AES-256-GCM(gzip(JSON)), the key derived with PBKDF2-SHA256.
+ * - v2 (current): "ARKB" 2 · salt (16) · iv (12) · AES-256-GCM(ZIP: backup.json, reader/, pages/)
+ *   Streamed in 16 KB chunks so large offline archives never blow up memory.
+ * - v1 (legacy restore): "ARKB" 1 · salt (16) · iv (12) · AES-256-GCM(gzip(JSON))
  */
 object Backup {
-    private val MAGIC = byteArrayOf('A'.code.toByte(), 'R'.code.toByte(), 'K'.code.toByte(), 'B'.code.toByte(), 1)
+    private val MAGIC_V1 = byteArrayOf('A'.code.toByte(), 'R'.code.toByte(), 'K'.code.toByte(), 'B'.code.toByte(), 1)
+    private val MAGIC_V2 = byteArrayOf('A'.code.toByte(), 'R'.code.toByte(), 'K'.code.toByte(), 'B'.code.toByte(), 2)
     private const val ROUNDS = 210_000
+    private const val BUF_SIZE = 16 * 1024
 
     private fun <T> onMain(f: () -> T): T? {
         var r: T? = null
@@ -46,9 +60,64 @@ object Backup {
 
     private fun tabsFile(ctx: Context, profile: Int) = AtomicFile(File(File(ctx.filesDir, Profiles.sessionDir(profile)), "tabs.json"))
 
-    /** Builds the encrypted file. Blocking: call off the main thread (after Browser.saveNow). */
+    /** Builds the encrypted backup into memory (convenience wrapper around [exportToStream]). */
     fun export(ctx: Context, password: String): ByteArray {
-        Profiles.load(); Spaces.load()
+        val out = ByteArrayOutputStream()
+        exportToStream(ctx, password, out)
+        return out.toByteArray()
+    }
+
+    /**
+     * Streams a v2 AES-256-GCM encrypted backup ZIP directly to [out] using bounded memory.
+     * Includes settings, bookmarks, reading list, cached [OfflineReader] snapshots,
+     * [PageArchive] offline HTML pages, vault, profiles, spaces, pins, tabs, and history.
+     */
+    fun exportToStream(
+        ctx: Context,
+        password: String,
+        out: OutputStream,
+        onProgress: (String) -> Unit = {},
+    ) {
+        onProgress("Collecting settings and vault…".t)
+        val metadata = buildMetadataJson(ctx)
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(password.toCharArray(), salt), GCMParameterSpec(128, iv))
+
+        val bufferedOut = BufferedOutputStream(out, BUF_SIZE)
+        bufferedOut.write(MAGIC_V2)
+        bufferedOut.write(salt)
+        bufferedOut.write(iv)
+        // Close ZipOutputStream -> CipherOutputStream (emits GCM tag) without closing caller's out prematurely.
+        val nonClosingOut = object : OutputStream() {
+            override fun write(b: Int) = bufferedOut.write(b)
+            override fun write(b: ByteArray, off: Int, len: Int) = bufferedOut.write(b, off, len)
+            override fun flush() = bufferedOut.flush()
+            override fun close() = bufferedOut.flush()
+        }
+        CipherOutputStream(nonClosingOut, cipher).use { cos ->
+            ZipOutputStream(BufferedOutputStream(cos, BUF_SIZE)).use { zip ->
+                zip.putNextEntry(ZipEntry("backup.json"))
+                zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+
+                SavedTransfer.writeRichOfflineToZip(
+                    ctx = ctx,
+                    zip = zip,
+                    includeReader = true,
+                    includePages = true,
+                    onProgress = { done, total, label ->
+                        onProgress(if (total > 0) "$label ($done/$total)" else label)
+                    },
+                )
+            }
+        }
+        bufferedOut.flush()
+    }
+
+    private fun buildMetadataJson(ctx: Context): JSONObject {
+        Profiles.load(); Spaces.load(); Saved.load()
         val profiles = JSONArray()
         Profiles.list.forEach { p ->
             val tabs = JSONArray()
@@ -89,19 +158,13 @@ object Backup {
             }
             profiles.put(po)
         }
-        val o = JSONObject()
+        return JSONObject()
             .put("ark", dev.vis.ark.BuildConfig.VERSION_NAME)
             .put("created", System.currentTimeMillis())
             .put("prefs", Prefs.exportAll())
             .put("vault", Vault.toJson())
             .put("playerPrefs", dev.vis.ark.player.PlayerPrefs.exportSyncJson(ctx))
             .put("profiles", profiles)
-        val plain = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(o.toString().toByteArray(Charsets.UTF_8)) } }.toByteArray()
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, key(password.toCharArray(), salt), GCMParameterSpec(128, iv))
-        return MAGIC + salt + iv + c.doFinal(plain)
     }
 
     internal fun resolveRestoreProfileId(matchedId: Int?, addedId: Int?): Int? = matchedId ?: addedId
@@ -147,27 +210,111 @@ object Backup {
         val message: String,
         val skippedProfiles: List<String> = emptyList(),
         val failedPhotoProfiles: List<String> = emptyList(),
+        val readerRestored: Int = 0,
+        val offlineRestored: Int = 0,
     )
 
     /**
-     * Restores a backup: settings are replaced, passwords and history are merged, and the backed-up tabs are
-     * added to each profile's tabs. Blocking; Ark restarts afterwards. Returns a short summary.
+     * Restores a backup: settings are replaced, passwords and history are merged, offline
+     * articles/pages are restored, and backed-up tabs are added to each profile.
      */
     fun restore(ctx: Context, data: ByteArray, password: String): String =
         restoreWithSummary(ctx, data, password).message
 
-    /** Same as [restore], returning structured skipped/failed profile lists so the UI can keep warnings visible. */
-    fun restoreWithSummary(ctx: Context, data: ByteArray, password: String): RestoreSummary {
-        if (data.size < MAGIC.size + 28 || !data.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) error("This isn't an Ark backup file".t)
-        var at = MAGIC.size
-        val salt = data.copyOfRange(at, at + 16); at += 16
-        val iv = data.copyOfRange(at, at + 12); at += 12
-        val plain = runCatching {
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, key(password.toCharArray(), salt), GCMParameterSpec(128, iv))
-            c.doFinal(data, at, data.size - at)
-        }.getOrElse { throw WrongPassword() }
-        val o = JSONObject(GZIPInputStream(ByteArrayInputStream(plain)).use { String(it.readBytes(), Charsets.UTF_8) })
+    /** Same as [restore], reading from an in-memory [ByteArray] (supports both v1 and v2). */
+    fun restoreWithSummary(ctx: Context, data: ByteArray, password: String): RestoreSummary =
+        restoreFromStream(ctx, ByteArrayInputStream(data), password)
+
+    /**
+     * Streaming restore supporting both legacy v1 (`ARKB\u0001`) and streaming v2 (`ARKB\u0002`).
+     * For v2, decrypts and authenticates the GCM tag to a private temp ZIP file BEFORE touching
+     * any user data, guaranteeing wrong passwords or tampered backups never cause partial restores.
+     */
+    fun restoreFromStream(
+        ctx: Context,
+        input: InputStream,
+        password: String,
+        onProgress: (String) -> Unit = {},
+    ): RestoreSummary {
+        val buffered = BufferedInputStream(input, BUF_SIZE)
+        val magic = ByteArray(5)
+        if (!readExact(buffered, magic)) error("This isn't an Ark backup file".t)
+        val salt = ByteArray(16)
+        val iv = ByteArray(12)
+        if (!readExact(buffered, salt) || !readExact(buffered, iv)) error("This isn't an Ark backup file".t)
+
+        return when {
+            magic.contentEquals(MAGIC_V1) -> {
+                onProgress("Decrypting backup…".t)
+                val cipherText = buffered.readBytes()
+                if (cipherText.size < 16) error("This isn't an Ark backup file".t)
+                val plain = runCatching {
+                    val c = Cipher.getInstance("AES/GCM/NoPadding")
+                    c.init(Cipher.DECRYPT_MODE, key(password.toCharArray(), salt), GCMParameterSpec(128, iv))
+                    c.doFinal(cipherText)
+                }.getOrElse { throw WrongPassword() }
+                val o = JSONObject(GZIPInputStream(ByteArrayInputStream(plain)).use { String(it.readBytes(), Charsets.UTF_8) })
+                restoreMetadataJson(ctx, o, readerRestored = 0, offlineRestored = 0)
+            }
+            magic.contentEquals(MAGIC_V2) -> {
+                val tmpZip = File(ctx.cacheDir, "ark_restore_${System.nanoTime()}.zip")
+                try {
+                    onProgress("Decrypting and verifying backup…".t)
+                    val c = Cipher.getInstance("AES/GCM/NoPadding")
+                    c.init(Cipher.DECRYPT_MODE, key(password.toCharArray(), salt), GCMParameterSpec(128, iv))
+                    runCatching {
+                        val inBuf = ByteArray(BUF_SIZE)
+                        FileOutputStream(tmpZip).buffered(BUF_SIZE).use { fos ->
+                            while (true) {
+                                val read = buffered.read(inBuf)
+                                if (read <= 0) break
+                                val dec = c.update(inBuf, 0, read)
+                                if (dec != null && dec.isNotEmpty()) fos.write(dec)
+                            }
+                            val tail = c.doFinal()
+                            if (tail != null && tail.isNotEmpty()) fos.write(tail)
+                        }
+                    }.getOrElse {
+                        runCatching { tmpZip.delete() }
+                        throw WrongPassword()
+                    }
+                    ZipFile(tmpZip).use { zip ->
+                        val metaEntry = zip.getEntry("backup.json") ?: error("This isn't an Ark backup file".t)
+                        val o = JSONObject(SavedTransfer.readZipTextBounded(zip, metaEntry, 64L * 1024L * 1024L))
+                        val (readerAdded, offlineAdded) = SavedTransfer.restoreRichOfflineFromZip(
+                            ctx = ctx,
+                            zip = zip,
+                            skipDuplicateOfflineUrl = true,
+                            bumpBackup = false,
+                            onProgress = { _, label -> onProgress(label) },
+                        )
+                        onProgress("Restoring settings and vault…".t)
+                        restoreMetadataJson(ctx, o, readerRestored = readerAdded, offlineRestored = offlineAdded)
+                    }
+                } finally {
+                    runCatching { tmpZip.delete() }
+                }
+            }
+            else -> error("This isn't an Ark backup file".t)
+        }
+    }
+
+    private fun readExact(input: InputStream, dst: ByteArray): Boolean {
+        var off = 0
+        while (off < dst.size) {
+            val r = input.read(dst, off, dst.size - off)
+            if (r <= 0) return false
+            off += r
+        }
+        return true
+    }
+
+    private fun restoreMetadataJson(
+        ctx: Context,
+        o: JSONObject,
+        readerRestored: Int,
+        offlineRestored: Int,
+    ): RestoreSummary {
         val backupCreatedAt = o.optLong("created", 0L)
 
         val restoredAtMs = System.currentTimeMillis()
@@ -180,6 +327,7 @@ object Backup {
                 Saved.reload()
                 Spaces.reload()
                 runCatching { dev.vis.ark.browser.Downloads.applyGlobalSpeedLimit(ctx, Prefs.downloadSpeedLimitKbps) }
+                runCatching { dev.vis.ark.browser.ProxyConfig.apply() }
                 if (!Prefs.downloadClipboardPrompt) {
                     runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
                 }
@@ -323,6 +471,8 @@ object Backup {
         val message = listOfNotNull(
             "settings".t,
             if (saved > 0) "%s saved passwords, cards and addresses".t(saved) else null,
+            if (readerRestored > 0) "%s offline articles".t(readerRestored) else null,
+            if (offlineRestored > 0) "%s offline pages".t(offlineRestored) else null,
             if (tabCount > 0) "%s tabs".t(tabCount) else null,
             "history".t,
             if (skippedProfiles.isNotEmpty()) "skipped %s (profile limit reached)".t(skippedProfiles.joinToString(", ")) else null,
@@ -332,6 +482,8 @@ object Backup {
             message = message,
             skippedProfiles = skippedProfiles.toList(),
             failedPhotoProfiles = failedPhotoProfiles.toList(),
+            readerRestored = readerRestored,
+            offlineRestored = offlineRestored,
         )
     }
 }

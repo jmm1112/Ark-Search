@@ -162,7 +162,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class Screen {
-    None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, Extensions, Passwords, Ai, SearchEngine, SecureDns, Backup, Summary, Sync, SyncedTabs,
+    None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, LocalVideos, Extensions, Passwords, Ai, SearchEngine, SecureDns, Proxy, Backup, Summary, Sync, SyncedTabs,
     Saved, CustomiseMenu, QuickTile, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog,
 }
 
@@ -213,6 +213,8 @@ fun SettingsScreen(
     var burnDialog by remember { mutableStateOf(false) }
     var appsDialog by remember { mutableStateOf(false) }
     var autoLockDialog by remember { mutableStateOf(false) }
+    var showKeyboardShortcuts by remember { mutableStateOf(false) }
+    var focusTimersDialog by remember { mutableStateOf(false) }
     var activeCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var toggleVersion by remember { mutableIntStateOf(0) }
@@ -398,26 +400,26 @@ fun SettingsScreen(
             val catScrollKeys = remember(cat, Prefs.forget) {
                 when (cat) {
                     SettingsCategory.APPEARANCE -> listOf("appearance_customisation", "appearance_hide_bar", "appearance_language")
-                    SettingsCategory.MENU_GESTURES -> listOf("menu_customise", "menu_gestures", "menu_tab_swipe", "menu_switcher_bottom", "menu_recent_bottom")
+                    SettingsCategory.MENU_GESTURES -> listOf("menu_customise", "menu_gestures", "menu_tab_swipe", "menu_switcher_bottom", "menu_recent_bottom", "menu_keyboard_shortcuts")
                     SettingsCategory.SEARCH -> listOf("search_engine", "search_suggestions", "search_auto_keyboard")
                     SettingsCategory.AD_BLOCKER -> listOf("ad_block_section_controls")
                     SettingsCategory.AI -> listOf("ai_section_controls")
                     SettingsCategory.PRIVACY_SECURITY -> buildList {
                         add("sec_privacy"); add("priv_etp"); add("priv_https"); add("priv_gpc")
-                        add("priv_safe_browsing"); add("priv_dns"); add("priv_screenshots")
+                        add("priv_safe_browsing"); add("priv_dns"); add("priv_proxy"); add("priv_screenshots")
                         add("sec_forget"); add("priv_forget")
                         if (Prefs.forget) { add("priv_fire_ask"); add("priv_fireproof"); add("priv_forget_now") }
                         add("app_lock_group")
                     }
                     SettingsCategory.TABS_SITES -> listOf(
                         "sec_tabs", "tabs_sleep", "tabs_sleep_info", "tabs_close_after", "tabs_preconnect", "tabs_keep_position", "tabs_recent_first",
-                        "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore",
+                        "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore", "sites_focus_timers",
                     )
                     SettingsCategory.DOWNLOADS -> listOf(
                         "downloads_open", "downloads_settings_content",
                     )
                     SettingsCategory.DATA_SYNC -> listOf(
-                        "sec_stuff", "data_saved", "data_passwords", "data_history", "data_addons", "data_webapps",
+                        "sec_stuff", "data_saved", "data_passwords", "data_history", "data_addons", "data_webapps", "data_local_video",
                         "sec_sync", "data_sync", "sec_backup", "data_backup",
                     )
                     SettingsCategory.ADVANCED_ABOUT -> listOf(
@@ -475,7 +477,7 @@ fun SettingsScreen(
                                     "Customise menu".t,
                                     "Choose what appears in the main menu and under More".t,
                                     0,
-                                    5,
+                                    6,
                                     modifier = Modifier.testTag("settings_customise_menu_row").settingsPulseHighlight("menu_customise"),
                                 ) { onOpen(Screen.CustomiseMenu) }
                             }
@@ -484,7 +486,7 @@ fun SettingsScreen(
                                     "Gestures".t,
                                     "Bottom bar swipes and long-press actions".t,
                                     1,
-                                    5,
+                                    6,
                                     modifier = Modifier.testTag("settings_gestures_row").settingsPulseHighlight("menu_gestures"),
                                 ) { onOpen(Screen.Gestures) }
                             }
@@ -494,7 +496,7 @@ fun SettingsScreen(
                                     "Swipe tabs sideways to close".t,
                                     swipeCloses,
                                     2,
-                                    5,
+                                    6,
                                     if (swipeCloses) "Swiping a tab left or right in the switcher closes it".t else "Swiping sideways in the switcher flips between Tabs and Private".t,
                                     modifier = Modifier.testTag("settings_tab_swipe_toggle").settingsPulseHighlight("menu_tab_swipe"),
                                 ) { Prefs.tabSwipe = if (it) 0 else 1 }
@@ -504,7 +506,7 @@ fun SettingsScreen(
                                     "Tab switcher controls at the bottom".t,
                                     Prefs.switcherBottom,
                                     3,
-                                    5,
+                                    6,
                                     "Keep Tabs, Private, Spaces and Search within thumb reach".t,
                                     modifier = Modifier.testTag("settings_switcher_bottom_toggle").settingsPulseHighlight("menu_switcher_bottom"),
                                 ) { Prefs.switcherBottom = it }
@@ -514,10 +516,19 @@ fun SettingsScreen(
                                     "Recent tabs at the bottom".t,
                                     Prefs.tabListBottom,
                                     4,
-                                    5,
+                                    6,
                                     "Place newest tabs near your thumb in List view".t,
                                     modifier = Modifier.testTag("settings_recent_tabs_bottom_toggle").settingsPulseHighlight("menu_recent_bottom"),
                                 ) { Prefs.tabListBottom = it }
+                            }
+                            item(key = "menu_keyboard_shortcuts") {
+                                ClickRow(
+                                    "Keyboard shortcuts".t,
+                                    "Hardware keyboard shortcuts for tabs, search and navigation".t,
+                                    5,
+                                    6,
+                                    modifier = Modifier.testTag("settings_keyboard_shortcuts_row").settingsPulseHighlight("menu_keyboard_shortcuts"),
+                                ) { showKeyboardShortcuts = true }
                             }
                         }
 
@@ -779,17 +790,18 @@ fun SettingsScreen(
 
                         SettingsCategory.PRIVACY_SECURITY -> {
                             item(key = "sec_privacy") { SectionLabel("Privacy".t) }
-                            item(key = "priv_etp") { ChoiceGroup("Tracking protection".t, listOf("Off".t, "Standard".t, "Strict".t), Prefs.etp, index = 0, count = 6, modifier = Modifier.settingsPulseHighlight("priv_etp")) { Prefs.etp = it; apply() } }
-                            item(key = "priv_https") { ToggleRow("HTTPS-only mode".t, Prefs.httpsOnly, 1, 6, "Upgrade every connection to HTTPS".t, modifier = Modifier.settingsPulseHighlight("priv_https")) { Prefs.httpsOnly = it; apply() } }
-                            item(key = "priv_gpc") { ToggleRow("Global Privacy Control".t, Prefs.gpc, 2, 6, "Tell sites not to sell or share your data".t, modifier = Modifier.settingsPulseHighlight("priv_gpc")) { Prefs.gpc = it; apply() } }
-                            item(key = "priv_safe_browsing") { ToggleRow("Safe Browsing".t, Prefs.safeBrowsing, 3, 6, "Warn about phishing and malware".t, modifier = Modifier.settingsPulseHighlight("priv_safe_browsing")) { Prefs.safeBrowsing = it; apply() } }
-                            item(key = "priv_dns") { ClickRow("Secure DNS (DNS over HTTPS)".t, Engine.dohName(), 4, 6, modifier = Modifier.settingsPulseHighlight("priv_dns")) { onOpen(Screen.SecureDns) } }
+                            item(key = "priv_etp") { ChoiceGroup("Tracking protection".t, listOf("Off".t, "Standard".t, "Strict".t), Prefs.etp, index = 0, count = 7, modifier = Modifier.settingsPulseHighlight("priv_etp")) { Prefs.etp = it; apply() } }
+                            item(key = "priv_https") { ToggleRow("HTTPS-only mode".t, Prefs.httpsOnly, 1, 7, "Upgrade every connection to HTTPS".t, modifier = Modifier.settingsPulseHighlight("priv_https")) { Prefs.httpsOnly = it; apply() } }
+                            item(key = "priv_gpc") { ToggleRow("Global Privacy Control".t, Prefs.gpc, 2, 7, "Tell sites not to sell or share your data".t, modifier = Modifier.settingsPulseHighlight("priv_gpc")) { Prefs.gpc = it; apply() } }
+                            item(key = "priv_safe_browsing") { ToggleRow("Safe Browsing".t, Prefs.safeBrowsing, 3, 7, "Warn about phishing and malware".t, modifier = Modifier.settingsPulseHighlight("priv_safe_browsing")) { Prefs.safeBrowsing = it; apply() } }
+                            item(key = "priv_dns") { ClickRow("Secure DNS (DNS over HTTPS)".t, Engine.dohName(), 4, 7, modifier = Modifier.settingsPulseHighlight("priv_dns")) { onOpen(Screen.SecureDns) } }
+                            item(key = "priv_proxy") { ClickRow("Proxy".t, dev.vis.ark.browser.ProxyConfig.summary(), 5, 7, modifier = Modifier.testTag("settings_proxy_row").settingsPulseHighlight("priv_proxy")) { onOpen(Screen.Proxy) } }
                             item(key = "priv_screenshots") {
                                 ToggleRow(
                                     "Screenshot restriction".t,
                                     Prefs.blockScreenshots,
-                                    5,
                                     6,
+                                    7,
                                     "Prevent screenshots, screen recordings, and screen sharing from capturing browser content".t,
                                     modifier = Modifier.testTag("settings_screenshot_restriction_toggle").settingsPulseHighlight("priv_screenshots"),
                                 ) { on ->
@@ -975,26 +987,43 @@ fun SettingsScreen(
                             }
 
                             item(key = "sec_sites") { SectionLabel("Sites".t) }
-                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, 0, 6, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
-                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, 1, 6, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
-                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = 2, count = 6, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
+                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, 0, 7, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
+                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, 1, 7, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
+                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = 2, count = 7, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
                             item(key = "sites_background_play") {
                                 ToggleRow(
                                     title = "Background playback".t,
                                     checked = Prefs.backgroundPlay,
                                     index = 3,
-                                    count = 6,
+                                    count = 7,
                                     subtitle = "Keep video and audio playing when switching tabs, locking the screen, or leaving Ark".t,
                                     modifier = Modifier.testTag("settings_background_play_toggle").settingsPulseHighlight("sites_background_play"),
                                 ) { Prefs.backgroundPlay = it; Browser.applyBackgroundPlay() }
                             }
-                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, 4, 6, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
+                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, 4, 7, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
                             item(key = "sites_restore") {
                                 ToggleRow(
-                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, 5, 6,
+                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, 5, 7,
                                     if (Prefs.forget) "Off while Forget everything when closed is on".t else null, enabled = !Prefs.forget,
                                     modifier = Modifier.settingsPulseHighlight("sites_restore"),
                                 ) { Prefs.restoreTabs = it }
+                            }
+                            item(key = "sites_focus_timers") {
+                                @Suppress("UNUSED_VARIABLE")
+                                val timerVer = dev.vis.ark.data.SiteTimers.version.intValue
+                                val limits = dev.vis.ark.data.SiteTimers.allLimits()
+                                val sub = when (limits.size) {
+                                    0 -> "No daily site limits set. Tap Focus timer in a site's page menu to add one.".t
+                                    1 -> "${limits[0].first} · ${dev.vis.ark.data.SiteTimers.formatDuration(limits[0].second * 60)}"
+                                    else -> "%s active site timers".t(limits.size)
+                                }
+                                ClickRow(
+                                    "Focus timer".t,
+                                    sub,
+                                    6,
+                                    7,
+                                    modifier = Modifier.testTag("settings_focus_timers_row").settingsPulseHighlight("sites_focus_timers"),
+                                ) { focusTimersDialog = true }
                             }
                         }
 
@@ -1024,7 +1053,7 @@ fun SettingsScreen(
                                     if (bm == 0 && rl == 0) "Save pages, organise folders, or import bookmarks.html".t
                                     else "$bm ${"bookmarks".t} · $rl ${"reading list".t}",
                                     0,
-                                    5,
+                                    6,
                                     modifier = Modifier.testTag("settings_saved_row"),
                                 ) { onOpen(Screen.Saved) }
                             }
@@ -1038,20 +1067,45 @@ fun SettingsScreen(
                                         else -> "%s saved passwords · passkeys · cards · addresses".t(n)
                                     },
                                     1,
-                                    5,
+                                    6,
                                 ) { onOpen(Screen.Passwords) }
                             }
                             item(key = "data_history") {
                                 var pages by remember { mutableStateOf<Int?>(null) }
                                 val hv = HistoryStore.version.intValue
                                 LaunchedEffect(hv) { pages = withContext(Dispatchers.IO) { runCatching { HistoryStore.count() }.getOrDefault(0) } }
-                                ClickRow("History".t, pages?.let { "%s pages".t(it) } ?: "Pages you've visited".t, 2, 5) { onOpen(Screen.History) }
+                                ClickRow("History".t, pages?.let { "%s pages".t(it) } ?: "Pages you've visited".t, 2, 6) { onOpen(Screen.History) }
                             }
-                            item(key = "data_addons") { ClickRow("Add-ons".t, "%s installed · uBlock Origin, Dark Reader…".t(Engine.extensions.size), 3, 5) { onOpen(Screen.Extensions) } }
+                            item(key = "data_addons") { ClickRow("Add-ons".t, "%s installed · uBlock Origin, Dark Reader…".t(Engine.extensions.size), 3, 6) { onOpen(Screen.Extensions) } }
                             item(key = "data_webapps") {
                                 dev.vis.ark.browser.WebApps.load()
                                 val n = dev.vis.ark.browser.WebApps.apps.size
-                                ClickRow("Installed web apps".t, if (n == 0) "Install a site from the menu when it offers an app".t else "%s installed".t(n), 4, 5, modifier = Modifier.settingsPulseHighlight("data_webapps")) { appsDialog = true }
+                                ClickRow("Installed web apps".t, if (n == 0) "Install a site from the menu when it offers an app".t else "%s installed".t(n), 4, 6, modifier = Modifier.settingsPulseHighlight("data_webapps")) { appsDialog = true }
+                            }
+                            item(key = "data_local_video") {
+                                val ctx = LocalContext.current
+                                val dlVideos = remember {
+                                    Downloads.all().count {
+                                        dev.vis.ark.player.PlayerUtils.classifyViewerKind(it.name, it.mime) ==
+                                            dev.vis.ark.player.MediaViewerKind.VIDEO
+                                    }
+                                }
+                                val linked = remember { dev.vis.ark.player.LocalMediaStore.getLinkedFolders(ctx).size }
+                                val sub = when {
+                                    dlVideos > 0 && linked > 0 -> "$dlVideos ${"downloaded".t} · $linked ${"folders".t}"
+                                    dlVideos > 0 -> "$dlVideos ${"downloaded".t} · ${"Offline video player".t}"
+                                    linked > 0 -> "$linked ${"linked folders".t} · ${"Offline video player".t}"
+                                    else -> "Play downloaded videos and device video folders".t
+                                }
+                                ClickRow(
+                                    "Local video".t,
+                                    sub,
+                                    5,
+                                    6,
+                                    modifier = Modifier
+                                        .testTag("settings_local_video_row")
+                                        .settingsPulseHighlight("data_local_video"),
+                                ) { onOpen(Screen.LocalVideos) }
                             }
 
                             item(key = "sec_sync") { SectionLabel("Sync & Transfer".t) }
@@ -1201,6 +1255,12 @@ fun SettingsScreen(
             },
             confirmButton = { TextButton(onClick = { autoLockDialog = false }) { Text("Cancel".t) } },
         )
+    }
+    if (showKeyboardShortcuts) {
+        KeyboardShortcutsDialog(onDismiss = { showKeyboardShortcuts = false })
+    }
+    if (focusTimersDialog) {
+        FocusTimersManagerDialog(onDismiss = { focusTimersDialog = false })
     }
 }
 

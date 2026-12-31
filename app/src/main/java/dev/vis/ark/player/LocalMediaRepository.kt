@@ -209,6 +209,27 @@ object LocalMediaUtils {
         )
     }
 
+    /** Removes an entry with the given URI immediately from an in-memory [LocalMediaSnapshot]. */
+    fun removeSnapshotEntryUri(
+        snapshot: LocalMediaSnapshot,
+        uri: String,
+    ): LocalMediaSnapshot {
+        fun removeFrom(list: List<LocalMediaEntry>): List<LocalMediaEntry> =
+            list.filterNot { it.item.uri == uri }
+        val removedEntries = (snapshot.videos + snapshot.audio + snapshot.photos).filter { it.item.uri == uri }
+        val updatedCounts = snapshot.folderCounts.toMutableMap()
+        removedEntries.forEach { entry ->
+            val current = updatedCounts[entry.folderKey] ?: return@forEach
+            if (current <= 1) updatedCounts.remove(entry.folderKey) else updatedCounts[entry.folderKey] = current - 1
+        }
+        return snapshot.copy(
+            videos = removeFrom(snapshot.videos),
+            audio = removeFrom(snapshot.audio),
+            photos = removeFrom(snapshot.photos),
+            folderCounts = updatedCounts,
+        )
+    }
+
     fun encodePlaylists(playlists: List<LocalMediaPlaylist>): String {
         val arr = JSONArray()
         playlists.forEach { pl ->
@@ -540,6 +561,61 @@ object LocalMediaActions {
         PlayerPrefs.remapMediaUri(ctx, oldUri, newUriStr)
         return LocalMediaRenameResult.Renamed(oldUri = oldUri, newUri = newUriStr, newName = targetName)
     }
+
+    suspend fun deleteEntry(ctx: Context, entry: LocalMediaEntry): Boolean =
+        deleteItem(ctx, entry.item)
+
+    suspend fun deleteItem(ctx: Context, item: PlayerItem): Boolean {
+        val targetUri = item.uri
+        if (targetUri.isBlank()) return false
+
+        val dlMatch = withContext(Dispatchers.Main.immediate) {
+            Downloads.all().firstOrNull {
+                (item.downloadId != null && it.id == item.downloadId) || it.uri == targetUri
+            }
+        }
+
+        val sourceUri = dlMatch?.uri ?: targetUri
+        val cachedRepaired = withContext(Dispatchers.IO) {
+            VideoSeekRepair.findCachedRepairedFile(ctx, targetUri, item.size)
+        }
+        val deleted = withContext(Dispatchers.IO) {
+            Downloads.deleteStoredFile(ctx, sourceUri)
+        }
+        if (!deleted) return false
+
+        if (cachedRepaired != null) {
+            withContext(Dispatchers.IO) { runCatching { cachedRepaired.delete() } }
+        } else {
+            withContext(Dispatchers.IO) {
+                VideoSeekRepair.deleteCachedRepairedFile(ctx, targetUri, item.size)
+            }
+        }
+        if (dlMatch != null) {
+            withContext(Dispatchers.Main.immediate) {
+                Downloads.remove(ctx, dlMatch, deleteFile = false)
+            }
+        }
+        LocalMediaThumbnails.remove(targetUri)
+        PlayerPrefs.removeMediaUri(ctx, targetUri)
+        return true
+    }
+
+    fun isDownloadItem(item: PlayerItem): Boolean =
+        item.downloadId != null || Downloads.all().any { it.uri == item.uri }
+
+    fun canAttemptDelete(ctx: Context, item: PlayerItem): Boolean {
+        if (isDownloadItem(item)) return true
+        val uri = runCatching { Uri.parse(item.uri) }.getOrNull() ?: return false
+        return uri.scheme.equals("file", ignoreCase = true) || DocumentsContract.isDocumentUri(ctx, uri)
+    }
+
+    fun deleteFailureMessage(isDownload: Boolean): String =
+        if (!isDownload) {
+            "Couldn't delete. Re-add this folder to allow file changes."
+        } else {
+            "Couldn't delete file"
+        }
 }
 
 /** Shared memory cache for lazy video/photo/audio thumbnails loaded off the main thread. */
@@ -549,6 +625,10 @@ object LocalMediaThumbnails {
     }
 
     fun get(uri: String): Bitmap? = cache.get(uri)
+
+    fun remove(uri: String) {
+        cache.remove(uri)
+    }
 
     fun remap(oldUri: String, newUri: String) {
         if (oldUri == newUri) return

@@ -1662,7 +1662,7 @@ object AgentRunner {
                 } ?: return false
                 Prefs.webTheme = idx; Engine.applySettings(); true
             }
-            "darken_sites" -> b?.let { Prefs.darkenSites = it; Engine.applyDarkReader(); true } ?: false
+            "darken_sites" -> b?.let { Engine.setDarkenSites(it); true } ?: false
             "auto_hide_bar" -> b?.let { Prefs.autoHideBar = it; true } ?: false
             "download_auto_rename_dupes" -> b?.let { Prefs.downloadAutoRenameDupes = it; true } ?: false
             "palette_style" -> listOf("balanced", "vibrant", "expressive").indexOf(v).takeIf { it >= 0 }

@@ -286,6 +286,7 @@ object Vault {
         val card = Card(if (i != null) cards[i].guid else UUID.randomUUID().toString(), name, digits, month, year)
         if (i != null) cards[i] = card else cards += card
         save()
+        if (Prefs.isReady) Prefs.lastBackupChanges += 1
         dev.vis.ark.sync.LocalSync.vaultChanged()
     }
 
@@ -293,6 +294,7 @@ object Vault {
         val removed = cards.firstOrNull { it.guid == guid } ?: return
         if (cards.removeAll { it.guid == guid }) {
             save()
+            if (Prefs.isReady) Prefs.lastBackupChanges += 1
             dev.vis.ark.sync.LocalSync.cardRemoved(removed.guid, removed.number)
         }
     }
@@ -304,12 +306,14 @@ object Vault {
         val a = Address(if (i != null) addresses[i].guid else UUID.randomUUID().toString(), clean)
         if (i != null) addresses[i] = a else addresses += a
         save()
+        if (Prefs.isReady) Prefs.lastBackupChanges += 1
         dev.vis.ark.sync.LocalSync.vaultChanged()
     }
 
     fun deleteAddress(guid: String) {
         if (addresses.removeAll { it.guid == guid }) {
             save()
+            if (Prefs.isReady) Prefs.lastBackupChanges += 1
             dev.vis.ark.sync.LocalSync.addressRemoved(guid)
         }
     }
@@ -338,11 +342,11 @@ object Vault {
     fun importCsv(text: String): Int {
         val rows = parseCsv(text).filter { r -> r.any { it.isNotBlank() } }
         if (rows.size < 2) return 0
-        val head = rows[0].map { it.trim().lowercase() }
+        val head = rows[0].map { it.trim().lowercase().removePrefix("\uFEFF") }
         fun col(vararg names: String) = names.firstNotNullOfOrNull { n -> head.indexOf(n).takeIf { it >= 0 } }
-        val url = col("url", "login_uri", "website", "origin", "hostname", "web site", "uri") ?: return 0
-        val user = col("username", "login_username", "user", "login", "email", "user name") ?: return 0
-        val pass = col("password", "login_password", "pass") ?: return 0
+        val url = col("url", "login_uri", "website", "origin", "hostname", "web site", "uri", "site") ?: return 0
+        val user = col("username", "login_username", "user", "login", "email", "user name", "account") ?: return 0
+        val pass = col("password", "login_password", "pass", "secret") ?: return 0
         val realm = col("httprealm")
         val action = col("formactionorigin")
         var n = 0
@@ -352,19 +356,24 @@ object Vault {
             if (u.isBlank() || p.isEmpty()) continue
             val origin = runCatching {
                 val uri = android.net.Uri.parse(if ("://" in u) u else "https://$u")
-                "${uri.scheme}://${uri.authority}"
+                if (uri.authority.isNullOrBlank()) null else "${uri.scheme ?: "https"}://${uri.authority}"
             }.getOrNull() ?: continue
-            val idx = logins.indexOfFirst { it.host == hostOf(origin) && it.username == r.getOrNull(user).orEmpty() }
+            val uname = r.getOrNull(user).orEmpty()
+            val idx = logins.indexOfFirst { it.host == hostOf(origin) && it.username == uname }
             val now = System.currentTimeMillis()
             val l = Login(
                 if (idx >= 0) logins[idx].guid else UUID.randomUUID().toString(), origin,
                 action?.let { r.getOrNull(it) }?.ifBlank { null }, realm?.let { r.getOrNull(it) }?.ifBlank { null },
-                r.getOrNull(user).orEmpty(), p, now, now,
+                uname, p, now, now,
             )
             if (idx >= 0) logins[idx] = l else logins += l
             n++
         }
-        if (n > 0) save()
+        if (n > 0) {
+            save()
+            if (Prefs.isReady) Prefs.lastBackupChanges += n
+            dev.vis.ark.sync.LocalSync.vaultChanged()
+        }
         return n
     }
 

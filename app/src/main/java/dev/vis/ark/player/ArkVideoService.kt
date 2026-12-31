@@ -565,6 +565,36 @@ object ArkVideoHub {
         loadIndex(index, autoPlay = true)
     }
 
+    /**
+     * Removes [uri] from the active video queue. Returns true when the queue is now empty
+     * (and playback was stopped and cleared), false when another video remains.
+     */
+    fun removeUriFromQueue(uri: String): Boolean {
+        val cur = _state.value
+        val idx = cur.queue.indexOfFirst { it.uri == uri }
+        if (idx < 0) return false
+        val updated = cur.queue.toMutableList().apply { removeAt(idx) }
+        if (updated.isEmpty()) {
+            stopAndClear()
+            return true
+        }
+        val wasCurrent = cur.currentIndex == idx || cur.currentItem?.uri == uri
+        val nextIdx = when {
+            wasCurrent -> idx.coerceAtMost(updated.lastIndex)
+            idx < cur.currentIndex -> (cur.currentIndex - 1).coerceAtLeast(0)
+            else -> cur.currentIndex.coerceAtMost(updated.lastIndex)
+        }
+        _state.value = cur.copy(
+            queue = updated,
+            currentIndex = nextIdx,
+        )
+        if (wasCurrent) {
+            loadIndex(nextIdx, autoPlay = cur.isPlaying)
+            appCtx?.let { syncVideoMediaSession(it) }
+        }
+        return false
+    }
+
     private fun loadIndex(index: Int, autoPlay: Boolean) {
         val p = playerRef ?: return
         val q = _state.value.queue

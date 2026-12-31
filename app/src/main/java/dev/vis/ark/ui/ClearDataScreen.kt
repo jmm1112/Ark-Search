@@ -253,7 +253,7 @@ fun ClearDataScreen(onBack: () -> Unit, isActive: Boolean = true) {
             Spacer(Modifier.height(14.dp))
             Surface(
                 shape = RoundedCornerShape(rd(24.dp)),
-                color = cs.surfaceContainerLow,
+                color = cs.surfaceContainerLow.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
@@ -281,7 +281,7 @@ fun ClearDataScreen(onBack: () -> Unit, isActive: Boolean = true) {
             ) {
                 MIcon(Sym.DeleteSweep, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (clearing) "Clearing…".t else "Clear data".t)
+                FitText(if (clearing) "Clearing…".t else "Clear data".t)
             }
         }
     }
@@ -335,7 +335,7 @@ private fun ClearCategoryRow(
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = segmentShape(index, count),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)

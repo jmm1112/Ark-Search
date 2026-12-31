@@ -69,11 +69,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import dev.vis.ark.t
+import dev.vis.ark.ui.AlertDialog
 import dev.vis.ark.ui.ArkDropdownMenu
 import dev.vis.ark.ui.FitText
 import dev.vis.ark.ui.MIcon
 import dev.vis.ark.ui.Sym
+import dev.vis.ark.ui.arkDialogProperties
 import dev.vis.ark.ui.arkPopupProperties
 import dev.vis.ark.ui.rd
 import dev.vis.ark.ui.segmentShape
@@ -96,6 +101,7 @@ internal fun VideosTabContent(
     onOpenAddFolder: () -> Unit,
     onToggleFavorite: (String) -> Unit,
     onRename: (LocalMediaEntry) -> Unit,
+    onDelete: (LocalMediaEntry) -> Unit,
     onPlayVideo: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -121,7 +127,7 @@ internal fun VideosTabContent(
                 ) {
                     Icon(PlayerIcons.Movie, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Open video".t, maxLines = 1)
+                    FitText("Open video".t)
                 }
                 Spacer(Modifier.weight(1f))
                 SortChipMenu(sort = sort, testTag = "local_media_videos_sort", onSelect = onSelectSort)
@@ -212,6 +218,7 @@ internal fun VideosTabContent(
                             onPlay = { onPlayVideo(listToShow, i) },
                             onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                             onRename = { onRename(entry) },
+                            onDelete = { onDelete(entry) },
                             onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                             onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                         )
@@ -247,6 +254,7 @@ internal fun AudioTabContent(
     onRequestAddToPlaylist: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onRename: (LocalMediaEntry) -> Unit,
+    onDelete: (LocalMediaEntry) -> Unit,
     onPlayQueue: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -376,6 +384,7 @@ internal fun AudioTabContent(
                                         onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
                                         onRemoveFromPlaylist = { onRemoveFromPlaylist(currentPlaylist.id, entry.item.uri) },
                                         onRename = { onRename(entry) },
+                                        onDelete = { onDelete(entry) },
                                         onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                         onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                     )
@@ -466,6 +475,7 @@ internal fun AudioTabContent(
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
                                     onRename = { onRename(entry) },
+                                    onDelete = { onDelete(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -495,6 +505,7 @@ internal fun AudioTabContent(
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
                                     onRename = { onRename(entry) },
+                                    onDelete = { onDelete(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -523,6 +534,7 @@ internal fun AudioTabContent(
                                     onToggleFavorite = { onToggleFavorite(entry.item.uri) },
                                     onAddToPlaylist = { onRequestAddToPlaylist(entry.item.uri) },
                                     onRename = { onRename(entry) },
+                                    onDelete = { onDelete(entry) },
                                     onShare = { ArkMediaViewer.shareItem(ctx, entry.item) },
                                     onOpenExternal = { ArkMediaViewer.openExternally(ctx, entry.item) },
                                 )
@@ -545,6 +557,7 @@ internal fun PhotosTabContent(
     onOpenQuickPicker: () -> Unit,
     onOpenAddFolder: () -> Unit,
     onRename: (LocalMediaEntry) -> Unit,
+    onDelete: (LocalMediaEntry) -> Unit,
     onOpenPhoto: (List<LocalMediaEntry>, Int) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -622,6 +635,7 @@ internal fun PhotosTabContent(
                                 onOpenPhoto(entries, idx)
                             },
                             onRename = onRename,
+                            onDelete = onDelete,
                         )
                         Spacer(Modifier.height(6.dp))
                     }
@@ -637,6 +651,7 @@ internal fun PhotosTabContent(
                             onOpenPhoto(entries, idx)
                         },
                         onRename = onRename,
+                        onDelete = onDelete,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
@@ -651,6 +666,7 @@ private fun PhotoGridRow(
     columns: Int,
     onTap: (LocalMediaEntry) -> Unit,
     onRename: (LocalMediaEntry) -> Unit,
+    onDelete: (LocalMediaEntry) -> Unit,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -662,6 +678,7 @@ private fun PhotoGridRow(
                 modifier = Modifier.weight(1f),
                 onClick = { onTap(entry) },
                 onRename = { onRename(entry) },
+                onDelete = { onDelete(entry) },
             )
         }
         repeat((columns - rowItems.size).coerceAtLeast(0)) {
@@ -677,6 +694,7 @@ private fun PhotoGridTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -700,6 +718,10 @@ private fun PhotoGridTile(
                 customActions = listOf(
                     CustomAccessibilityAction("Rename".t) {
                         onRename()
+                        true
+                    },
+                    CustomAccessibilityAction("Delete".t) {
+                        onDelete()
                         true
                     },
                 )
@@ -750,6 +772,11 @@ private fun PhotoGridTile(
                     text = { Text("Open externally".t) },
                     onClick = { menuExpanded = false; ArkMediaViewer.openExternally(ctx, entry.item) },
                 )
+                DropdownMenuItem(
+                    text = { Text("Delete".t, color = cs.error) },
+                    onClick = { menuExpanded = false; onDelete() },
+                    modifier = Modifier.testTag("photo_delete_menu_item"),
+                )
             }
         }
     }
@@ -763,6 +790,7 @@ private fun VideoEntryRow(
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
+    onDelete: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
 ) {
@@ -858,6 +886,11 @@ private fun VideoEntryRow(
                         text = { Text("Open externally".t) },
                         onClick = { menuExpanded = false; onOpenExternal() },
                     )
+                    DropdownMenuItem(
+                        text = { Text("Delete".t, color = cs.error) },
+                        onClick = { menuExpanded = false; onDelete() },
+                        modifier = Modifier.testTag("video_delete_menu_item"),
+                    )
                 }
             }
         }
@@ -876,6 +909,7 @@ private fun AudioEntryRow(
     onAddToPlaylist: () -> Unit,
     onRemoveFromPlaylist: () -> Unit = {},
     onRename: () -> Unit,
+    onDelete: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
 ) {
@@ -981,6 +1015,11 @@ private fun AudioEntryRow(
                     DropdownMenuItem(
                         text = { Text("Open externally".t) },
                         onClick = { menuExpanded = false; onOpenExternal() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete".t, color = cs.error) },
+                        onClick = { menuExpanded = false; onDelete() },
+                        modifier = Modifier.testTag("audio_delete_menu_item"),
                     )
                 }
             }
@@ -1221,4 +1260,50 @@ private fun formatDayBucketLabel(bucketMs: Long): String {
         yesterday -> "Yesterday".t
         else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(bucketMs))
     }
+}
+
+/** Shared destructive confirmation dialog for deleting a local video, audio track, or photo. */
+@Composable
+internal fun DeleteMediaConfirmDialog(
+    fileName: String,
+    kind: MediaViewerKind,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val title = when (kind) {
+        MediaViewerKind.VIDEO -> "Delete video?".t
+        MediaViewerKind.AUDIO -> "Delete audio?".t
+        MediaViewerKind.IMAGE -> "Delete image?".t
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { MIcon(Sym.Delete, null, tint = cs.error) },
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Permanently remove this file from your device?".t)
+                if (fileName.isNotBlank()) {
+                    Text(
+                        fileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+                modifier = Modifier.testTag("media_delete_confirm_button"),
+            ) { Text("Delete".t) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel".t) }
+        },
+        properties = arkDialogProperties(),
+    )
 }

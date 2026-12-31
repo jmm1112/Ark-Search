@@ -37,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,7 +86,7 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
                 title = { Text(if (req.update) "Update password for %s?".t(req.host) else "Save password for %s?".t(req.host)) },
                 text = {
                     Column {
-                        if (!l.username.isNullOrBlank()) Text(l.username!!, style = MaterialTheme.typography.titleMedium)
+                        l.username?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                         Text("•".repeat((l.password?.length ?: 8).coerceIn(6, 16)), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.size(8.dp))
                         Text("Saved passwords are encrypted on this phone and filled in for you next time.".t, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -221,7 +221,7 @@ fun CredentialPrompt(req: Req, done: () -> Unit): Boolean {
     return true
 }
 
-private fun expiry(m: String?, y: String?) = if (!m.isNullOrBlank() && !y.isNullOrBlank()) " · ${m.padStart(2, '0')}/${y.takeLast(2)}" else ""
+internal fun expiry(m: String?, y: String?) = if (!m.isNullOrBlank() && !y.isNullOrBlank()) " · ${m.padStart(2, '0')}/${y.takeLast(2)}" else ""
 
 @Composable
 private fun <T> PickList(title: String, icon: String, items: List<T>, label: (T) -> Pair<String, String>, onPick: (T) -> Unit, onCancel: () -> Unit) {
@@ -316,21 +316,31 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
     var unlocked by remember { mutableStateOf(!activity.canAuthenticate()) }
     var tab by remember { mutableStateOf(VaultTab.Passwords) }
     var query by remember { mutableStateOf("") }
+    var cardQuery by remember { mutableStateOf("") }
+    var addressQuery by remember { mutableStateOf("") }
     var openLogin by remember { mutableStateOf<Vault.Login?>(null) }
     var addLogin by remember { mutableStateOf(false) }
-    var addCard by remember { mutableStateOf(false) }
+    var editCard by remember { mutableStateOf<Vault.Card?>(null) }
     var addAddress by remember { mutableStateOf<Vault.Address?>(null) }
     var neverDialog by remember { mutableStateOf(false) }
     var passkeyHelp by remember { mutableStateOf(false) }
+    var showGenerator by remember { mutableStateOf(false) }
+    var showExportCsv by remember { mutableStateOf(false) }
+    var pendingEncryptedCsv by remember { mutableStateOf<Pair<String, String>?>(null) } // fileName to content
+    var healthFilter by remember { mutableStateOf(0) } // 0 = All, 1 = Weak, 2 = Reused
     val v = Vault.version.intValue
+    val audit = remember(v) { dev.vis.ark.security.PasswordHealth.audit(Vault.loginsSnapshot()) }
+    val hasSubScreen = openLogin != null || addLogin || editCard != null || addAddress != null ||
+        showGenerator || showExportCsv || pendingEncryptedCsv != null
 
     LaunchedEffect(Unit) { if (!unlocked) activity.verifyUser("Show saved passwords".t) { unlocked = it } }
 
-    FullScreen("Passwords".t, onBack, actions = {
+    Box(Modifier.fillMaxSize()) {
+    FullScreen("Passwords".t, onBack, handleBack = !hasSubScreen, actions = {
         if (unlocked) IconButton(onClick = {
             when (tab) {
                 VaultTab.Passwords -> addLogin = true
-                VaultTab.Cards -> addCard = true
+                VaultTab.Cards -> editCard = Vault.Card("", "", "", "", "")
                 VaultTab.Addresses -> addAddress = Vault.Address("", emptyMap())
             }
         }) { MIcon(Sym.Add, "Add".t) }
@@ -355,7 +365,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                     item { SectionLabel("Ark password manager".t) }
                     item {
                         ToggleRow(
-                            "Use Ark's password manager".t, Prefs.arkPasswords, 0, 5,
+                            "Use Ark's password manager".t, Prefs.arkPasswords, 0, 6,
                             if (Prefs.arkPasswords) "Turn off to use another app (Bitwarden, 1Password, Proton Pass…) instead".t
                             else "Off: your autofill app fills sign-in forms. Passwords saved in Ark stay here".t,
                         ) { on ->
@@ -366,12 +376,22 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                         }
                     }
                     val ark = Prefs.arkPasswords
-                    item { ToggleRow("Offer to save passwords".t, Prefs.savePasswords, 1, 5, "After you sign in to a site".t, enabled = ark) { Prefs.savePasswords = it } }
-                    item { ToggleRow("Fill in saved passwords".t, Prefs.fillLogins, 2, 5, "Pick an account when you tap a sign-in field".t, enabled = ark) { Prefs.fillLogins = it; dev.vis.ark.browser.Engine.applySettings() } }
-                    item { ToggleRow("Suggest strong passwords".t, Prefs.suggestPasswords, 3, 5, "On sign-up and change-password forms".t, enabled = ark) { Prefs.suggestPasswords = it; dev.vis.ark.browser.Engine.applySettings() } }
+                    item { ToggleRow("Offer to save passwords".t, Prefs.savePasswords, 1, 6, "After you sign in to a site".t, enabled = ark) { Prefs.savePasswords = it } }
+                    item { ToggleRow("Fill in saved passwords".t, Prefs.fillLogins, 2, 6, "Pick an account when you tap a sign-in field".t, enabled = ark) { Prefs.fillLogins = it; dev.vis.ark.browser.Engine.applySettings() } }
+                    item { ToggleRow("Suggest strong passwords".t, Prefs.suggestPasswords, 3, 6, "On sign-up and change-password forms".t, enabled = ark) { Prefs.suggestPasswords = it; dev.vis.ark.browser.Engine.applySettings() } }
+                    item {
+                        ToggleRow(
+                            "Protect CSV exports with a password".t,
+                            Prefs.encryptPasswordCsvExport,
+                            4,
+                            6,
+                            "Encrypt exported CSV files with AES-256 and a password you choose".t,
+                            modifier = Modifier.testTag("passwords_encrypt_csv_toggle"),
+                        ) { Prefs.encryptPasswordCsvExport = it }
+                    }
                     item {
                         val n = Prefs.neverSave.size
-                        ClickRow("Never saved".t, if (n == 0) "No sites".t else if (n == 1) "1 site".t else "%s sites".t(n), 4, 5) { neverDialog = true }
+                        ClickRow("Never saved".t, if (n == 0) "No sites".t else if (n == 1) "1 site".t else "%s sites".t(n), 5, 6) { neverDialog = true }
                     }
 
                     item { SectionLabel("Passkeys & other password managers".t) }
@@ -403,18 +423,119 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                         ClickRow("Passkey not working?".t, "\"Browser signature does not match\" in Bitwarden and similar errors".t, 3, 5) { passkeyHelp = true }
                     }
                     item {
-                        ClickRow("Import or export".t, "CSV from Chrome, Firefox, Bitwarden, 1Password, Proton Pass…".t, 4, 5) {
-                            activity.pickFiles(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "*/*"), false, false) { uris ->
-                                val u = uris?.firstOrNull() ?: return@pickFiles
-                                Thread {
-                                    val text = runCatching { activity.contentResolver.openInputStream(u)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
-                                    activity.runOnUiThread {
-                                        val n = text?.let { Vault.importCsv(it) } ?: 0
-                                        Browser.host?.snack(if (n == 1) "Imported 1 password".t else if (n > 1) "Imported %s passwords".t(n) else "No passwords found in that file".t, if (Vault.logins.isNotEmpty()) "Export".t else null) {
-                                            activity.verifyUser("Export passwords".t) { ok -> if (ok) activity.exportPasswords(Vault.exportCsv()) }
-                                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        ) {
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = {
+                                    activity.pickFiles(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel", "*/*"), false, false) { uris ->
+                                        val u = uris?.firstOrNull() ?: return@pickFiles
+                                        Thread {
+                                            val bytes = runCatching {
+                                                activity.contentResolver.openInputStream(u)?.use { it.readBytes() }
+                                            }.getOrNull()
+                                            val fileName = runCatching {
+                                                activity.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                                    if (c.moveToFirst()) c.getString(0) else null
+                                                }
+                                            }.getOrNull() ?: u.lastPathSegment.orEmpty()
+                                            activity.runOnUiThread {
+                                                when {
+                                                    bytes == null || bytes.isEmpty() ->
+                                                        Browser.host?.snack("Couldn't read that file".t)
+                                                    dev.vis.ark.security.ProtectedPasswordCsv.isProtected(bytes) ->
+                                                        pendingEncryptedCsv = fileName to bytes.toString(Charsets.UTF_8)
+                                                    !dev.vis.ark.security.ProtectedPasswordCsv.looksLikePlainTextCsv(bytes) ->
+                                                        Browser.host?.snack("This file isn't a supported passwords CSV.".t)
+                                                    else -> {
+                                                        val n = Vault.importCsv(bytes.toString(Charsets.UTF_8))
+                                                        Browser.host?.snack(
+                                                            when (n) {
+                                                                0 -> "No passwords found in that file".t
+                                                                1 -> "Imported 1 password".t
+                                                                else -> "Imported %s passwords".t(n)
+                                                            },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }.start()
                                     }
-                                }.start()
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("passwords_import_csv_button"),
+                            ) {
+                                MIcon(Sym.Upload, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                FitText("Import CSV".t)
+                            }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    activity.verifyUser("Export passwords".t) { ok -> if (ok) showExportCsv = true }
+                                },
+                                enabled = Vault.logins.isNotEmpty(),
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("passwords_export_csv_button"),
+                            ) {
+                                MIcon(Sym.Download, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                FitText("Export CSV".t)
+                            }
+                        }
+                    }
+
+                    // Password health check & generator card (100% offline, local only)
+                    item { SectionLabel("Password tools".t) }
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(rd(22.dp)),
+                            color = cs.surfaceContainerHigh.glassy,
+                            modifier = Modifier.fillMaxWidth().testTag("password_health_card"),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    MIcon(
+                                        if (audit.healthy) Sym.Shield else Sym.LockOpen,
+                                        null,
+                                        tint = if (audit.healthy) cs.primary else cs.error,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            when {
+                                                audit.totalChecked == 0 -> "No passwords to check yet".t
+                                                audit.healthy -> "All %s passwords look strong".t(audit.totalChecked)
+                                                else -> "Health score: %s%%".t(audit.score0to100)
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            if (audit.totalChecked == 0) "Checked on this device. Nothing is sent online.".t
+                                            else "%s weak · %s reused (checked locally)".t(audit.weakGuids.size, audit.reusedGuids.size),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = { showGenerator = true },
+                                        shape = CircleShape,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("passwords_generator_button"),
+                                    ) {
+                                        MIcon(Sym.Password, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        FitText("Generate password".t)
+                                    }
+                                }
                             }
                         }
                     }
@@ -422,27 +543,83 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SectionLabel("Saved (%s)".t(Vault.logins.size), Modifier.weight(1f))
-                            if (Vault.logins.isNotEmpty()) TextButton({ activity.verifyUser("Export passwords".t) { ok -> if (ok) activity.exportPasswords(Vault.exportCsv()) } }, Modifier.padding(top = 12.dp)) {
-                                Text("Export".t)
+                        }
+                    }
+                    if (Vault.logins.isNotEmpty() && !audit.healthy) item {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            listOf(
+                                0 to "${"All".t} (${Vault.logins.size})",
+                                1 to "${"Weak".t} (${audit.weakGuids.size})",
+                                2 to "${"Reused".t} (${audit.reusedGuids.size})",
+                            ).forEach { (idx, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = healthFilter == idx,
+                                    onClick = { healthFilter = idx },
+                                    label = { Text(label, maxLines = 1) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("password_filter_$idx"),
+                                )
                             }
                         }
                     }
-                    if (Vault.logins.size > 6) item {
-                        OutlinedTextField(
-                            query, { query = it }, placeholder = { Text("Search passwords".t) }, singleLine = true, shape = CircleShape,
-                            leadingIcon = { MIcon(Sym.Search, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    item(key = "passwords_search_bar") {
+                        SettingsSearchBar(
+                            query = query,
+                            onQueryChange = { query = it },
+                            placeholder = "Search passwords…".t,
+                            useGlassy = true,
+                            inputTestTag = "passwords_search_input",
+                            clearTestTag = "passwords_search_clear",
+                            modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
-                    val list = Vault.logins.filter { query.isBlank() || it.host.contains(query, true) || it.username.contains(query, true) }
-                        .sortedWith(compareBy({ it.host }, { it.username }))
+                    val trimmedQuery = query.trim()
+                    val list = Vault.logins.filter { l ->
+                        val matchesQuery = trimmedQuery.isEmpty() ||
+                            l.host.contains(trimmedQuery, true) ||
+                            l.origin.contains(trimmedQuery, true) ||
+                            l.username.contains(trimmedQuery, true)
+                        val matchesHealth = when (healthFilter) {
+                            1 -> l.guid in audit.weakGuids
+                            2 -> l.guid in audit.reusedGuids
+                            else -> true
+                        }
+                        matchesQuery && matchesHealth
+                    }.sortedWith(compareBy({ it.host }, { it.username }))
                     itemsIndexed(list, key = { _, l -> l.guid }) { i, l ->
-                        Surface(onClick = { openLogin = l }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                        val issues = audit.issuesByGuid[l.guid].orEmpty()
+                        val isReused = dev.vis.ark.security.PasswordHealth.Issue.REUSED in issues
+                        val isWeak = issues.any { it != dev.vis.ark.security.PasswordHealth.Issue.REUSED }
+                        Surface(onClick = { openLogin = l }, shape = segmentShape(i, list.size), color = cs.surfaceContainerLow.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Favicon(Net.faviconFor(l.host), l.host, 40.dp)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(l.host, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(l.username.ifBlank { "(no username)".t }, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            l.username.ifBlank { "(no username)".t },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (isWeak || isReused) {
+                                            Surface(shape = CircleShape, color = cs.errorContainer) {
+                                                Text(
+                                                    if (isWeak) "Weak".t else "Reused".t,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.onErrorContainer,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 IconButton(onClick = { copySecret(activity, "Password".t, l.password, true) }) { MIcon(Sym.ContentCopy, "Copy password".t, tint = cs.onSurfaceVariant) }
                             }
@@ -450,6 +627,8 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                     }
                     if (Vault.logins.isEmpty()) item {
                         Text("When you sign in to a site, Ark offers to save the password here. You can also import them from another browser or password manager.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                    } else if (list.isEmpty()) item {
+                        Text("No passwords match your search.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                     }
                 }
 
@@ -457,45 +636,160 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                     item { SectionLabel("Payment methods".t) }
                     item { ToggleRow("Save and fill payment cards".t, Prefs.autofillCards, 0, 1, "Ark asks for your fingerprint or screen lock before filling a card".t) { Prefs.autofillCards = it; dev.vis.ark.browser.Engine.applySettings() } }
                     item { SectionLabel("Cards (%s)".t(Vault.cards.size)) }
-                    itemsIndexed(Vault.cards, key = { _, c -> c.guid }) { i, c ->
-                        Surface(shape = segmentShape(i, Vault.cards.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                    item(key = "cards_search_bar") {
+                        SettingsSearchBar(
+                            query = cardQuery,
+                            onQueryChange = { cardQuery = it },
+                            placeholder = "Search cards…".t,
+                            useGlassy = true,
+                            inputTestTag = "cards_search_input",
+                            clearTestTag = "cards_search_clear",
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                    val trimmedCardQuery = cardQuery.trim()
+                    val filteredCards = Vault.cards.filter { c ->
+                        if (trimmedCardQuery.isEmpty()) true
+                        else {
+                            val digitsQuery = trimmedCardQuery.filter { it.isDigit() }
+                            c.brand.contains(trimmedCardQuery, true) ||
+                                c.name.contains(trimmedCardQuery, true) ||
+                                c.last4.contains(trimmedCardQuery, true) ||
+                                "${c.expMonth}/${c.expYear}".contains(trimmedCardQuery, true) ||
+                                expiry(c.expMonth, c.expYear).contains(trimmedCardQuery, true) ||
+                                (digitsQuery.length >= 2 && c.number.filter { it.isDigit() }.contains(digitsQuery))
+                        }
+                    }
+                    itemsIndexed(filteredCards, key = { _, c -> c.guid }) { i, c ->
+                        Surface(onClick = { editCard = c }, shape = segmentShape(i, filteredCards.size), color = cs.surfaceContainerLow.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("%s •••• %s".t(c.brand, c.last4), style = MaterialTheme.typography.titleSmall)
-                                    Text(c.name + expiry(c.expMonth, c.expYear), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text("%s •••• %s".t(c.brand, c.last4), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val cardSub = listOfNotNull(
+                                        c.name.trim().ifBlank { null },
+                                        expiry(c.expMonth, c.expYear).removePrefix(" · ").ifBlank { null },
+                                    ).joinToString(" · ")
+                                    if (cardSub.isNotBlank()) {
+                                        Text(cardSub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                                 IconButton(onClick = { Vault.deleteCard(c.guid) }) { MIcon(Sym.Delete, "Delete".t, tint = cs.onSurfaceVariant) }
                             }
                         }
                     }
-                    if (Vault.cards.isEmpty()) item { Text("Cards you enter on checkout pages can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    if (Vault.cards.isEmpty()) {
+                        item { Text("Cards you enter on checkout pages can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    } else if (filteredCards.isEmpty()) {
+                        item { Text("No cards match your search.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    }
                 }
 
                 VaultTab.Addresses -> {
                     item { SectionLabel("Addresses".t) }
                     item { ToggleRow("Save and fill addresses".t, Prefs.autofillAddresses, 0, 1, "Shipping, billing, phone and email".t) { Prefs.autofillAddresses = it; dev.vis.ark.browser.Engine.applySettings() } }
                     item { SectionLabel("Saved (%s)".t(Vault.addresses.size)) }
-                    itemsIndexed(Vault.addresses, key = { _, a -> a.guid }) { i, a ->
-                        Surface(onClick = { addAddress = a }, shape = segmentShape(i, Vault.addresses.size), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                    item(key = "addresses_search_bar") {
+                        SettingsSearchBar(
+                            query = addressQuery,
+                            onQueryChange = { addressQuery = it },
+                            placeholder = "Search addresses…".t,
+                            useGlassy = true,
+                            inputTestTag = "addresses_search_input",
+                            clearTestTag = "addresses_search_clear",
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                    val trimmedAddressQuery = addressQuery.trim()
+                    val filteredAddresses = Vault.addresses.filter { a ->
+                        if (trimmedAddressQuery.isEmpty()) true
+                        else a.label.contains(trimmedAddressQuery, true) ||
+                            a.fields.values.any { it.contains(trimmedAddressQuery, true) }
+                    }
+                    itemsIndexed(filteredAddresses, key = { _, a -> a.guid }) { i, a ->
+                        Surface(onClick = { addAddress = a }, shape = segmentShape(i, filteredAddresses.size), color = cs.surfaceContainerLow.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(a.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(listOf(a["email"], a["tel"]).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                    Text(listOf(a["email"], a["tel"]).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 IconButton(onClick = { Vault.deleteAddress(a.guid) }) { MIcon(Sym.Delete, "Delete".t, tint = cs.onSurfaceVariant) }
                             }
                         }
                     }
-                    if (Vault.addresses.isEmpty()) item { Text("Addresses you fill in on forms can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    if (Vault.addresses.isEmpty()) {
+                        item { Text("Addresses you fill in on forms can be saved here.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    } else if (filteredAddresses.isEmpty()) {
+                        item { Text("No addresses match your search.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+                    }
                 }
             }
         }
     }
 
-    openLogin?.let { l -> LoginDialog(l, onDismiss = { openLogin = null }, onOpenSite = { Browser.open(l.origin, inNewTab = true); onOpenTab() }) }
-    if (addLogin) LoginDialog(null, onDismiss = { addLogin = false }, onOpenSite = {})
-    if (addCard) CardDialog(onDismiss = { addCard = false })
-    addAddress?.let { a -> AddressDialog(a, onDismiss = { addAddress = null }) }
+    editCard?.let { c ->
+        CardEditorScreen(
+            card = c.takeIf { it.guid.isNotBlank() },
+            onBack = { editCard = null },
+        )
+    }
+    addAddress?.let { a ->
+        AddressEditorScreen(
+            address = a,
+            onBack = { addAddress = null },
+        )
+    }
+    openLogin?.let { l ->
+        LoginEditorScreen(
+            login = l,
+            onBack = { openLogin = null },
+            onOpenSite = { Browser.open(l.origin, inNewTab = true); onOpenTab() },
+        )
+    }
+    if (addLogin) {
+        LoginEditorScreen(
+            login = null,
+            onBack = { addLogin = false },
+            onOpenSite = {},
+        )
+    }
+    if (showGenerator) {
+        PasswordGeneratorScreen(
+            primaryActionLabel = "Copy password".t,
+            onBack = { showGenerator = false },
+            onUse = {
+                copySecret(activity, "Password".t, it, true)
+                showGenerator = false
+            },
+        )
+    }
+    if (showExportCsv) {
+        CsvExportScreen(
+            loginCount = Vault.logins.size,
+            onBack = { showExportCsv = false },
+            onExportPlain = {
+                showExportCsv = false
+                activity.exportPasswords(Vault.exportCsv(), encrypted = false)
+            },
+            onExportEncrypted = { protectedText ->
+                showExportCsv = false
+                activity.exportPasswords(protectedText, encrypted = true)
+            },
+        )
+    }
+    pendingEncryptedCsv?.let { (fileName, protectedText) ->
+        CsvImportPasswordScreen(
+            fileName = fileName,
+            protectedText = protectedText,
+            onBack = { pendingEncryptedCsv = null },
+            onImported = { count ->
+                pendingEncryptedCsv = null
+                Browser.host?.snack(
+                    if (count == 1) "Imported 1 password".t
+                    else "Imported %s passwords".t(count),
+                )
+            },
+        )
+    }
     if (passkeyHelp) {
         val check = remember { signingCheck(activity) }
         AlertDialog(
@@ -555,131 +849,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
         confirmButton = { TextButton({ neverDialog = false }) { Text("Done".t) } },
         properties = arkDialogProperties(),
     )
-}
-
-@Composable
-private fun LoginDialog(login: Vault.Login?, onDismiss: () -> Unit, onOpenSite: () -> Unit) {
-    val ctx = LocalContext.current
-    var site by remember { mutableStateOf(login?.origin ?: "https://") }
-    var user by remember { mutableStateOf(login?.username ?: "") }
-    var pass by remember { mutableStateOf(login?.password ?: "") }
-    var show by remember { mutableStateOf(login == null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val origin = runCatching {
-        val u = android.net.Uri.parse(if ("://" in site) site.trim() else "https://${site.trim()}")
-        if (u.host.isNullOrBlank()) null else "${u.scheme}://${u.authority}"
-    }.getOrNull()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(login?.host ?: "Add password".t) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (login == null) OutlinedTextField(site, { site = it }, label = { Text("Website".t) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(
-                    user, { user = it }, label = { Text("Username".t) }, singleLine = true,
-                    trailingIcon = { if (user.isNotEmpty()) IconButton(onClick = { copySecret(ctx, "Username".t, user, false) }) { MIcon(Sym.ContentCopy, "Copy username".t) } },
-                )
-                OutlinedTextField(
-                    pass, { pass = it }, label = { Text("Password".t) }, singleLine = true,
-                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        Row {
-                            IconButton(onClick = { show = !show }) { MIcon(if (show) Sym.VisibilityOff else Sym.Password, if (show) "Hide".t else "Show".t) }
-                            IconButton(onClick = { copySecret(ctx, "Password".t, pass, true) }) { MIcon(Sym.ContentCopy, "Copy password".t) }
-                        }
-                    },
-                )
-                if (login != null) Row {
-                    TextButton(onOpenSite) { Text("Open site".t) }
-                    Spacer(Modifier.weight(1f))
-                    TextButton({ confirmDelete = true }) { Text("Delete".t, color = MaterialTheme.colorScheme.error) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = origin != null && pass.isNotEmpty(), onClick = {
-                Vault.upsertLogin(origin ?: return@TextButton, user, pass, login?.formActionOrigin, login?.httpRealm, login?.guid)
-                onDismiss()
-            }) { Text("Save".t) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
-        properties = arkDialogProperties(),
-    )
-    if (confirmDelete && login != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this password?".t) },
-        text = { Text("%s on %s".t(login.username.ifBlank { "(no username)".t }, login.host)) },
-        confirmButton = { TextButton({ Vault.deleteLogin(login.guid); confirmDelete = false; onDismiss() }) { Text("Delete".t) } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel".t) } },
-        properties = arkDialogProperties(),
-    )
-}
-
-@Composable
-private fun CardDialog(onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var number by remember { mutableStateOf("") }
-    var month by remember { mutableStateOf("") }
-    var year by remember { mutableStateOf("") }
-    val digits = number.filter { it.isDigit() }
-    val ok = digits.length in 12..19 && month.toIntOrNull() in 1..12 && (year.toIntOrNull() ?: 0) > 0
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add card".t) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(number, { number = it }, label = { Text("Card number".t) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(name, { name = it }, label = { Text("Name on card".t) }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(month, { month = it.take(2) }, label = { Text("MM".t) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(year, { year = it.take(4) }, label = { Text("YYYY".t) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = ok, onClick = {
-                val y = if (year.length == 2) "20$year" else year
-                Vault.upsertCard(name.trim(), digits, month.toInt().toString(), y); onDismiss()
-            }) { Text("Save".t) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
-        properties = arkDialogProperties(),
-    )
-}
-
-private fun addressLabels() = mapOf(
-    "name" to "Full name".t, "organization" to "Organization".t, "streetAddress" to "Street address".t, "addressLevel2" to "City".t,
-    "addressLevel1" to "State / province".t, "postalCode" to "Postal code".t, "country" to "Country (e.g. US, IT)".t, "tel" to "Phone".t, "email" to "Email".t,
-)
-
-@Composable
-private fun AddressDialog(a: Vault.Address, onDismiss: () -> Unit) {
-    val labels = addressLabels()
-    val values = remember { mutableStateOf(labels.keys.associateWith { a[it] }) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (a.guid.isBlank()) "Add address".t else "Edit address".t) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                labels.forEach { (k, label) ->
-                    OutlinedTextField(
-                        values.value[k].orEmpty(), { values.value = values.value + (k to it) }, label = { Text(label) },
-                        singleLine = k != "streetAddress",
-                        keyboardOptions = KeyboardOptions(keyboardType = when (k) { "tel" -> KeyboardType.Phone; "email" -> KeyboardType.Email; else -> KeyboardType.Text }),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = values.value.values.any { it.isNotBlank() }, onClick = {
-                Vault.upsertAddress(a.fields + values.value, a.guid.ifBlank { null }); onDismiss()
-            }) { Text("Save".t) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel".t) } },
-        properties = arkDialogProperties(),
-    )
+    }
 }
 
 /**

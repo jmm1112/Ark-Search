@@ -604,14 +604,14 @@ fun AgentFloatingDock(
                                 if (followUpText.isBlank()) {
                                     IconButton(
                                         onClick = onVoiceRedirect,
-                                        modifier = Modifier.size(34.dp).testTag("agent_followup_mic"),
+                                        modifier = Modifier.testTag("agent_followup_mic"),
                                     ) {
                                         MIcon(Sym.Mic, "Speak".t, Modifier.size(18.dp), tint = cs.primary)
                                     }
                                 } else {
                                     IconButton(
                                         onClick = submitFollowUp,
-                                        modifier = Modifier.size(34.dp).testTag("agent_followup_send"),
+                                        modifier = Modifier.testTag("agent_followup_send"),
                                     ) {
                                         MIcon(Sym.ArrowForward, "Send".t, Modifier.size(18.dp), tint = cs.primary)
                                     }

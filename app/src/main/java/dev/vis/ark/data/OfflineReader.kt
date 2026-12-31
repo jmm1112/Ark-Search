@@ -281,6 +281,77 @@ object OfflineReader {
         version++
     }
 
+    /** Lists all valid cached article snapshot `.json` files on disk for streaming export/backup. */
+    fun listSnapshotFiles(ctx: Context): List<File> {
+        val d = ensureDir(ctx)
+        return d.listFiles()?.filter { it.isFile && it.name.endsWith(".json") && it.length() > 0L }?.sortedBy { it.name }.orEmpty()
+    }
+
+    /** Number of cached article snapshots currently stored on disk. */
+    fun count(ctx: Context): Int {
+        ensureDir(ctx)
+        return synchronized(cachedKeys) { cachedKeys.size }
+    }
+
+    /** Re-scans `offline_reader/` after a bulk import or backup restore. */
+    fun reloadIndex(ctx: Context) {
+        ensureDir(ctx)
+        val apply = { refreshIndex() }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply()
+        else android.os.Handler(android.os.Looper.getMainLooper()).post(apply)
+    }
+
+    private val safeKeyRegex = Regex("""^[a-f0-9]{64}\.json$""")
+
+    /**
+     * Safely imports a single cached article snapshot from [input] into `offline_reader/`.
+     * Validates filename (64-char SHA-256 hex `.json`), enforces [maxBytes], and writes atomically.
+     */
+    fun importSnapshotStream(
+        ctx: Context,
+        entryName: String,
+        input: java.io.InputStream,
+        maxBytes: Long = 20L * 1024L * 1024L,
+    ): Boolean {
+        val baseName = File(entryName).name.lowercase()
+        if (!safeKeyRegex.matches(baseName)) return false
+        val d = ensureDir(ctx)
+        val dst = File(d, baseName)
+        if (dst.exists() && dst.length() > 0L) return false
+        val tmp = File(d, "$baseName.tmp.${System.nanoTime()}")
+        return runCatching {
+            var total = 0L
+            val buf = ByteArray(16 * 1024)
+            java.io.FileOutputStream(tmp).use { out ->
+                while (true) {
+                    val r = input.read(buf)
+                    if (r <= 0) break
+                    total += r
+                    if (total > maxBytes) error("Snapshot too large")
+                    out.write(buf, 0, r)
+                }
+                out.fd.sync()
+            }
+            if (total == 0L) {
+                tmp.delete()
+                return false
+            }
+            // Lightweight JSON validity check
+            val o = JSONObject(tmp.readText(Charsets.UTF_8))
+            if (o.optString("url").isBlank()) {
+                tmp.delete()
+                return false
+            }
+            if (!tmp.renameTo(dst)) {
+                tmp.copyTo(dst, overwrite = true)
+                tmp.delete()
+            }
+            true
+        }.onFailure {
+            runCatching { tmp.delete() }
+        }.getOrDefault(false)
+    }
+
     // ---------------------------------------------------------------- pure article extraction (unit tested)
 
     private val noiseTags = listOf("script", "style", "noscript", "svg", "nav", "footer", "aside", "form", "template")

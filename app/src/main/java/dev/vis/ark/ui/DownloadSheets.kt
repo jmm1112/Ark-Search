@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package dev.vis.ark.ui
 
@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -878,12 +879,45 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 modifier = Modifier.testTag("download_setting_autosort_subfolders"),
             ) { Prefs.downloadAutoSortSubfolders = it }
 
+            SectionLabel("Bandwidth profile".t)
+            val activeProfile = dev.vis.ark.data.DownloadProfiles.activeProfile()
+            Surface(
+                shape = RoundedCornerShape(rd(20.dp)),
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    dev.vis.ark.data.DownloadProfiles.Profile.entries.forEach { profile ->
+                        FilterChip(
+                            selected = activeProfile == profile,
+                            onClick = {
+                                dev.vis.ark.data.DownloadProfiles.apply(ctx, profile)
+                                Browser.host?.snack("%s profile applied".t(profile.label.t))
+                            },
+                            label = {
+                                Text(
+                                    profile.label.t,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            modifier = Modifier.testTag("download_profile_${profile.id}"),
+                        )
+                    }
+                }
+            }
+
             SectionLabel("Power & schedule".t)
             ToggleRow(
                 title = "Wait for charger (25 MB+)".t,
                 checked = Prefs.downloadChargingOnly,
                 index = 0,
-                count = 3,
+                count = 4,
                 subtitle = "Hold large queued downloads until plugged in".t,
                 modifier = Modifier.testTag("download_setting_charging_only"),
             ) {
@@ -894,15 +928,26 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 title = "Pause on low battery".t,
                 checked = Prefs.downloadPauseLowBattery,
                 index = 1,
-                count = 3,
+                count = 4,
                 subtitle = "Automatically pause active transfers below 15% when unplugged".t,
                 modifier = Modifier.testTag("download_setting_low_battery"),
             ) {
                 Prefs.downloadPauseLowBattery = it
                 Downloads.reevaluateQueueAndConstraints(ctx)
             }
+            ToggleRow(
+                title = "Auto-retry failed on schedule".t,
+                checked = Prefs.downloadAutoRetryOnSchedule,
+                index = 2,
+                count = 4,
+                subtitle = "Retry failed resumable downloads when the scheduled window opens".t,
+                modifier = Modifier.testTag("download_setting_auto_retry_schedule"),
+            ) {
+                Prefs.downloadAutoRetryOnSchedule = it
+                Downloads.reevaluateQueueAndConstraints(ctx)
+            }
             Surface(
-                shape = segmentShape(2, 3),
+                shape = segmentShape(3, 4),
                 color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             ) {
@@ -1863,6 +1908,19 @@ private fun formatOptionDetailSummary(ctx: android.content.Context, opt: MediaOp
 
 @Composable
 fun BatchDownloadScreen(onBack: () -> Unit) {
+    FullScreen(
+        title = "Link & playlist".t,
+        onBack = onBack,
+    ) {
+        BatchDownloadContent(embedded = false, onDone = onBack)
+    }
+}
+
+@Composable
+fun BatchDownloadContent(
+    embedded: Boolean,
+    onDone: () -> Unit,
+) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboard.current
@@ -2009,24 +2067,21 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
         else -> targets.isNotEmpty()
     }
 
-    FullScreen(
-        title = "Link & playlist".t,
-        onBack = onBack,
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-            ) {
-                Text(
-                    "Paste a link to fetch all qualities, or paste multiple links / a playlist.".t,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 14.dp),
-                )
+    val containerMod = if (embedded) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier.fillMaxSize()
+    }
+    Column(modifier = containerMod) {
+        Column(
+            modifier = (if (embedded) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)),
+        ) {
+            Text(
+                "Paste a link to fetch all qualities, or paste multiple links / a playlist.".t,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
 
                 // Pill-shaped link & playlist URL paste text box
                 OutlinedTextField(
@@ -2593,12 +2648,13 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .then(
+                        if (embedded) Modifier.padding(top = 12.dp, bottom = 6.dp)
+                        else Modifier.navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 14.dp),
+                    ),
             ) {
                 OutlinedButton(
-                    onClick = onBack,
+                    onClick = onDone,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text("Cancel".t) }
                 Button(
@@ -2659,7 +2715,7 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                                 Browser.host?.snack("Started %s downloads".t(targets.size))
                             }
                         }
-                        onBack()
+                        onDone()
                     },
                     enabled = canDownload,
                     modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("batch_queue_button"),
@@ -2673,7 +2729,6 @@ fun BatchDownloadScreen(onBack: () -> Unit) {
                 }
             }
         }
-    }
 
     if (showFormatPopup) {
         BatchFormatPickerDialog(

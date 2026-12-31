@@ -1,9 +1,14 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package dev.vis.ark.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,11 +50,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.MainActivity
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.data.Backup
 import dev.vis.ark.data.DomainRules
+import dev.vis.ark.data.OfflineReader
+import dev.vis.ark.data.PageArchive
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.data.Saved
 import dev.vis.ark.data.Vault
@@ -78,7 +87,7 @@ object BackupReminderPolicy {
     fun currentItemCount(): Int {
         Saved.load()
         dev.vis.ark.data.Spaces.load()
-        return Vault.logins.size + Saved.list.size + Prefs.pins.size + DomainRules.all().size + dev.vis.ark.data.Spaces.list.size
+        return Vault.logins.size + Saved.list.size + PageArchive.items.size + Prefs.pins.size + DomainRules.all().size + dev.vis.ark.data.Spaces.list.size
     }
 
     fun formatAgo(atMs: Long, nowMs: Long = System.currentTimeMillis()): String {
@@ -100,22 +109,37 @@ object BackupReminderPolicy {
  */
 @Composable
 fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean = true) {
+    LaunchedEffect(Unit) {
+        Saved.load()
+        OfflineReader.init(activity)
+        PageArchive.init(activity)
+        dev.vis.ark.data.Spaces.load()
+    }
     val cs = MaterialTheme.colorScheme
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0: create, 1: restore
     var password by rememberSaveable { mutableStateOf("") }
     var again by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
-    var restoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var restoreFileLabel by remember { mutableStateOf<String?>(null) }
+    var restoreFileSize by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var skippedRestoreNotice by remember { mutableStateOf<Backup.RestoreSummary?>(null) }
     val scope = rememberCoroutineScope()
+
+    val bookmarksCount = Saved.list.count { !it.reading }
+    val readingCount = Saved.list.count { it.reading }
+    val offlineCount = PageArchive.items.size
+    val vaultCount = Vault.logins.size + Vault.cards.size + Vault.addresses.size
+    val spacesCount = dev.vis.ark.data.Spaces.list.size
 
     val saving = mode == 0
     val canSubmit = if (saving) {
         password.length >= 8 && password == again
     } else {
-        restoreBytes != null && password.isNotEmpty()
+        restoreUri != null && password.isNotEmpty()
     }
 
     // Prevent leaving mid-encryption/restore or accidentally dismissing skipped-profile warning.
@@ -154,23 +178,27 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Protect your bookmarks, passwords and spaces in a password-locked .arkbackup file.".t,
+                            "Protect your bookmarks, reading list, offline pages, passwords and spaces in a password-locked .arkbackup file.".t,
                             style = MaterialTheme.typography.bodySmall,
                             color = hi.cardFg.copy(alpha = 0.85f),
                         )
                         Spacer(Modifier.height(10.dp))
-                        Row {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             if (!saving) {
                                 androidx.compose.material3.TextButton(
                                     onClick = { mode = 0; error = null },
                                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
-                                ) { Text("Create backup".t) }
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { FitText("Create backup".t) }
                             }
                             androidx.compose.material3.TextButton(
                                 onClick = { Prefs.backupReminderDismissedAt = System.currentTimeMillis() },
                                 colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = hi.cardFg),
-                                modifier = Modifier.testTag("backup_reminder_dismiss_button"),
-                            ) { Text("Remind later".t) }
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("backup_reminder_dismiss_button"),
+                            ) { FitText("Remind later".t) }
                         }
                     }
                 }
@@ -205,7 +233,7 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
 
             Surface(
                 shape = RoundedCornerShape(rd(28.dp)),
-                color = cs.surfaceContainerHighest,
+                color = cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.Top) {
@@ -213,9 +241,9 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                     Spacer(Modifier.width(14.dp))
                     Text(
                         if (saving) {
-                            "Saves your settings, custom search engines, profiles, spaces, pins, open tabs, history, and saved passwords, cards, and addresses into one encrypted file. Website sign-ins (cookies) aren't included. If you forget the password, the backup cannot be recovered.".t
+                            "Saves your settings, bookmarks, reading list, offline articles and pages, custom search engines, profiles, spaces, pins, open tabs, history, and saved passwords, cards, and addresses into one encrypted file. Website sign-ins (cookies) aren't included. If you forget the password, the backup cannot be recovered.".t
                         } else {
-                            "Settings are replaced with the backup's settings; passwords, history, and tabs are merged into what's on this device. Ark restarts automatically after restoring.".t
+                            "Settings are replaced with the backup's settings; bookmarks, reading list, offline pages, passwords, history, and tabs are merged into what's on this device. Ark restarts automatically after restoring.".t
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onSurfaceVariant,
@@ -223,45 +251,84 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                 }
             }
 
+            if (saving) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("backup_included_counts"),
+                ) {
+                    listOf(
+                        "Bookmarks".t to bookmarksCount,
+                        "Reading".t to readingCount,
+                        "Offline".t to offlineCount,
+                        "Vault".t to vaultCount,
+                        "Spaces".t to spacesCount,
+                    ).forEach { (label, count) ->
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = cs.secondaryContainer.glassy,
+                        ) {
+                            Text(
+                                "$label · $count",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (!saving) {
                 SectionLabel("Backup file".t)
                 Surface(
                     shape = RoundedCornerShape(rd(28.dp)),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
-                                if (restoreBytes != null) "Backup file loaded".t else "No file chosen yet".t,
+                                if (restoreUri != null) (restoreFileLabel?.ifBlank { "Backup file selected".t } ?: "Backup file selected".t) else "No file chosen yet".t,
                                 style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                restoreBytes?.let {
-                                    android.text.format.Formatter.formatShortFileSize(activity, it.size.toLong())
-                                } ?: "Select an .arkbackup file to decrypt".t,
+                                restoreFileSize?.takeIf { it > 0L }?.let {
+                                    android.text.format.Formatter.formatShortFileSize(activity, it)
+                                } ?: if (restoreUri != null) "Ready to decrypt and restore".t else "Select an .arkbackup file to decrypt".t,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         FilledTonalButton(
                             enabled = !busy,
                             onClick = {
                                 error = null
-                                activity.openBackup { bytes ->
-                                    if (bytes == null) error = "Couldn't read that file".t
-                                    else {
-                                        restoreBytes = bytes
-                                        password = ""
-                                    }
+                                activity.pickDocumentUri(arrayOf("*/*")) { uri ->
+                                    if (uri == null) return@pickDocumentUri
+                                    restoreUri = uri
+                                    restoreFileLabel = activity.displayNameOf(uri)
+                                    restoreFileSize = runCatching {
+                                        activity.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                                            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+                                        }
+                                    }.getOrNull()
+                                    password = ""
                                 }
                             },
-                            modifier = Modifier.testTag("choose_backup_file_button"),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("choose_backup_file_button"),
                         ) {
-                            Text(if (restoreBytes == null) "Choose file".t else "Change".t)
+                            FitText(if (restoreUri == null) "Choose file".t else "Change".t)
                         }
                     }
                 }
@@ -332,7 +399,7 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                 Spacer(Modifier.height(14.dp))
                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 Text(
-                    if (saving) "Encrypting backup…".t else "Decrypting and restoring…".t,
+                    statusText ?: if (saving) "Encrypting backup…".t else "Decrypting and restoring…".t,
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
@@ -347,17 +414,32 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                     val pw = password
                     if (saving) {
                         val runExport = {
-                            busy = true
-                            Browser.saveNow(sync = true)
-                            scope.launch(Dispatchers.Default) {
-                                val r = runCatching { Backup.export(activity, pw) }
-                                withContext(Dispatchers.Main) {
-                                    busy = false
-                                    r.onSuccess { bytes ->
-                                        activity.saveBackup(bytes)
-                                        onBack()
-                                    }.onFailure {
-                                        error = "Couldn't make the backup: %s".t(it.message ?: "")
+                            val date = java.time.LocalDate.now().toString()
+                            activity.createDocumentUri("Ark backup $date.arkbackup", "application/octet-stream") { uri ->
+                                if (uri == null) return@createDocumentUri
+                                busy = true
+                                statusText = "Encrypting backup…".t
+                                Browser.saveNow(sync = true)
+                                scope.launch(Dispatchers.IO) {
+                                    val r = runCatching {
+                                        val out = activity.contentResolver.openOutputStream(uri) ?: error("Cannot open output stream for backup")
+                                        out.use { stream ->
+                                            Backup.exportToStream(activity, pw, stream) { msg ->
+                                                activity.runOnUiThread { statusText = msg }
+                                            }
+                                        }
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        busy = false
+                                        statusText = null
+                                        r.onSuccess {
+                                            Prefs.lastBackupAt = System.currentTimeMillis()
+                                            Prefs.lastBackupChanges = 0
+                                            Browser.host?.snack("Backup saved. Keep the password safe: it can't be recovered.".t)
+                                            onBack()
+                                        }.onFailure {
+                                            error = "Couldn't make the backup: %s".t(it.message ?: "")
+                                        }
                                     }
                                 }
                             }
@@ -370,14 +452,23 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                             runExport()
                         }
                     } else {
+                        val uri = restoreUri ?: return@Button
                         busy = true
-                        val data = restoreBytes ?: run { busy = false; return@Button }
+                        statusText = "Decrypting and restoring…".t
                         Browser.saveNow(sync = true)
                         Browser.frozen = true
-                        scope.launch(Dispatchers.Default) {
-                            val r = runCatching { Backup.restoreWithSummary(activity, data, pw) }
+                        scope.launch(Dispatchers.IO) {
+                            val r = runCatching {
+                                val input = activity.contentResolver.openInputStream(uri) ?: error("Couldn't read that file".t)
+                                input.use { stream ->
+                                    Backup.restoreFromStream(activity, stream, pw) { msg ->
+                                        activity.runOnUiThread { statusText = msg }
+                                    }
+                                }
+                            }
                             withContext(Dispatchers.Main) {
                                 busy = false
+                                statusText = null
                                 r.onSuccess { summary ->
                                     if (summary.skippedProfiles.isNotEmpty()) {
                                         skippedRestoreNotice = summary
@@ -396,7 +487,7 @@ fun BackupScreen(activity: MainActivity, onBack: () -> Unit, isActive: Boolean =
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("backup_submit_button"),
             ) {
-                Text(if (saving) "Save encrypted backup".t else "Restore backup".t)
+                FitText(if (saving) "Save encrypted backup".t else "Restore backup".t)
             }
         }
     }

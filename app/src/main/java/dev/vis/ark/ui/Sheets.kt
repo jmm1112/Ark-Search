@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -204,12 +205,25 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
         if (perms.isEmpty()) Text("This site hasn't asked for any permissions.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         perms.forEachIndexed { i, p ->
             Surface(shape = segmentShape(i, perms.size), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-                Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(permName(p.permission), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = p.value == PermissionDelegate.ContentPermission.VALUE_ALLOW, onCheckedChange = { on ->
-                        Engine.runtime.storageController.setPermission(p, if (on) PermissionDelegate.ContentPermission.VALUE_ALLOW else PermissionDelegate.ContentPermission.VALUE_DENY)
-                        refresh++
-                    })
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(permName(p.permission), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            PermissionDelegate.ContentPermission.VALUE_PROMPT to "Ask".t,
+                            PermissionDelegate.ContentPermission.VALUE_ALLOW to "Allow".t,
+                            PermissionDelegate.ContentPermission.VALUE_DENY to "Block".t,
+                        ).forEach { (stateVal, label) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = p.value == stateVal,
+                                onClick = {
+                                    Engine.runtime.storageController.setPermission(p, stateVal)
+                                    refresh++
+                                },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -314,6 +328,157 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                     dev.vis.ark.data.SiteFocus.set(opt, on)
                     Engine.pushCurtain()
                     tab.session?.reload()
+                }
+            }
+        }
+
+        if (routingHost.isNotBlank() && (tab.url.startsWith("http://", true) || tab.url.startsWith("https://", true))) {
+            @Suppress("UNUSED_VARIABLE") val timerVer = dev.vis.ark.data.SiteTimers.version.intValue
+            val timerHost = dev.vis.ark.data.SiteTimers.normalizeHost(routingHost)
+            val currentLimit = dev.vis.ark.data.SiteTimers.limitMinutes(timerHost)
+            val usedSec = dev.vis.ark.data.SiteTimers.usedSeconds(timerHost)
+            SectionLabel("Focus timer".t)
+            SiteTimerPickerRow(
+                host = timerHost,
+                currentMinutes = currentLimit,
+                usedSeconds = usedSec,
+                modifier = Modifier.testTag("site_settings_timer_card"),
+                onSelect = { mins ->
+                    dev.vis.ark.data.SiteTimers.setLimit(timerHost, mins)
+                    Browser.host?.snack(
+                        if (mins > 0) "Daily limit set to %s for %s".t(
+                            dev.vis.ark.data.SiteTimers.formatDuration(mins * 60),
+                            timerHost,
+                        )
+                        else "Focus timer turned off for %s".t(timerHost),
+                    )
+                },
+            )
+
+            // Expandable Cookies & site storage viewer
+            var showStorage by remember { mutableStateOf(false) }
+            var storageLoading by remember { mutableStateOf(false) }
+            var revealValues by remember { mutableStateOf(false) }
+            var cookiesList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+            var lsKeys by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+            var ssKeys by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+            val storageScope = rememberCoroutineScope()
+
+            fun loadStorage() {
+                storageLoading = true
+                storageScope.launch {
+                    val res = tab.requestPort("siteStorage", timeoutMs = 3_000L)
+                    cookiesList = buildList {
+                        val arr = res?.optJSONArray("cookies")
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            add(o.optString("name") to o.optString("value"))
+                        }
+                    }
+                    lsKeys = buildList {
+                        val arr = res?.optJSONArray("localStorage")
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            add(o.optString("key") to o.optInt("size", 0))
+                        }
+                    }
+                    ssKeys = buildList {
+                        val arr = res?.optJSONArray("sessionStorage")
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            add(o.optString("key") to o.optInt("size", 0))
+                        }
+                    }
+                    storageLoading = false
+                }
+            }
+
+            SectionLabel("Cookies & storage".t)
+            Surface(
+                onClick = {
+                    showStorage = !showStorage
+                    if (showStorage) loadStorage()
+                },
+                shape = RoundedCornerShape(rd(20.dp)),
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().testTag("site_settings_cookies_card"),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MIcon(Sym.Code, null, Modifier.size(20.dp), tint = cs.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Inspect cookies & storage".t, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (showStorage && !storageLoading) "%s cookies · %s local · %s session".t(cookiesList.size, lsKeys.size, ssKeys.size)
+                                else "View and clear data stored by %s".t(timerHost),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        MIcon(if (showStorage) Sym.KeyboardArrowUp else Sym.KeyboardArrowDown, null, tint = cs.onSurfaceVariant)
+                    }
+                    if (showStorage) {
+                        Spacer(Modifier.height(10.dp))
+                        if (storageLoading) {
+                            Text("Loading…".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        } else if (cookiesList.isEmpty() && lsKeys.isEmpty() && ssKeys.isEmpty()) {
+                            Text("No JS-accessible cookies or storage keys found.".t, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        } else {
+                            if (cookiesList.isNotEmpty()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Cookies (%s)".t(cookiesList.size), style = MaterialTheme.typography.labelMedium, color = cs.primary, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { revealValues = !revealValues }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(if (revealValues) "Hide".t else "Show".t, maxLines = 1)
+                                    }
+                                }
+                                cookiesList.take(25).forEach { (k, v) ->
+                                    Text(
+                                        "$k = ${if (revealValues) v else "••••"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            if (lsKeys.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Local storage (%s)".t(lsKeys.size), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                                lsKeys.take(20).forEach { (k, sz) ->
+                                    Text("$k ($sz B)", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (ssKeys.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Session storage (%s)".t(ssKeys.size), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                                ssKeys.take(20).forEach { (k, sz) ->
+                                    Text("$k ($sz B)", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = {
+                                    storageScope.launch {
+                                        tab.requestPort("clearSiteStorage", timeoutMs = 2_000L)
+                                        val f = StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES
+                                        Engine.runtime.storageController.clearDataFromBaseDomain(tab.host, f).accept {
+                                            loadStorage()
+                                            Browser.host?.snack("Cleared cookies and site data for %s".t(tab.host))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                MIcon(Sym.Delete, null, Modifier.size(16.dp), tint = cs.error)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Clear cookies & storage".t, color = cs.error, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

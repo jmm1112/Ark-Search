@@ -3,6 +3,7 @@ package dev.vis.ark.media
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import dev.vis.ark.BuildConfig
 import dev.vis.ark.data.Secrets
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +24,7 @@ object OnlineSubtitleFinder {
     const val SECRET_OPENSUBTITLES_KEY = "opensubtitles_api_key"
     private const val GESTDOWN_BASE = "https://api.gestdown.info"
     private const val OPENSUBTITLES_BASE = "https://api.opensubtitles.com/api/v1"
-    private const val USER_AGENT = "ArkSearch v1.4.1"
+    private val USER_AGENT = "ArkSearch v${BuildConfig.VERSION_NAME}"
 
     data class ParsedQuery(
         val title: String,

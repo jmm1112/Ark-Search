@@ -175,22 +175,32 @@ class MainActivity : ComponentActivity(), Host {
 
     // Passwords export: Android's "save as" picker.
     private var exportText: String? = null
+    private var exportEncrypted: Boolean = false
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         endOwnSheet()
         val text = exportText; exportText = null
+        val isEncrypted = exportEncrypted; exportEncrypted = false
         if (uri == null || text == null) return@registerForActivityResult
         runCatching {
             val stream = contentResolver.openOutputStream(uri) ?: error("Cannot open output stream for export")
-            stream.use { it.write(text.toByteArray()) }
+            stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
         }
-            .onSuccess { snack("Passwords exported. Keep that file somewhere safe: anyone who opens it can read them.".t) }
+            .onSuccess {
+                snack(
+                    if (isEncrypted) "Encrypted passwords exported. Keep your password safe — it can't be recovered.".t
+                    else "Passwords exported. Keep that file somewhere safe: anyone who opens it can read them.".t,
+                )
+            }
             .onFailure { snack("Couldn't save the file".t) }
     }
 
-    fun exportPasswords(csv: String) {
+    fun exportPasswords(csv: String, encrypted: Boolean = false) {
         exportText = csv
+        exportEncrypted = encrypted
         beginOwnSheet()
-        runCatching { exportLauncher.launch("Ark passwords.csv") }.onFailure { endOwnSheet(); exportText = null }
+        val date = java.time.LocalDate.now().toString()
+        val name = if (encrypted) "Ark passwords $date (encrypted).csv" else "Ark passwords $date.csv"
+        runCatching { exportLauncher.launch(name) }.onFailure { endOwnSheet(); exportText = null; exportEncrypted = false }
     }
 
     // Encrypted backup: Android's "save as" and "open" pickers.
@@ -269,6 +279,47 @@ class MainActivity : ComponentActivity(), Host {
         }
         runCatching { textSaveLauncher.launch(intent) }.onFailure { endOwnSheet(); textExportPayload = null }
     }
+
+    // Streaming zero-permission SAF pickers for large backups, reading bundles, and offline page archives.
+    private var docOpenCb: ((Uri?) -> Unit)? = null
+    private val docOpenLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        endOwnSheet()
+        val cb = docOpenCb; docOpenCb = null
+        cb?.invoke(uri)
+    }
+
+    fun pickDocumentUri(mimeTypes: Array<String> = arrayOf("*/*"), cb: (Uri?) -> Unit) {
+        docOpenCb = cb
+        beginOwnSheet()
+        runCatching { docOpenLauncher.launch(mimeTypes) }
+            .onFailure { endOwnSheet(); docOpenCb = null; cb(null) }
+    }
+
+    private var docSaveCb: ((Uri?) -> Unit)? = null
+    private val docSaveLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        endOwnSheet()
+        val cb = docSaveCb; docSaveCb = null
+        cb?.invoke(if (res.resultCode == RESULT_OK) res.data?.data else null)
+    }
+
+    fun createDocumentUri(name: String, mime: String, cb: (Uri?) -> Unit) {
+        docSaveCb = cb
+        beginOwnSheet()
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        runCatching { docSaveLauncher.launch(intent) }
+            .onFailure { endOwnSheet(); docSaveCb = null; cb(null) }
+    }
+
+    /** Resolves a display filename for a SAF content URI without broad storage permissions. */
+    fun displayNameOf(uri: Uri): String = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull().orEmpty()
 
     /** Starts Ark again from scratch (after a restore, so everything reads the restored data). */
     fun restartArk() = restartApp(preserveFireBurn = false, postMessage = null)
@@ -408,7 +459,7 @@ class MainActivity : ComponentActivity(), Host {
         Browser.host = this
         Browser.init(this)
         Engine.ensureAdBlocker(this)
-        if (Prefs.darkenSites) window.decorView.postDelayed({ Engine.applyDarkReader() }, 1_500)
+        if (Prefs.darkenSites) Engine.applyDarkReader()
         dev.vis.ark.security.AppLockController.onActivityCreated()
         dev.vis.ark.security.PrivateTabLockController.onActivityStarted()
         applyWindowSecurity()
@@ -769,6 +820,9 @@ class MainActivity : ComponentActivity(), Host {
         if (dev.vis.ark.player.ArkMediaButtonRouter.dispatchActivityKeyEvent(event)) {
             return true
         }
+        if (dev.vis.ark.ui.KeyboardShortcuts.dispatch(event)) {
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -815,7 +869,7 @@ class MainActivity : ComponentActivity(), Host {
         super.onConfigurationChanged(newConfig)
         Lang.apply(this, newConfig.locales[0])
         applyWindowSecurity()
-        if (Engine.isReady) { Engine.runtime.configurationChanged(newConfig); Engine.applyDarkReader() }
+        if (Engine.isReady) { Engine.runtime.configurationChanged(newConfig); Engine.applyDarkReader(config = newConfig) }
     }
 
     override fun onUserLeaveHint() {

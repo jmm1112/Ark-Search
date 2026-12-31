@@ -1921,6 +1921,25 @@ object Downloads {
         resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = true)
     }
 
+    /** Count of failed resumable downloads eligible for scheduled auto-retry. */
+    fun failedResumableCount(): Int =
+        active.values.count { it.state == State.Failed && it.resumable }
+
+    /** Re-queues failed resumable downloads when the scheduled window opens. */
+    fun retryFailedScheduled(ctx: Context): Int {
+        load()
+        val targets = active.values.filter { it.state == State.Failed && it.resumable }
+        if (targets.isEmpty()) return 0
+        targets.forEach { d ->
+            Notifier.dismissFinished(ctx, notificationId(d.id))
+            d.waitingForWifi = false
+            d.autoResumeCount = 0
+            d.statusDetail = "Retrying on schedule…".t
+            resume(ctx, d, forceSingleStream = d.forceSingleStream, fromUser = false)
+        }
+        return targets.size
+    }
+
     private fun sleepInterruptible(ms: Long, stopped: () -> Boolean) {
         val deadline = System.currentTimeMillis() + ms.coerceAtLeast(0L)
         while (!stopped()) {
@@ -3928,16 +3947,20 @@ object Downloads {
         }
     }
 
-    private fun deleteStoredFile(ctx: Context, uriString: String) {
-        runCatching {
-            val uri = Uri.parse(uriString)
-            when {
-                uri.scheme.equals("file", ignoreCase = true) -> uri.path?.let { File(it).delete() }
-                DocumentsContract.isDocumentUri(ctx, uri) -> DocumentsContract.deleteDocument(ctx.contentResolver, uri)
-                else -> ctx.contentResolver.delete(uri, null, null)
+    internal fun deleteStoredFile(ctx: Context, uriString: String): Boolean = runCatching {
+        val uri = Uri.parse(uriString)
+        when {
+            uri.scheme.equals("file", ignoreCase = true) -> {
+                val path = uri.path ?: return@runCatching false
+                val file = File(path)
+                !file.exists() || file.delete()
             }
+            DocumentsContract.isDocumentUri(ctx, uri) -> {
+                DocumentsContract.deleteDocument(ctx.contentResolver, uri)
+            }
+            else -> ctx.contentResolver.delete(uri, null, null) > 0
         }
-    }
+    }.getOrDefault(false)
 
     fun remove(ctx: Context, item: Item, deleteFile: Boolean) {
         items.remove(item)

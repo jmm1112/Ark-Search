@@ -292,6 +292,12 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         onToggle = { on, _ -> Prefs.homeBottom = on },
     ))
     add(SettingsSearchEntry(
+        title = "Website theme".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "website web page theme auto light dark night mode scheme",
+        directScreen = Screen.Appearance, targetKey = "app_web_theme", englishTitle = "Website theme",
+        status = { when (Prefs.webTheme) { 1 -> "Light".t; 2 -> "Dark".t; else -> "Auto".t } },
+    ))
+    add(SettingsSearchEntry(
         title = "Colours of every website".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
         keywords = "website theme tint match ark colours colors look",
         directScreen = Screen.Appearance, targetKey = "app_web_look", englishTitle = "Colours of every website",
@@ -299,10 +305,15 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Darken every site".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
-        keywords = "dark reader dark mode websites force dark night",
+        keywords = "dark reader dark mode websites force dark night auto",
         directScreen = Screen.Appearance, targetKey = "app_darken_sites", englishTitle = "Darken every site",
         toggle = { Prefs.darkenSites },
-        onToggle = { on, _ -> Prefs.darkenSites = on; Engine.applyDarkReader() },
+        onToggle = { on, _ -> Engine.setDarkenSites(on) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Dark Reader settings".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
+        keywords = "dark reader auto brightness contrast exclude sites popup addon",
+        directScreen = Screen.Appearance, targetKey = "app_dark_reader_settings", englishTitle = "Dark Reader settings",
     ))
     add(SettingsSearchEntry(
         title = "Website text size".t, subtitle = "Websites".t, category = SettingsCategory.APPEARANCE,
@@ -360,6 +371,11 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         targetKey = "menu_recent_bottom", englishTitle = "Recent tabs at the bottom",
         toggle = { Prefs.tabListBottom },
         onToggle = { on, _ -> Prefs.tabListBottom = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Keyboard shortcuts".t, subtitle = "Menu & gestures".t, category = SettingsCategory.MENU_GESTURES,
+        keywords = "hardware keyboard tablet chromeos ctrl alt shortcuts hotkeys",
+        targetKey = "menu_keyboard_shortcuts", englishTitle = "Keyboard shortcuts",
     ))
 
     // Search
@@ -525,6 +541,21 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         status = { Engine.dohName() },
     ))
     add(SettingsSearchEntry(
+        title = "Proxy".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "http socks5 proxy server port bypass network vpn",
+        directScreen = Screen.Proxy, englishTitle = "Proxy",
+        status = { dev.vis.ark.browser.ProxyConfig.summary() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Focus timer".t, subtitle = "Site settings".t, category = SettingsCategory.TABS_SITES,
+        keywords = "focus site timer daily limit screen time wellness",
+        targetKey = "sites_focus_timers", englishTitle = "Focus timer",
+        status = {
+            val n = dev.vis.ark.data.SiteTimers.allLimits().size
+            if (n == 0) "Off".t else "$n"
+        },
+    ))
+    add(SettingsSearchEntry(
         title = "Screenshot restriction".t, subtitle = "Privacy & security".t, category = SettingsCategory.PRIVACY_SECURITY,
         keywords = "block screen recording sharing recents security",
         targetKey = "priv_screenshots", englishTitle = "Screenshot restriction",
@@ -643,18 +674,44 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Bookmarks & reading list".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "saved folders import html bookmarks",
+        keywords = "saved folders import html bookmarks offline pages snapshot archive",
         directScreen = Screen.Saved, englishTitle = "Bookmarks & reading list",
     ))
     add(SettingsSearchEntry(
         title = "Passwords, passkeys & autofill".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "vault logins cards addresses passkeys",
+        keywords = "vault logins cards addresses passkeys generator health weak reused csv import export encrypted protect password search filter find",
         directScreen = Screen.Passwords, englishTitle = "Passwords, passkeys & autofill",
     ))
     add(SettingsSearchEntry(
+        title = "Save and fill payment cards".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "cards credit debit payment autofill vault checkout search filter",
+        directScreen = Screen.Passwords, englishTitle = "Save and fill payment cards",
+        toggle = { Prefs.autofillCards },
+        onToggle = { on, _ -> Prefs.autofillCards = on; dev.vis.ark.browser.Engine.applySettings() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Save and fill addresses".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "address shipping billing phone email autofill vault form search filter",
+        directScreen = Screen.Passwords, englishTitle = "Save and fill addresses",
+        toggle = { Prefs.autofillAddresses },
+        onToggle = { on, _ -> Prefs.autofillAddresses = on; dev.vis.ark.browser.Engine.applySettings() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Protect CSV exports with a password".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "csv export import encrypt password aes256 protect vault",
+        directScreen = Screen.Passwords, englishTitle = "Protect CSV exports with a password",
+        toggle = { Prefs.encryptPasswordCsvExport },
+        onToggle = { on, _ -> Prefs.encryptPasswordCsvExport = on },
+    ))
+    add(SettingsSearchEntry(
         title = "History".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "visited pages clear browsing data",
+        keywords = "visited pages browsing history",
         directScreen = Screen.History, englishTitle = "History",
+    ))
+    add(SettingsSearchEntry(
+        title = "Clear browsing data".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "clear browsing data cookies cache history permissions open tabs ai history",
+        directScreen = Screen.ClearData, englishTitle = "Clear browsing data",
     ))
     add(SettingsSearchEntry(
         title = "Downloads".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
@@ -794,6 +851,22 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
+        title = "Bandwidth profile".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads profile balanced work mobile data night speed preset",
+        directScreen = Screen.DownloadSettings, englishTitle = "Bandwidth profile",
+        status = { dev.vis.ark.data.DownloadProfiles.activeProfile()?.label?.t ?: "" },
+    ))
+    add(SettingsSearchEntry(
+        title = "Auto-retry failed on schedule".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "downloads retry failed schedule automatic overnight",
+        directScreen = Screen.DownloadSettings, englishTitle = "Auto-retry failed on schedule",
+        toggle = { Prefs.downloadAutoRetryOnSchedule },
+        onToggle = { on, ctx ->
+            Prefs.downloadAutoRetryOnSchedule = on
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx)
+        },
+    ))
+    add(SettingsSearchEntry(
         title = "OpenSubtitles API key".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "subtitles opensubtitles api key movies srt captions online",
         directScreen = Screen.DownloadSettings, englishTitle = "OpenSubtitles API key",
@@ -869,6 +942,11 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         title = "Local media".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "videos audio music photos gallery playlists folders player",
         directScreen = Screen.LocalMedia, englishTitle = "Local media",
+    ))
+    add(SettingsSearchEntry(
+        title = "Local video".t, subtitle = "Your stuff".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "local video videos offline player downloaded movies folders",
+        directScreen = Screen.LocalVideos, englishTitle = "Local video",
     ))
     add(SettingsSearchEntry(
         title = "Use 10s skip instead of Previous / Next".t, subtitle = "Local media".t, category = SettingsCategory.DOWNLOADS,
@@ -966,7 +1044,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Encrypted backup".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
-        keywords = "export import restore password file arkbackup backup",
+        keywords = "export import restore password file arkbackup backup bookmarks reading offline pages archive bundle",
         directScreen = Screen.Backup, englishTitle = "Encrypted backup",
     ))
 

@@ -10,8 +10,8 @@ import org.junit.Test
 class MenuLayoutPartitionTest {
 
     @Test
-    fun localMediaBatchPlaylistDuplicateAndPrivateDefaultToMoreGrid() {
-        val moreDefaults = listOf("local_media", "batch_playlist", "duplicate", "private")
+    fun localMediaScreenshotDuplicateAndPrivateDefaultToMoreGrid() {
+        val moreDefaults = listOf("local_media", "screenshot", "reopen", "duplicate", "private")
         moreDefaults.forEach { id ->
             assertTrue("$id must be in ALL", id in MenuLayout.ALL)
             assertFalse("$id must not be in ROWS", id in MenuLayout.ROWS)
@@ -19,12 +19,13 @@ class MenuLayoutPartitionTest {
             assertFalse("$id must not be in QUICK_TOOLS", id in MenuLayout.QUICK_TOOLS)
         }
         assertTrue("media" in MenuLayout.GRID)
+        assertFalse("batch_playlist" in MenuLayout.GRID)
         assertEquals("Duplicate tab", MenuLayout.label("duplicate"))
         assertEquals(Sym.ContentCopy, MenuLayout.icon("duplicate"))
-        assertEquals("Link & playlist", MenuLayout.label("batch_playlist"))
+        assertEquals("Screenshot", MenuLayout.label("screenshot"))
         assertEquals("Local media", MenuLayout.label("local_media"))
         assertEquals("Private", MenuLayout.label("private"))
-        assertEquals(Sym.ViewList, MenuLayout.icon("batch_playlist"))
+        assertEquals(Sym.CameraAlt, MenuLayout.icon("screenshot"))
         assertEquals(Sym.PlayArrow, MenuLayout.icon("local_media"))
         assertEquals(Sym.VisibilityOff, MenuLayout.icon("private"))
 

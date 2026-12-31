@@ -43,9 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import dev.vis.ark.ui.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -54,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import dev.vis.ark.ui.ArkModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,7 +77,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import dev.vis.ark.browser.Browser
-import dev.vis.ark.browser.Downloads
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 import dev.vis.ark.ui.MIcon
@@ -115,8 +110,10 @@ fun ImageViewerScreen(
     var activeScale by remember { mutableFloatStateOf(1f) }
     var activeRotation by remember { mutableFloatStateOf(0f) }
     var exifInfo by remember { mutableStateOf<ImageExifInfo?>(null) }
+    val deleteScope = rememberCoroutineScope()
 
     val currentItem = items.getOrNull(pagerState.currentPage) ?: items.firstOrNull()
+    val canDeleteCurrent = currentItem != null && LocalMediaActions.canAttemptDelete(ctx, currentItem)
 
     // Photo Picker (zero storage permission!) to open local photos straight into the viewer
     val photoPicker = rememberLauncherForActivityResult(
@@ -250,7 +247,7 @@ fun ImageViewerScreen(
                         }
                         IconButton(
                             onClick = {
-                                if (currentItem?.downloadId != null) {
+                                if (canDeleteCurrent) {
                                     confirmDelete = true
                                 } else {
                                     photoPicker.launch(
@@ -260,8 +257,8 @@ fun ImageViewerScreen(
                             },
                             modifier = Modifier.testTag("image_viewer_delete_or_pick_button"),
                         ) {
-                            if (currentItem?.downloadId != null) {
-                                MIcon(Sym.Delete, "Delete".t, tint = cs.primary)
+                            if (canDeleteCurrent) {
+                                MIcon(Sym.Delete, "Delete".t, tint = cs.error)
                             } else {
                                 MIcon(Sym.Image, "Open local photos".t, tint = cs.primary)
                             }
@@ -299,29 +296,25 @@ fun ImageViewerScreen(
         )
     }
 
-    if (confirmDelete && currentItem?.downloadId != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            icon = { MIcon(Sym.Delete, null, tint = cs.error) },
-            title = { Text("Delete image?".t) },
-            text = { Text("Permanently remove this image from your device?".t) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmDelete = false
-                        val dlItem = Downloads.all().firstOrNull { it.id == currentItem.downloadId }
-                        if (dlItem != null) {
-                            Downloads.remove(ctx, dlItem, deleteFile = true)
-                        }
-                        val next = items.filterNot { it.uri == currentItem.uri }
+    if (confirmDelete && currentItem != null) {
+        val target = currentItem
+        DeleteMediaConfirmDialog(
+            fileName = target.name,
+            kind = MediaViewerKind.IMAGE,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                val isDl = LocalMediaActions.isDownloadItem(target)
+                deleteScope.launch {
+                    val deleted = LocalMediaActions.deleteItem(ctx, target)
+                    if (deleted) {
+                        val next = items.filterNot { it.uri == target.uri }
                         if (next.isEmpty()) onClose() else items = next
                         Browser.host?.snack("Image deleted".t)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
-                ) { Text("Delete".t) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Cancel".t) }
+                    } else {
+                        Browser.host?.snack(LocalMediaActions.deleteFailureMessage(isDl).t)
+                    }
+                }
             },
         )
     }

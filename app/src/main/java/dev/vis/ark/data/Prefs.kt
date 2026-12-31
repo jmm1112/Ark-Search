@@ -223,6 +223,14 @@ object Prefs {
     var blockScreenshots by Pref("blockScreenshots", false) // FLAG_SECURE screen capture protection
     var handover by Pref("handover", false)        // Menu › Lock tab: locked to the front tab until unlocked
 
+    // Focus timers & proxy (synced; daily usage counter stays device-local)
+    var siteTimersJson by Pref("siteTimersJson", "{}")
+    var siteTimersUsageJson by Pref("siteTimersUsageJson", "{}")
+    var proxyMode by Pref("proxyMode", 0)          // 0 off, 1 HTTP, 2 SOCKS5
+    var proxyHost by Pref("proxyHost", "")
+    var proxyPort by Pref("proxyPort", 8080)
+    var proxyBypass by Pref("proxyBypass", "localhost, 127.0.0.1, *.local")
+
     // Passwords & autofill
     var arkPasswords by Pref("arkPasswords", true)     // false: Ark's own password manager is off, another app (Bitwarden…) fills through Android autofill
     var savePasswords by Pref("savePasswords", true)   // offer to save passwords after signing in
@@ -231,6 +239,7 @@ object Prefs {
     var autofillAddresses by Pref("autofillAddresses", true)
     var autofillCards by Pref("autofillCards", true)
     var systemAutofill by Pref("systemAutofill", true) // let Android autofill services (Bitwarden, Google, 1Password…) fill pages
+    var encryptPasswordCsvExport by Pref("encryptPasswordCsvExport", true) // protect exported CSV files with a strong password by default
 
     // Web platform
     var experimentalWeb by Pref("experimentalWeb", true)  // WebGPU and other features Firefox hasn't shipped on Android yet
@@ -289,6 +298,8 @@ object Prefs {
     var downloadScheduleEnabled by Pref("downloadScheduleEnabled", false) // restrict automatic queue runs to scheduled hours
     var downloadScheduleStartHour by Pref("downloadScheduleStartHour", 1) // 0..23
     var downloadScheduleEndHour by Pref("downloadScheduleEndHour", 6)     // 0..23
+    var downloadProfile by Pref("downloadProfile", "balanced")            // balanced | work | mobile | night
+    var downloadAutoRetryOnSchedule by Pref("downloadAutoRetryOnSchedule", true) // retry failed downloads when window opens
     var downloadFailedBatchUrls by Pref("downloadFailedBatchUrls", "")    // device-local JSON array of failed batch URLs
     var downloadLastPromptedClip by Pref("downloadLastPromptedClip", "")  // device-local last prompted clipboard URL
     var downloadShowLocalMediaIcon by Pref("downloadShowLocalMediaIcon", false) // show Local media shortcut icon in Downloads top bar
@@ -360,7 +371,7 @@ object Prefs {
         "geckoPrefsApplied", "updateLastCheck", "updateLastFailure", "updateCachedRelease", "updateNotifiedVersion",
         "updateEtag", "updateEtagChannel", "updateChangelogEtag", "updateDownloadedVersion", "updateDownloadedSha256",
         "adBlockChecked", "darkReaderChecked", "downloadsActive", "downloadFailedBatchUrls", "downloadLastPromptedClip",
-        "downloads", "askedNotifications", "tabs", "handover", "siteRoles",
+        "downloads", "askedNotifications", "tabs", "handover", "siteRoles", "siteTimersUsageJson",
         "syncEnabled", "syncLastAt", "syncEngines", "syncDeviceName", "syncDeviceId", "syncProfileIds", "syncSettingsUpdatedAt",
         "syncSettingsKeyTimestamps", "syncDomainRuleMeta", "syncSiteLookMeta", "syncZoomMeta", "syncHiddenMeta", "syncAddonsState",
         "syncPersistedState", "syncEmail", "syncLoginMigrationEmail", "pinsDirty", "savedDirty",
@@ -639,7 +650,6 @@ object Prefs {
 
         val oldAdBlock = adBlock
         val oldDarken = darkenSites
-        val oldWebTheme = webTheme
         val oldThemeMode = themeMode
         val oldColorSource = colorSource
         val oldCustomSeed = customSeed
@@ -668,6 +678,7 @@ object Prefs {
         )
         val oldDownloadClipboardPrompt = downloadClipboardPrompt
         val oldBackgroundPlay = backgroundPlay
+        val oldProxyConfig = listOf(proxyMode, proxyHost, proxyPort, proxyBypass)
 
         importingSettings = true
         try {
@@ -682,7 +693,6 @@ object Prefs {
         applyLiveSettingsSideEffects(
             oldAdBlock = oldAdBlock,
             oldDarken = oldDarken,
-            oldWebTheme = oldWebTheme,
             oldThemeMode = oldThemeMode,
             oldLanguage = oldLanguage,
             appearanceIconChanged = themeMode != oldThemeMode ||
@@ -712,6 +722,7 @@ object Prefs {
             ) != oldDownloadPowerRules,
             downloadClipboardDisabled = oldDownloadClipboardPrompt && !downloadClipboardPrompt,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
+            proxyChanged = listOf(proxyMode, proxyHost, proxyPort, proxyBypass) != oldProxyConfig,
         )
     }
 
@@ -730,12 +741,12 @@ object Prefs {
         Looks.reload()
         Saved.reload()
         Spaces.reload()
+        SiteTimers.reloadFromSync()
     }
 
     private fun applyLiveSettingsSideEffects(
         oldAdBlock: Boolean,
         oldDarken: Boolean,
-        oldWebTheme: Int,
         oldThemeMode: Int,
         oldLanguage: String,
         appearanceIconChanged: Boolean,
@@ -749,6 +760,7 @@ object Prefs {
         downloadPowerRulesChanged: Boolean = false,
         downloadClipboardDisabled: Boolean = false,
         backgroundPlayChanged: Boolean = false,
+        proxyChanged: Boolean = false,
     ) {
         if (::appCtx.isInitialized) {
             if (language != oldLanguage) runCatching { dev.vis.ark.Lang.apply(appCtx) }
@@ -776,6 +788,9 @@ object Prefs {
             }
             if (dev.vis.ark.browser.Engine.isReady) {
                 if (adBlock != oldAdBlock) dev.vis.ark.browser.Engine.setAdBlock(appCtx, adBlock)
+                if (darkenSites != oldDarken) {
+                    dev.vis.ark.browser.Engine.applyDarkReader(explicitToggleOff = oldDarken && !darkenSites)
+                }
                 if (siteFocusChanged) dev.vis.ark.browser.Engine.pushCurtain()
                 if (restyleChanged) dev.vis.ark.browser.Restyler.changed()
                 dev.vis.ark.browser.Engine.applySettings()
@@ -800,6 +815,9 @@ object Prefs {
             }
             if (downloadClipboardDisabled) {
                 runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
+            }
+            if (proxyChanged) {
+                runCatching { dev.vis.ark.browser.ProxyConfig.apply() }
             }
         }
     }

@@ -125,6 +125,8 @@ fun AudioPlayerScreen(
     var showSleepSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val deleteScope = rememberCoroutineScope()
 
     val addLocalAudioPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -304,6 +306,17 @@ fun AudioPlayerScreen(
                                 currentItem?.let { ArkMediaViewer.openExternally(ctx, it) }
                             },
                         )
+                        if (currentItem != null && LocalMediaActions.canAttemptDelete(ctx, currentItem)) {
+                            DropdownMenuItem(
+                                text = { Text("Delete".t, color = cs.error) },
+                                colors = audioMenuColors,
+                                onClick = {
+                                    showMoreMenu = false
+                                    confirmDelete = true
+                                },
+                                modifier = Modifier.testTag("audio_delete_menu_item"),
+                            )
+                        }
                     }
                 }
             }
@@ -602,6 +615,28 @@ fun AudioPlayerScreen(
             onBandChange = { idx, lvl -> ArkAudioHub.setEqBandLevel(ctx, idx, lvl) },
             onBassBoostChange = { ArkAudioHub.setBassBoost(ctx, it) },
             onDismiss = { showEqSheet = false },
+        )
+    }
+    if (confirmDelete && currentItem != null) {
+        val target = currentItem
+        DeleteMediaConfirmDialog(
+            fileName = target.name,
+            kind = MediaViewerKind.AUDIO,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                val isDl = LocalMediaActions.isDownloadItem(target)
+                deleteScope.launch {
+                    val deleted = LocalMediaActions.deleteItem(ctx, target)
+                    if (deleted) {
+                        val empty = ArkAudioHub.removeUriFromQueue(target.uri)
+                        dev.vis.ark.browser.Browser.host?.snack("File deleted".t)
+                        if (empty) onCollapse()
+                    } else {
+                        dev.vis.ark.browser.Browser.host?.snack(LocalMediaActions.deleteFailureMessage(isDl).t)
+                    }
+                }
+            },
         )
     }
 }

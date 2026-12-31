@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,26 +72,35 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val rel = Updater.latest.value ?: return
     val sizeText = Updater.formatSize(ctx, rel.apkSize)
-    val hi = updateHighlightColors(cs)
+    val (badgeBg, badgeFg) = primaryBadgeColors(cs)
     Surface(
         shape = RoundedCornerShape(rd(32.dp)),
-        color = hi.cardBg,
-        contentColor = hi.cardFg,
+        color = cs.surfaceContainerHigh.glassy,
+        contentColor = cs.onSurface,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(cs.primary.copy(alpha = 0.20f), Color.Transparent),
+                    ),
+                )
+                .padding(20.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(52.dp)
                         .clip(MaterialShapes.Cookie9Sided.toShape())
-                        .background(hi.badgeBg),
+                        .background(badgeBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     MIcon(
                         if (Updater.isReadyToInstall.value) Sym.Shield else Sym.Download,
                         null,
-                        tint = hi.badgeFg,
+                        tint = badgeFg,
                     )
                 }
                 Spacer(Modifier.width(16.dp))
@@ -98,18 +108,18 @@ fun UpdateCard(onOpenPage: (String) -> Unit, modifier: Modifier = Modifier) {
                     Text(
                         if (Updater.isReadyToInstall.value) "Ready to install".t else "Update available".t,
                         style = MaterialTheme.typography.titleLarge,
-                        color = hi.cardFg,
+                        color = cs.onSurface,
                     )
                     Text(
                         "Ark %s · you have %s".t(rel.version, Updater.currentVersion) +
                             if (sizeText.isNotEmpty()) " · $sizeText" else "",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = hi.cardFg.copy(alpha = 0.85f),
+                        color = cs.onSurfaceVariant,
                     )
                 }
             }
             Spacer(Modifier.height(16.dp))
-            UpdateAction(onOpenPage = onOpenPage, highlighted = true)
+            UpdateAction(onOpenPage = onOpenPage, highlighted = false)
         }
     }
 }

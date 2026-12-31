@@ -500,4 +500,45 @@ class SettingsHubTest {
             }
         }
     }
+
+    @Test
+    fun localVideoUnderYourStuffIsIndexedAndTranslated() {
+        val index = buildSettingsSearchIndex()
+        val hits = filterSettingsSearch(index, "local video")
+        val entry = hits.firstOrNull { it.englishTitle == "Local video" }
+        assertEquals(SettingsCategory.DATA_SYNC, entry?.category)
+        assertEquals(Screen.LocalVideos, entry?.directScreen)
+
+        val langDir = java.io.File("src/main/assets/lang").takeIf { it.isDirectory }
+            ?: java.io.File("app/src/main/assets/lang")
+        for (code in Lang.NAMES.keys.filter { it != "en" }) {
+            val json = org.json.JSONObject(java.io.File(langDir, "$code.json").readText())
+            assertTrue("$code.json missing Local video", json.optString("Local video").isNotBlank())
+        }
+    }
+
+    @Test
+    fun focusTimerClearDataAndShortcutsSearchTargetsResolveCorrectly() {
+        val index = buildSettingsSearchIndex()
+
+        val focusEntry = filterSettingsSearch(index, "focus timer")
+            .firstOrNull { it.englishTitle == "Focus timer" }
+        assertEquals(SettingsCategory.TABS_SITES, focusEntry?.category)
+        assertEquals("sites_focus_timers", focusEntry?.targetKey)
+
+        val clearDataEntry = filterSettingsSearch(index, "clear browsing data")
+            .firstOrNull { it.englishTitle == "Clear browsing data" }
+        assertEquals(SettingsCategory.DATA_SYNC, clearDataEntry?.category)
+        assertEquals(Screen.ClearData, clearDataEntry?.directScreen)
+
+        val shortcutsEntry = filterSettingsSearch(index, "keyboard shortcuts")
+            .firstOrNull { it.englishTitle == "Keyboard shortcuts" }
+        assertEquals(SettingsCategory.MENU_GESTURES, shortcutsEntry?.category)
+        assertEquals("menu_keyboard_shortcuts", shortcutsEntry?.targetKey)
+
+        val proxyEntry = filterSettingsSearch(index, "socks5 proxy")
+            .firstOrNull { it.englishTitle == "Proxy" }
+        assertEquals(SettingsCategory.PRIVACY_SECURITY, proxyEntry?.category)
+        assertEquals(Screen.Proxy, proxyEntry?.directScreen)
+    }
 }

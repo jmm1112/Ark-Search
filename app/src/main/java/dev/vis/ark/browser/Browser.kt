@@ -1685,7 +1685,8 @@ object Browser {
         if (!::app.isInitialized || !Prefs.isReady) {
             return "light" to ":root{${ArkLight.toErrorCssVars()}}"
         }
-        return when (Prefs.themeMode) {
+        val effectiveMode = if (Prefs.webTheme == 1 || Prefs.webTheme == 2) Prefs.webTheme else Prefs.themeMode
+        return when (effectiveMode) {
             1 -> "light" to ":root{${resolveArkColorScheme(app, dark = false).toErrorCssVars()}}"
             2 -> "dark" to ":root{${resolveArkColorScheme(app, dark = true).toErrorCssVars()}}"
             else -> {

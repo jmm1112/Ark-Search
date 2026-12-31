@@ -103,7 +103,8 @@ class UpstreamV114PortTest {
         val exported = Saved.html(input)
         assertTrue(exported.contains("NETSCAPE-Bookmark-file-1"))
         assertTrue(exported.contains("Docs &amp; Guides"))
-        assertTrue(exported.contains("Work / Android"))
+        assertTrue(exported.contains("<H3>Work</H3>"))
+        assertTrue(exported.contains("<H3>Android</H3>"))
 
         val parsed = Saved.parse(exported)
         assertEquals(2, parsed.size)
@@ -170,9 +171,9 @@ class UpstreamV114PortTest {
             listOf(
                 "agent", "downloads", "media", "settings",
                 "history", "home", "addons", "print",
-                "reader", "hide", "pdf", "reopen",
+                "reader", "hide", "pdf", "screenshot",
                 "add", "saved", "lock", "exit",
-                "local_media", "batch_playlist", "duplicate", "private",
+                "local_media", "reopen", "duplicate", "private",
             ),
             MenuLayout.GRID,
         )

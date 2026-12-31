@@ -625,6 +625,9 @@ internal fun ExtensionDetailScreen(
                                 Prefs.removeAddonMeta(guid)
                                 LocalSync.addonRemoved(guid)
                             }
+                            if (guid == Engine.DARK_ID) {
+                                Engine.onDarkReaderRemoved()
+                            }
                             Engine.refreshExtensions()
                         }
                         onBack()
@@ -834,6 +837,9 @@ internal fun toggleExtensionEnabled(
             if (Engine.isSyncableAddonGuid(ext.id)) {
                 Prefs.touchAddon(ext.id)
                 LocalSync.addonsChanged()
+            }
+            if (ext.id == Engine.DARK_ID) {
+                Engine.onDarkReaderManualToggle(on)
             }
             Engine.refreshExtensions()
         }

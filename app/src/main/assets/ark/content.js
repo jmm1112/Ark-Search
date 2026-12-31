@@ -1551,6 +1551,185 @@
       probeMediaControls(true);
     } else if (m.type === "mediaControl") {
       runMediaControl(m.op);
+    } else if (m.type === "scrollMetrics") {
+      const se = document.scrollingElement || document.documentElement || document.body;
+      const dpr = window.devicePixelRatio || 1;
+      port.postMessage({
+        type: "scrollMetricsResult",
+        reqId: m.reqId || "",
+        scrollY: Math.round(window.scrollY || (se ? se.scrollTop : 0) || 0),
+        scrollHeight: Math.round((se ? se.scrollHeight : document.body.scrollHeight) || 0),
+        innerHeight: Math.round(window.innerHeight || (se ? se.clientHeight : 0) || 0),
+        innerWidth: Math.round(window.innerWidth || (se ? se.clientWidth : 0) || 0),
+        dpr,
+      });
+    } else if (m.type === "scrollTo") {
+      const y = Math.max(0, Math.round(Number(m.y) || 0));
+      try {
+        window.scrollTo({ top: y, left: 0, behavior: "instant" });
+      } catch (_) {
+        window.scrollTo(0, y);
+      }
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const se = document.scrollingElement || document.documentElement || document.body;
+          port.postMessage({
+            type: "scrollToResult",
+            reqId: m.reqId || "",
+            scrollY: Math.round(window.scrollY || (se ? se.scrollTop : 0) || 0),
+            scrollHeight: Math.round((se ? se.scrollHeight : document.body.scrollHeight) || 0),
+            innerHeight: Math.round(window.innerHeight || (se ? se.clientHeight : 0) || 0),
+          });
+        });
+      });
+    } else if (m.type === "siteStorage") {
+      const cookies = [];
+      try {
+        const raw = document.cookie || "";
+        if (raw.trim()) {
+          raw.split(";").forEach((pair) => {
+            const eq = pair.indexOf("=");
+            const name = (eq >= 0 ? pair.slice(0, eq) : pair).trim();
+            const val = eq >= 0 ? pair.slice(eq + 1).trim() : "";
+            if (name) cookies.push({ name: name.slice(0, 120), value: val.slice(0, 240) });
+          });
+        }
+      } catch (_) {}
+      const ls = [];
+      try {
+        for (let i = 0; i < Math.min(localStorage.length, 60); i++) {
+          const k = localStorage.key(i);
+          if (k != null) ls.push({ key: k.slice(0, 120), size: String(localStorage.getItem(k) || "").length });
+        }
+      } catch (_) {}
+      const ss = [];
+      try {
+        for (let i = 0; i < Math.min(sessionStorage.length, 60); i++) {
+          const k = sessionStorage.key(i);
+          if (k != null) ss.push({ key: k.slice(0, 120), size: String(sessionStorage.getItem(k) || "").length });
+        }
+      } catch (_) {}
+      port.postMessage({
+        type: "siteStorageResult",
+        reqId: m.reqId || "",
+        host: location.hostname || "",
+        cookies,
+        localStorage: ls,
+        sessionStorage: ss,
+      });
+    } else if (m.type === "clearSiteStorage") {
+      try {
+        const names = (document.cookie || "").split(";").map(c => c.split("=")[0].trim()).filter(Boolean);
+        const host = location.hostname || "";
+        const parts = host.split(".");
+        for (const name of names) {
+          document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/";
+          if (host) document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=" + host;
+          if (parts.length >= 2) {
+            const root = "." + parts.slice(-2).join(".");
+            document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=" + root;
+          }
+        }
+      } catch (_) {}
+      try { localStorage.clear(); } catch (_) {}
+      try { sessionStorage.clear(); } catch (_) {}
+      port.postMessage({ type: "clearSiteStorageResult", reqId: m.reqId || "", ok: true });
+    } else if (m.type === "archivePage") {
+      (async () => {
+        try {
+          const clone = document.documentElement.cloneNode(true);
+          clone.querySelectorAll("script, noscript, iframe[src^='about:']").forEach(el => el.remove());
+          // Remove event handler attributes for safe offline viewing
+          clone.querySelectorAll("*").forEach(el => {
+            for (const attr of [...el.attributes]) {
+              if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+            }
+          });
+          // Ensure a base href for relative references that aren't inlined
+          let head = clone.querySelector("head");
+          if (!head) {
+            head = document.createElement("head");
+            clone.insertBefore(head, clone.firstChild);
+          }
+          // Inline accessible stylesheets so the snapshot keeps its layout offline
+          const inlineCss = [];
+          for (const sheet of [...document.styleSheets]) {
+            try {
+              const rules = sheet.cssRules;
+              if (!rules) continue;
+              let txt = "";
+              for (let i = 0; i < Math.min(rules.length, 4000); i++) {
+                txt += rules[i].cssText + "\n";
+                if (txt.length > 260000) break;
+              }
+              if (txt) inlineCss.push(txt);
+            } catch (_) {}
+            if (inlineCss.length >= 20) break;
+          }
+          clone.querySelectorAll("link[rel='stylesheet']").forEach(el => el.remove());
+          if (inlineCss.length > 0) {
+            const st = document.createElement("style");
+            st.setAttribute("data-ark-archive", "1");
+            st.textContent = inlineCss.join("\n").slice(0, 750000);
+            head.appendChild(st);
+          }
+          // Convert visible content images already loaded on the same origin or CORS-readable to data URLs (bounded size)
+          const origImgs = [...document.querySelectorAll("img")];
+          const cloneImgs = [...clone.querySelectorAll("img")];
+          let inlinedBytes = 0;
+          const MAX_IMG_BYTES = 1800000;
+          for (let i = 0; i < Math.min(origImgs.length, cloneImgs.length, 60); i++) {
+            const o = origImgs[i];
+            const c = cloneImgs[i];
+            c.removeAttribute("srcset");
+            c.removeAttribute("loading");
+            if (o.complete && o.naturalWidth > 0 && o.naturalHeight > 0 && inlinedBytes < MAX_IMG_BYTES) {
+              try {
+                const maxSide = 960;
+                const scale = Math.min(1, maxSide / Math.max(o.naturalWidth, o.naturalHeight));
+                const cw = Math.max(1, Math.round(o.naturalWidth * scale));
+                const ch = Math.max(1, Math.round(o.naturalHeight * scale));
+                const canvas = document.createElement("canvas");
+                canvas.width = cw;
+                canvas.height = ch;
+                const ctx2d = canvas.getContext("2d");
+                ctx2d.drawImage(o, 0, 0, cw, ch);
+                const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+                if (dataUrl && dataUrl.length < 400000) {
+                  c.setAttribute("src", dataUrl);
+                  inlinedBytes += dataUrl.length;
+                }
+              } catch (_) {
+                if (o.currentSrc) c.setAttribute("src", o.currentSrc);
+              }
+            } else if (o.currentSrc) {
+              c.setAttribute("src", o.currentSrc);
+            }
+          }
+          const metaNote = document.createElement("meta");
+          metaNote.setAttribute("charset", "utf-8");
+          head.insertBefore(metaNote, head.firstChild);
+          const csp = document.createElement("meta");
+          csp.setAttribute("http-equiv", "Content-Security-Policy");
+          csp.setAttribute("content", "script-src 'none'; object-src 'none';");
+          head.insertBefore(csp, head.firstChild);
+          const html = "<!DOCTYPE html>\n" + clone.outerHTML;
+          if (html.length > 4500000) {
+            port.postMessage({ type: "archivePageResult", reqId: m.reqId || "", ok: false, error: "too_large" });
+          } else {
+            port.postMessage({
+              type: "archivePageResult",
+              reqId: m.reqId || "",
+              ok: true,
+              title: String(document.title || "").slice(0, 160),
+              url: location.href,
+              html,
+            });
+          }
+        } catch (err) {
+          port.postMessage({ type: "archivePageResult", reqId: m.reqId || "", ok: false, error: String(err || "failed") });
+        }
+      })();
     }
   });
 

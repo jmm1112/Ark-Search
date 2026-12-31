@@ -90,6 +90,7 @@ import dev.vis.ark.ui.segmentShape
 fun OpenLocalMediaScreen(
     onBack: () -> Unit,
     isActive: Boolean = true,
+    initialCategory: LocalMediaTab? = null,
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -98,7 +99,7 @@ fun OpenLocalMediaScreen(
     val playerPrefsRev by PlayerPrefs.syncRevision.collectAsStateWithLifecycle()
     val downloads = Downloads.all()
 
-    var openCategory by rememberSaveable { mutableStateOf<LocalMediaTab?>(null) }
+    var openCategory by rememberSaveable(initialCategory) { mutableStateOf(initialCategory) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showFoldersSheet by remember { mutableStateOf(false) }
@@ -107,6 +108,7 @@ fun OpenLocalMediaScreen(
     var playlistToDelete by remember { mutableStateOf<LocalMediaPlaylist?>(null) }
     var playlistToRename by remember { mutableStateOf<LocalMediaPlaylist?>(null) }
     var entryToRename by remember { mutableStateOf<LocalMediaEntry?>(null) }
+    var entryToDelete by remember { mutableStateOf<LocalMediaEntry?>(null) }
     val renameScope = rememberCoroutineScope()
 
     var videoView by remember { mutableStateOf(PlayerPrefs.getLocalMediaVideoView(ctx)) }
@@ -197,6 +199,7 @@ fun OpenLocalMediaScreen(
             openCategory == LocalMediaTab.VIDEOS && hasActiveVideoFolder -> selectedVideoFolder = null
             openCategory == LocalMediaTab.AUDIO && hasActiveAudioFolder -> selectedAudioFolder = null
             openCategory == LocalMediaTab.AUDIO && hasActivePlaylist -> selectedPlaylistId = null
+            initialCategory != null && openCategory == initialCategory -> onBack()
             openCategory != null -> {
                 selectedVideoFolder = null
                 selectedAudioFolder = null
@@ -208,7 +211,17 @@ fun OpenLocalMediaScreen(
         }
     }
 
-    BackHandler(enabled = isActive && openCategory != null && ArkMediaViewer.current == null) {
+    val interceptBackForCategory = isActive &&
+        openCategory != null &&
+        ArkMediaViewer.current == null &&
+        (
+            initialCategory == null ||
+                openCategory != initialCategory ||
+                searchOpen ||
+                (openCategory == LocalMediaTab.VIDEOS && selectedVideoFolder != null && LocalMediaUtils.groupByFolder(filteredVideos).any { it.key == selectedVideoFolder }) ||
+                (openCategory == LocalMediaTab.AUDIO && ((selectedAudioFolder != null && LocalMediaUtils.groupByFolder(filteredAudio).any { it.key == selectedAudioFolder }) || (selectedPlaylistId != null && playlists.any { it.id == selectedPlaylistId })))
+            )
+    BackHandler(enabled = interceptBackForCategory) {
         navigateBackInsideCategory()
     }
 
@@ -257,7 +270,7 @@ fun OpenLocalMediaScreen(
                 )
             } else {
                 val screenTitle = when (category) {
-                    LocalMediaTab.VIDEOS -> "Videos".t
+                    LocalMediaTab.VIDEOS -> if (initialCategory == LocalMediaTab.VIDEOS) "Local video".t else "Videos".t
                     LocalMediaTab.AUDIO -> "Audio".t
                     LocalMediaTab.PHOTOS -> "Photos".t
                 }
@@ -360,6 +373,7 @@ fun OpenLocalMediaScreen(
                                     favoriteUris = PlayerPrefs.getFavorites(ctx)
                                 },
                                 onRename = { entryToRename = it },
+                                onDelete = { entryToDelete = it },
                                 onPlayVideo = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -407,6 +421,7 @@ fun OpenLocalMediaScreen(
                                     ArkAudioHub.reloadFromPrefsIfActive(ctx)
                                 },
                                 onRename = { entryToRename = it },
+                                onDelete = { entryToDelete = it },
                                 onPlayQueue = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -434,6 +449,7 @@ fun OpenLocalMediaScreen(
                                 },
                                 onOpenAddFolder = { showFoldersSheet = true },
                                 onRename = { entryToRename = it },
+                                onDelete = { entryToDelete = it },
                                 onOpenPhoto = { queue, index ->
                                     ArkMediaViewer.open(
                                         MediaViewerRequest(
@@ -570,6 +586,32 @@ fun OpenLocalMediaScreen(
                             }
                             Browser.host?.snack(msg)
                         }
+                    }
+                }
+            },
+        )
+    }
+
+    entryToDelete?.let { target ->
+        DeleteMediaConfirmDialog(
+            fileName = target.item.name,
+            kind = target.kind,
+            onDismiss = { entryToDelete = null },
+            onConfirm = {
+                entryToDelete = null
+                renameScope.launch {
+                    val deleted = LocalMediaActions.deleteEntry(ctx, target)
+                    if (deleted) {
+                        val uri = target.item.uri
+                        snapshot = LocalMediaUtils.removeSnapshotEntryUri(snapshot, uri)
+                        playlists = PlayerPrefs.getPlaylists(ctx)
+                        favoriteUris = PlayerPrefs.getFavorites(ctx)
+                        ArkAudioHub.removeUriFromQueue(uri)
+                        ArkVideoHub.removeUriFromQueue(uri)
+                        refreshTick++
+                        Browser.host?.snack("File deleted".t)
+                    } else {
+                        Browser.host?.snack(LocalMediaActions.deleteFailureMessage(target.isDownload).t)
                     }
                 }
             },

@@ -1215,4 +1215,56 @@ object PlayerPrefs {
             runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
         }
     }
+
+    /** Removes persisted favorites, playlist references, and resume offset when a local file is deleted. */
+    fun removeMediaUri(ctx: Context, uri: String) {
+        if (uri.isBlank()) return
+        val p = prefs(ctx)
+        val ed = p.edit()
+        val now = System.currentTimeMillis()
+        var syncChanged = false
+
+        val states = readFavoriteStates(ctx)
+        val oldState = states[uri]
+        if (oldState != null && oldState.liked) {
+            states[uri] = dev.vis.ark.sync.LocalSyncMerge.FavoriteSyncEntry(liked = false, updatedAt = now)
+            ed.putStringSet(KEY_FAVORITES, states.filterValues { it.liked }.keys.toSet())
+            ed.putString(KEY_FAV_META, encodeFavoriteStates(states))
+            syncChanged = true
+        }
+
+        val playlists = readAllPlaylists(ctx)
+        var playlistsChanged = false
+        val updatedPlaylists = playlists.map { pl ->
+            if (uri in pl.uris) {
+                playlistsChanged = true
+                pl.copy(
+                    uris = pl.uris.filterNot { it == uri },
+                    updatedAt = now,
+                )
+            } else {
+                pl
+            }
+        }
+        if (playlistsChanged) {
+            ed.putString(KEY_LM_PLAYLISTS, LocalMediaUtils.encodePlaylists(updatedPlaylists))
+            syncChanged = true
+        }
+
+        val resumeKey = KEY_RESUME_PREFIX + uri.hashCode()
+        if (p.contains(resumeKey)) {
+            ed.remove(resumeKey)
+            val order = (p.getString(KEY_RESUME_ORDER, "") ?: "")
+                .split("|")
+                .filter { it.isNotBlank() && it != resumeKey }
+                .distinct()
+            ed.putString(KEY_RESUME_ORDER, order.joinToString("|"))
+        }
+
+        ed.apply()
+        if (syncChanged) {
+            _syncRevision.value += 1
+            runCatching { dev.vis.ark.sync.LocalSync.settingsChanged() }
+        }
+    }
 }

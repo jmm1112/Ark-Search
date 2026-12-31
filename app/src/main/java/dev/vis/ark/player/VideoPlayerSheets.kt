@@ -609,6 +609,7 @@ internal fun VideoOptionsDrawer(
     onOpenLocalVideo: () -> Unit,
     onShare: () -> Unit,
     onOpenExternally: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -855,18 +856,19 @@ internal fun VideoOptionsDrawer(
                                     height = utilityTileHeight,
                                 )
 
-                                // Compact 2-item Segmented Footer (Background audio + Player controls)
+                                // Compact Segmented Footer (Background audio + Player controls + optional Delete)
+                                val footerCount = if (onDelete != null) 3 else 2
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     DrawerSwitchRow(
                                         label = "Play audio in background".t,
                                         symIcon = Sym.Headphones,
                                         checked = backgroundAudio,
                                         onCheckedChange = onBackgroundAudioChange,
-                                        shape = segmentShape(0, 2),
+                                        shape = segmentShape(0, footerCount),
                                     )
                                     Surface(
                                         onClick = { customizePage = true },
-                                        shape = segmentShape(1, 2),
+                                        shape = segmentShape(1, footerCount),
                                         color = cs.surfaceContainerHighest.glassy,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -898,6 +900,38 @@ internal fun VideoOptionsDrawer(
                                                 Modifier.size(18.dp),
                                                 tint = cs.onSurfaceVariant,
                                             )
+                                        }
+                                    }
+                                    if (onDelete != null) {
+                                        Surface(
+                                            onClick = { onDismiss(); onDelete() },
+                                            shape = segmentShape(2, footerCount),
+                                            color = cs.surfaceContainerHighest.glassy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("video_delete_menu_item"),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            ) {
+                                                MIcon(
+                                                    Sym.Delete,
+                                                    null,
+                                                    Modifier.size(20.dp),
+                                                    tint = cs.error,
+                                                )
+                                                Spacer(Modifier.width(12.dp))
+                                                Text(
+                                                    text = "Delete".t,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = cs.error,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
                                         }
                                     }
                                 }

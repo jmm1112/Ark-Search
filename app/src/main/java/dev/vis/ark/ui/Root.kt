@@ -113,6 +113,7 @@ sealed interface Sheet {
     data class Share(val tabId: Long) : Sheet
     data class Browse(val query: String) : Sheet
     data class MediaGrabber(val tabId: Long) : Sheet
+    data class Screenshot(val tabId: Long) : Sheet
 }
 
 /**
@@ -286,6 +287,7 @@ fun ArkRoot(activity: MainActivity) {
     val snackHost = remember { SnackbarHostState() }
     var confirmLockTab by remember { mutableStateOf(false) }
     var confirmExitClear by remember { mutableStateOf(false) }
+    var showShortcutsDialog by remember { mutableStateOf(false) }
     if (sheet != null) lastSheet = sheet
     if (voiceRequest != null) lastVoiceRequest = voiceRequest
     val showingBrowseAiTab = tab?.isShowingBrowseAi == true
@@ -372,6 +374,21 @@ fun ArkRoot(activity: MainActivity) {
     }
     LaunchedEffect(showingBrowseAiTab) {
         if (!showingBrowseAiTab) browseLightboxOpen = false
+    }
+
+    // One-Tap Focus / Site Timer: count active foreground viewing once per second on web pages.
+    val activeTimerHost = tab?.takeIf {
+        !switcher && topScreen == Screen.None && !privateTabLocked && sheet == null &&
+            !it.isShowingBrowseAi && it.url.startsWith("http") && it.host.isNotBlank()
+    }?.host
+    LaunchedEffect(activeTimerHost) {
+        val h = activeTimerHost ?: return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            if (dev.vis.ark.data.SiteTimers.limitMinutes(h) > 0) {
+                dev.vis.ark.data.SiteTimers.tick(h, 1)
+            }
+        }
     }
 
     fun canUseBrowserAgent(privateFlag: Boolean = Browser.current?.private == true): Boolean {
@@ -792,6 +809,44 @@ fun ArkRoot(activity: MainActivity) {
         }
     }
 
+    // Hardware keyboard shortcuts dispatched from MainActivity.dispatchKeyEvent.
+    val pendingShortcut = KeyboardShortcuts.pendingAction.value
+    LaunchedEffect(pendingShortcut) {
+        val action = pendingShortcut ?: return@LaunchedEffect
+        KeyboardShortcuts.pendingAction.value = null
+        if (Browser.handover || privateTabLocked) return@LaunchedEffect
+        val cur = Browser.current
+        when (action) {
+            KeyboardShortcuts.Action.NewTab -> { sheet = null; openNew(cur?.private == true) }
+            KeyboardShortcuts.Action.NewPrivateTab -> { sheet = null; openNew(true) }
+            KeyboardShortcuts.Action.CloseTab -> cur?.let { Browser.close(it) }
+            KeyboardShortcuts.Action.ReopenTab -> Browser.reopenLast()
+            KeyboardShortcuts.Action.FocusUrl -> {
+                sheet = Sheet.Search(prefill = cur?.url.orEmpty(), private = cur?.private == true, newTab = cur == null)
+            }
+            KeyboardShortcuts.Action.Find -> if (cur != null) finding = true
+            KeyboardShortcuts.Action.Reload -> cur?.let { Browser.ensureSession(it).reload() }
+            KeyboardShortcuts.Action.NextTab -> stepTab(1)
+            KeyboardShortcuts.Action.PrevTab -> stepTab(-1)
+            is KeyboardShortcuts.Action.JumpToTab -> {
+                val list = Browser.visibleTabs(cur?.private == true, recentFirst = false)
+                list.getOrNull(action.index0)?.let { Browser.select(it) }
+            }
+            KeyboardShortcuts.Action.Back -> cur?.session?.goBack()
+            KeyboardShortcuts.Action.Forward -> cur?.session?.goForward()
+            KeyboardShortcuts.Action.Bookmark -> cur?.let {
+                if (it.url.startsWith("http")) {
+                    val savedNow = dev.vis.ark.data.Saved.toggle(it.url, it.displayTitle, reading = false)
+                    Browser.host?.snack(if (savedNow) "Saved to bookmarks".t else "Removed from bookmarks".t)
+                }
+            }
+            KeyboardShortcuts.Action.History -> { sheet = null; pushScreen(Screen.History) }
+            KeyboardShortcuts.Action.Downloads -> { sheet = null; pushScreen(Screen.Downloads) }
+            KeyboardShortcuts.Action.Settings -> { sheet = null; pushScreen(Screen.Settings) }
+            KeyboardShortcuts.Action.ShowHelp -> showShortcutsDialog = true
+        }
+    }
+
     fun gesture(action: String) {
         if (Browser.handover) return
         val t = Browser.current
@@ -889,14 +944,24 @@ fun ArkRoot(activity: MainActivity) {
                     sheet = Sheet.MediaGrabber(t.id)
                 } else {
                     sheet = null
-                    Browser.host?.snack("Open a web page to detect media".t)
+                    pushScreen(Screen.BatchDownload)
                 }
             }
             MenuAction.Reopen -> { sheet = null; Browser.reopenLast() }
             MenuAction.Duplicate -> { sheet = null; t?.let { Browser.duplicate(it) } }
             MenuAction.LockTab -> { sheet = null; if (t != null) confirmLockTab = true }
             MenuAction.ExitClear -> { sheet = null; confirmExitClear = true }
-            MenuAction.BatchPlaylist -> { sheet = null; pushScreen(Screen.BatchDownload) }
+            MenuAction.Screenshot -> {
+                if (Prefs.blockScreenshots) {
+                    sheet = null
+                    Browser.host?.snack("Turn off Screenshot restriction in Privacy settings first".t)
+                } else if (t != null && !t.isShowingBrowseAi && t.url.startsWith("http")) {
+                    sheet = Sheet.Screenshot(t.id)
+                } else {
+                    sheet = null
+                    Browser.host?.snack("Open a web page to take a screenshot".t)
+                }
+            }
             MenuAction.LocalMedia -> { sheet = null; pushScreen(Screen.LocalMedia) }
             MenuAction.Share -> {
                 if (t != null && t.isShowingBrowseAi) {
@@ -1493,12 +1558,13 @@ fun ArkRoot(activity: MainActivity) {
         val sheetTab = when (val s = activeSheet) {
             is Sheet.Share -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
             is Sheet.MediaGrabber -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
+            is Sheet.Screenshot -> Browser.tabs.firstOrNull { it.id == s.tabId } ?: t
             else -> t
         }
         val sheetIsPrivate = when (activeSheet) {
             is Sheet.Search -> searchSheetIncognito
             is Sheet.Browse -> t?.private == true
-            Sheet.Menu, Sheet.Translate, Sheet.Site, is Sheet.AddTo, is Sheet.Share, is Sheet.MediaGrabber -> sheetTab?.private == true
+            Sheet.Menu, Sheet.Translate, Sheet.Site, is Sheet.AddTo, is Sheet.Share, is Sheet.MediaGrabber, is Sheet.Screenshot -> sheetTab?.private == true
             else -> false
         }
         val darkNeutralPrivate = isDarkNeutralPrivateTheme(Prefs.privateTheme)
@@ -1595,6 +1661,13 @@ fun ArkRoot(activity: MainActivity) {
                                     sheet = null
                                     pushScreen(Screen.Downloads)
                                 },
+                                onDismiss = { sheet = null },
+                            )
+                        }
+                        is Sheet.Screenshot -> (Browser.tabs.firstOrNull { it.id == s.tabId } ?: t)?.let { ssTab ->
+                            ScreenshotSheetContent(
+                                tab = ssTab,
+                                geckoView = gecko,
                                 onDismiss = { sheet = null },
                             )
                         }
@@ -1799,6 +1872,25 @@ fun ArkRoot(activity: MainActivity) {
         LaunchedEffect(tools) { if (tools != null) customizing = null }
         DevToolsPanel(tools)
 
+        // ---- One-Tap Focus / Site Timer gentle limit overlay
+        @Suppress("UNUSED_VARIABLE") val siteTimerVer = dev.vis.ark.data.SiteTimers.version.intValue
+        if (tab != null && !switcher && topScreen == Screen.None && !privateTabLocked &&
+            !tab.isShowingBrowseAi && tab.url.startsWith("http") &&
+            dev.vis.ark.data.SiteTimers.isBlocked(tab.host)
+        ) {
+            val h = dev.vis.ark.data.SiteTimers.normalizeHost(tab.host)
+            SiteTimerOverlay(
+                host = h,
+                limitMinutes = dev.vis.ark.data.SiteTimers.limitMinutes(h),
+                onSnooze = { dev.vis.ark.data.SiteTimers.snooze(h, 5) },
+                onCloseTab = { Browser.close(tab) },
+            )
+        }
+
+        if (showShortcutsDialog) {
+            KeyboardShortcutsDialog(onDismiss = { showShortcutsDialog = false })
+        }
+
         // ---- Full-screen pages (real back stack + scroll/state preservation across nested navigation)
         val motion = MaterialTheme.motionScheme
         val screenTransition = updateTransition(topScreen, label = "screen")
@@ -1875,11 +1967,17 @@ fun ArkRoot(activity: MainActivity) {
                     Screen.DownloadSettings -> DownloadSettingsScreen(onBack = ::popScreen)
                     Screen.BatchDownload -> BatchDownloadScreen(onBack = ::popScreen)
                     Screen.LocalMedia -> dev.vis.ark.player.OpenLocalMediaScreen(onBack = ::popScreen, isActive = isCurrentScreen)
+                    Screen.LocalVideos -> dev.vis.ark.player.OpenLocalMediaScreen(
+                        onBack = ::popScreen,
+                        isActive = isCurrentScreen,
+                        initialCategory = dev.vis.ark.player.LocalMediaTab.VIDEOS,
+                    )
                     Screen.Extensions -> ExtensionsScreen(onBack = ::popScreen, onOpenTab = ::clearScreens, isActive = isCurrentScreen)
                     Screen.Passwords -> PasswordsScreen(activity, onBack = ::popScreen, onOpenTab = ::clearScreens)
                     Screen.Ai -> AiProviderScreen(onBack = ::popScreen)
                     Screen.SearchEngine -> SearchEngineScreen(onBack = ::popScreen, isActive = isCurrentScreen)
                     Screen.SecureDns -> SecureDnsScreen(onBack = ::popScreen)
+                    Screen.Proxy -> ProxySettingsScreen(onBack = ::popScreen)
                     Screen.Backup -> BackupScreen(activity, onBack = ::popScreen, isActive = isCurrentScreen)
                     Screen.Summary -> {
                         val docSession = dev.vis.ark.browser.SummaryChat.pendingDocumentSession
@@ -1959,7 +2057,11 @@ fun ArkRoot(activity: MainActivity) {
                     }
                     Screen.Gestures -> GesturesScreen(onBack = ::popScreen, isActive = isCurrentScreen)
                     Screen.AddPin -> AddPinScreen(onBack = ::popScreen)
-                    Screen.Appearance -> AppearanceScreen(onBack = ::popScreen, onSites = { pushScreen(Screen.Sites) })
+                    Screen.Appearance -> AppearanceScreen(
+                        onBack = ::popScreen,
+                        onSites = { pushScreen(Screen.Sites) },
+                        onExtensions = { pushScreen(Screen.Extensions) },
+                    )
                     Screen.Sites -> CustomizedSitesScreen(
                         onBack = ::popScreen,
                         onOpenSite = { host ->

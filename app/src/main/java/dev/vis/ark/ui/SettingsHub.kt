@@ -151,6 +151,10 @@ internal fun SettingsSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit = {},
+    placeholder: String = "Search settings".t,
+    useGlassy: Boolean = false,
+    inputTestTag: String = "settings_search_input",
+    clearTestTag: String = "settings_search_clear_button",
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -164,7 +168,7 @@ internal fun SettingsSearchBar(
     )
     Surface(
         shape = CircleShape,
-        color = cs.surfaceContainerHigh,
+        color = if (useGlassy) cs.surfaceContainerHigh.glassy else cs.surfaceContainerHigh,
         border = if (borderColor.alpha > 0.01f) BorderStroke(1.5.dp, borderColor) else null,
         modifier = modifier
             .fillMaxWidth()
@@ -200,7 +204,7 @@ internal fun SettingsSearchBar(
                 decorationBox = { inner ->
                     if (query.isEmpty()) {
                         Text(
-                            "Search settings".t,
+                            placeholder,
                             style = MaterialTheme.typography.bodyLarge,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -213,12 +217,12 @@ internal fun SettingsSearchBar(
                     .weight(1f)
                     .padding(vertical = 14.dp)
                     .onFocusChanged { focused = it.isFocused }
-                    .testTag("settings_search_input"),
+                    .testTag(inputTestTag),
             )
             if (query.isNotEmpty()) {
                 IconButton(
                     onClick = { onQueryChange("") },
-                    modifier = Modifier.testTag("settings_search_clear_button"),
+                    modifier = Modifier.testTag(clearTestTag),
                 ) {
                     MIcon(Sym.Close, "Clear search".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                 }

@@ -153,4 +153,29 @@ class LocalMediaUtilsTest {
         assertEquals("p1_new", updatedPhoto.photos[0].item.uri)
         assertEquals("new.jpg", updatedPhoto.photos[0].item.name)
     }
+
+    @Test
+    fun removeSnapshotEntryUriRemovesTargetAndUpdatesFolderCounts() {
+        val snap = dev.vis.ark.player.LocalMediaSnapshot(
+            videos = listOf(
+                entry("v1", "one.mp4", kind = MediaViewerKind.VIDEO, folderKey = "f_vid"),
+                entry("v2", "two.mp4", kind = MediaViewerKind.VIDEO, folderKey = "f_vid"),
+            ),
+            audio = listOf(entry("a1", "song.mp3", kind = MediaViewerKind.AUDIO, folderKey = "f_aud")),
+            photos = listOf(entry("p1", "pic.jpg", kind = MediaViewerKind.IMAGE, folderKey = "f_img")),
+            folderCounts = mapOf("f_vid" to 2, "f_aud" to 1, "f_img" to 1),
+        )
+        val afterVideo = LocalMediaUtils.removeSnapshotEntryUri(snap, "v1")
+        assertEquals(listOf("v2"), afterVideo.videos.map { it.item.uri })
+        assertEquals(1, afterVideo.folderCounts["f_vid"])
+        assertEquals(1, afterVideo.folderCounts["f_aud"])
+
+        val afterAudio = LocalMediaUtils.removeSnapshotEntryUri(afterVideo, "a1")
+        assertTrue(afterAudio.audio.isEmpty())
+        assertEquals(null, afterAudio.folderCounts["f_aud"])
+
+        val afterPhoto = LocalMediaUtils.removeSnapshotEntryUri(afterAudio, "p1")
+        assertTrue(afterPhoto.photos.isEmpty())
+        assertEquals(null, afterPhoto.folderCounts["f_img"])
+    }
 }

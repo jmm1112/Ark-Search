@@ -138,6 +138,22 @@ object VideoSeekRepair {
         return null
     }
 
+    /** Deletes any cached remuxed copy matching [uri] and [hintSizeBytes]. */
+    fun deleteCachedRepairedFile(ctx: Context, uri: String, hintSizeBytes: Long) {
+        if (!PlayerUtils.isRepairableLocalUri(uri)) return
+        val dir = cacheDir(ctx)
+        val parsed = runCatching { Uri.parse(uri) }.getOrNull()
+        val sizeBytes = if (parsed != null) resolveUriSizeBytes(ctx, parsed, hintSizeBytes) else hintSizeBytes
+        val candidateSizes = linkedSetOf(sizeBytes, hintSizeBytes).filter { it > 0L }
+        for (sz in candidateSizes) {
+            val key = PlayerUtils.buildSeekRepairCacheKey(uri, sz)
+            for (ext in SUPPORTED_REPAIRED_EXTS) {
+                val f = File(dir, "rep_${key}.$ext")
+                if (f.exists()) runCatching { f.delete() }
+            }
+        }
+    }
+
     /**
      * Remuxes an unseekable local/downloaded video via bundled FFmpeg `-c copy` into
      * `cacheDir/seek_repair_cache` and returns the cached seekable [File], or null on

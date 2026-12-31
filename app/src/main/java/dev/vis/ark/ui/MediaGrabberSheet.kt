@@ -125,6 +125,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private enum class MediaTab { VIDEO, AUDIO, IMAGES, SUBTITLES }
+enum class DownloaderMode { THIS_PAGE, LINK_PLAYLIST }
 
 private fun sourceRank(kind: SourceKind): Int = when (kind) {
     SourceKind.YTDLP -> 0
@@ -139,9 +140,14 @@ fun MediaGrabberSheet(
     tab: Tab,
     onOpenDownloads: () -> Unit,
     onDismiss: () -> Unit,
+    initialMode: DownloaderMode = DownloaderMode.THIS_PAGE,
 ) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val hasLivePage = !tab.isShowingBrowseAi && tab.url.startsWith("http")
+    var downloaderMode by remember(tab.id, tab.url, initialMode) {
+        mutableStateOf(if (hasLivePage) initialMode else DownloaderMode.LINK_PLAYLIST)
+    }
     val snapshotFlow = remember(tab.id, tab.url) {
         MutableStateFlow(
             TabMediaSnapshot(
@@ -160,8 +166,10 @@ fun MediaGrabberSheet(
             YtdlpEngine.cancelProbes()
         }
     }
-    LaunchedEffect(tab.id, tab.url, rescanNonce) {
-        MediaAnalyzer.analyzeTab(ctx, tab, snapshotFlow)()
+    LaunchedEffect(tab.id, tab.url, rescanNonce, hasLivePage) {
+        if (hasLivePage) {
+            MediaAnalyzer.analyzeTab(ctx, tab, snapshotFlow)()
+        }
     }
 
     val snapshot by snapshotFlow.collectAsState()
@@ -321,11 +329,50 @@ fun MediaGrabberSheet(
             }
             IconButton(
                 onClick = { rescanNonce++ },
+                enabled = downloaderMode == DownloaderMode.THIS_PAGE && hasLivePage,
                 modifier = Modifier.testTag("media_grabber_rescan_button"),
             ) {
                 MIcon(Sym.Refresh, "Rescan".t)
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+        // ---- Merged Ark Downloader segmented pill toggle: This page | Link & playlist
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("media_grabber_mode_toggle"),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            val modes = listOf(
+                DownloaderMode.THIS_PAGE to "This page".t,
+                DownloaderMode.LINK_PLAYLIST to "Link & playlist".t,
+            )
+            modes.forEachIndexed { idx, (m, label) ->
+                val isSelected = downloaderMode == m
+                ToggleButton(
+                    checked = isSelected,
+                    onCheckedChange = {
+                        if (m == DownloaderMode.THIS_PAGE && !hasLivePage) {
+                            Browser.host?.snack("Open a web page to detect media".t)
+                        } else {
+                            downloaderMode = m
+                        }
+                    },
+                    shapes = if (idx == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(if (m == DownloaderMode.THIS_PAGE) "downloader_mode_page" else "downloader_mode_link"),
+                ) {
+                    FitText(label)
+                }
+            }
+        }
+
+        if (downloaderMode == DownloaderMode.LINK_PLAYLIST) {
+            Spacer(Modifier.height(12.dp))
+            BatchDownloadContent(embedded = true, onDone = onDismiss)
+        } else {
 
         // ---- Non-blocking live analysis progress
         if (snapshot.analyzing || snapshot.probingExtractor) {
@@ -1006,6 +1053,7 @@ fun MediaGrabberSheet(
                 }
             }
         }
+        } // end else (THIS_PAGE)
     }
 
     previewImage?.let { img ->

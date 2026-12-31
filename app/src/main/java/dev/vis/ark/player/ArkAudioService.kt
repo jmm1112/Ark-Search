@@ -532,6 +532,22 @@ object ArkAudioHub {
         }
     }
 
+    /**
+     * Removes [uri] from the active audio queue. Returns true when the queue became empty
+     * (and playback was stopped and cleared), false otherwise.
+     */
+    fun removeUriFromQueue(uri: String): Boolean {
+        val q = _state.value.queue
+        val idx = q.indexOfFirst { it.uri == uri }
+        if (idx < 0) return false
+        if (q.size <= 1) {
+            stopAndClear()
+            return true
+        }
+        removeFromQueue(idx)
+        return false
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val p = playerRef ?: return
         val q = _state.value.queue

@@ -1658,13 +1658,13 @@ internal fun EditorialAssistantMessageCard(
                             modifier = Modifier.weight(1f),
                         )
                     } else Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onCopy) {
                         MIcon(Sym.ContentCopy, "Copy answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                     }
-                    IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onShare) {
                         MIcon(Sym.Share, "Share answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                     }
-                    IconButton(enabled = canModify, onClick = onRegenerate, modifier = Modifier.size(40.dp)) {
+                    IconButton(enabled = canModify, onClick = onRegenerate) {
                         MIcon(Sym.Refresh, "Regenerate answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                     }
                 }
