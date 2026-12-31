@@ -15,14 +15,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -51,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -318,6 +324,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
     var query by remember { mutableStateOf("") }
     var cardQuery by remember { mutableStateOf("") }
     var addressQuery by remember { mutableStateOf("") }
+    var focusedSearchTab by remember { mutableStateOf<VaultTab?>(null) }
     var openLogin by remember { mutableStateOf<Vault.Login?>(null) }
     var addLogin by remember { mutableStateOf(false) }
     var editCard by remember { mutableStateOf<Vault.Card?>(null) }
@@ -332,8 +339,25 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
     val audit = remember(v) { dev.vis.ark.security.PasswordHealth.audit(Vault.loginsSnapshot()) }
     val hasSubScreen = openLogin != null || addLogin || editCard != null || addAddress != null ||
         showGenerator || showExportCsv || pendingEncryptedCsv != null
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
+    val showHealthFilters = Vault.logins.isNotEmpty() && !audit.healthy
+    val searchScrollTopOffsetPx = with(density) { 8.dp.roundToPx() }
 
     LaunchedEffect(Unit) { if (!unlocked) activity.verifyUser("Show saved passwords".t) { unlocked = it } }
+    LaunchedEffect(tab) { focusedSearchTab = null }
+    LaunchedEffect(focusedSearchTab, imeOpen, tab, showHealthFilters) {
+        if (focusedSearchTab != tab || !imeOpen) return@LaunchedEffect
+        val targetIndex = when (tab) {
+            VaultTab.Passwords -> if (showHealthFilters) 18 else 17
+            VaultTab.Cards -> 4
+            VaultTab.Addresses -> 4
+        }
+        // Let IME inset padding shrink the LazyColumn viewport before scrolling the search bar up.
+        kotlinx.coroutines.delay(80)
+        listState.animateScrollToItem(index = targetIndex, scrollOffset = -searchScrollTopOffsetPx)
+    }
 
     Box(Modifier.fillMaxSize()) {
     FullScreen("Passwords".t, onBack, handleBack = !hasSubScreen, actions = {
@@ -356,7 +380,17 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
             return@FullScreen
         }
         @Suppress("UNUSED_EXPRESSION") v
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), modifier = Modifier.navigationBarsPadding()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = if (imeOpen) 16.dp else 48.dp,
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+        ) {
             item {
                 ChoiceGroup("Show".t, listOf("Passwords".t, "Cards".t, "Addresses".t), tab.ordinal, index = 0, count = 1) { tab = VaultTab.entries[it] }
             }
@@ -545,7 +579,7 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                             SectionLabel("Saved (%s)".t(Vault.logins.size), Modifier.weight(1f))
                         }
                     }
-                    if (Vault.logins.isNotEmpty() && !audit.healthy) item {
+                    if (showHealthFilters) item {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -573,6 +607,10 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                             useGlassy = true,
                             inputTestTag = "passwords_search_input",
                             clearTestTag = "passwords_search_clear",
+                            onFocusChange = { focused ->
+                                if (focused) focusedSearchTab = VaultTab.Passwords
+                                else if (focusedSearchTab == VaultTab.Passwords) focusedSearchTab = null
+                            },
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
@@ -644,6 +682,10 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                             useGlassy = true,
                             inputTestTag = "cards_search_input",
                             clearTestTag = "cards_search_clear",
+                            onFocusChange = { focused ->
+                                if (focused) focusedSearchTab = VaultTab.Cards
+                                else if (focusedSearchTab == VaultTab.Cards) focusedSearchTab = null
+                            },
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
@@ -696,6 +738,10 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                             useGlassy = true,
                             inputTestTag = "addresses_search_input",
                             clearTestTag = "addresses_search_clear",
+                            onFocusChange = { focused ->
+                                if (focused) focusedSearchTab = VaultTab.Addresses
+                                else if (focusedSearchTab == VaultTab.Addresses) focusedSearchTab = null
+                            },
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }

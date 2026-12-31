@@ -303,7 +303,7 @@ fun ScreenshotSheetContent(
             // Preview / Interactive gallery crop editor container
             Surface(
                 shape = RoundedCornerShape(rd(22.dp)),
-                color = if (showCrop) cs.surfaceContainerLowest else cs.surfaceContainerHighest.glassy,
+                color = if (showCrop) Color(0xFF141416) else cs.surfaceContainerHighest.glassy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 380.dp),
             ) {
                 if (showCrop) {

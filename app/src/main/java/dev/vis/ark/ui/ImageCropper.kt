@@ -68,12 +68,15 @@ fun GalleryCropEditor(
 ) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
+    val handlePad = 14.dp
+    val handlePadPx = with(density) { handlePad.toPx() }
     val cornerHitPx = with(density) { 28.dp.toPx() }
-    val cornerLenPx = with(density) { 22.dp.toPx() }
-    val cornerStrokePx = with(density) { 3.5.dp.toPx() }
-    val borderStrokePx = with(density) { 1.5.dp.toPx() }
-    val gridStrokePx = with(density) { 0.8.dp.toPx() }
-    val edgeBarHalfPx = with(density) { 14.dp.toPx() }
+    val cornerLenPx = with(density) { 24.dp.toPx() }
+    val cornerStrokePx = with(density) { 4.dp.toPx() }
+    val borderStrokePx = with(density) { 2.dp.toPx() }
+    val shadowExtraPx = with(density) { 2.dp.toPx() }
+    val gridStrokePx = with(density) { 0.9.dp.toPx() }
+    val edgeBarHalfPx = with(density) { 16.dp.toPx() }
 
     val latestCrop by rememberUpdatedState(cropRect)
     val latestAspect by rememberUpdatedState(aspect)
@@ -90,28 +93,29 @@ fun GalleryCropEditor(
     ) {
         val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val padPx = with(density) { 12.dp.toPx() }
-        val availW = (boxW - padPx * 2f).coerceAtLeast(1f)
-        val availH = (boxH - padPx * 2f).coerceAtLeast(1f)
+        val availW = (boxW - handlePadPx * 2f).coerceAtLeast(1f)
+        val availH = (boxH - handlePadPx * 2f).coerceAtLeast(1f)
         val scale = min(availW / imgW.toFloat(), availH / imgH.toFloat())
         val drawW = (imgW * scale).coerceAtLeast(1f)
         val drawH = (imgH * scale).coerceAtLeast(1f)
         val drawWdp = with(density) { drawW.toDp() }
         val drawHdp = with(density) { drawH.toDp() }
+        val outerWdp = drawWdp + handlePad * 2
+        val outerHdp = drawHdp + handlePad * 2
 
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(width = drawWdp, height = drawHdp)
-                .clip(RoundedCornerShape(rd(6.dp)))
+                .size(width = outerWdp, height = outerHdp)
                 .testTag("screenshot_crop_canvas")
-                .pointerInput(imgW, imgH, drawW, drawH) {
+                .pointerInput(imgW, imgH, drawW, drawH, handlePadPx) {
                     var dragging = CropHandle.NONE
                     detectDragGestures(
                         onDragStart = { start ->
                             val r = latestCrop
                             dragging = CropGeometry.hitTestHandle(
-                                px = start.x,
-                                py = start.y,
+                                px = start.x - handlePadPx,
+                                py = start.y - handlePadPx,
                                 rectLeft = r.left * drawW,
                                 rectTop = r.top * drawH,
                                 rectRight = r.right * drawW,
@@ -154,72 +158,98 @@ fun GalleryCropEditor(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Screenshot crop editor".t,
                 contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .size(width = drawWdp, height = drawHdp)
+                    .clip(RoundedCornerShape(rd(6.dp))),
             )
+            // Unclipped overlay so borders, corner brackets, and edge bars stay 100% visible
+            // even when cropRect is CropRect.FULL in Free mode.
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val r = latestCrop
-                val l = r.left * size.width
-                val t = r.top * size.height
-                val ri = r.right * size.width
-                val b = r.bottom * size.height
+                val imgLeft = (size.width - drawW) * 0.5f
+                val imgTop = (size.height - drawH) * 0.5f
+                val imgRight = imgLeft + drawW
+                val imgBottom = imgTop + drawH
+                val l = imgLeft + r.left * drawW
+                val t = imgTop + r.top * drawH
+                val ri = imgLeft + r.right * drawW
+                val b = imgTop + r.bottom * drawH
                 val rw = (ri - l).coerceAtLeast(1f)
                 val rh = (b - t).coerceAtLeast(1f)
 
-                // Dim outside region using even-odd path fill.
+                // Dim outside region strictly inside image bounds using even-odd path fill.
                 val scrimPath = Path().apply {
                     fillType = PathFillType.EvenOdd
-                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+                    addRect(androidx.compose.ui.geometry.Rect(imgLeft, imgTop, imgRight, imgBottom))
                     addRect(androidx.compose.ui.geometry.Rect(l, t, ri, b))
                 }
                 drawPath(scrimPath, color = Color.Black.copy(alpha = 0.56f))
 
-                // Rule-of-thirds grid inside crop frame.
-                val gridAlpha = if (activeHandle != CropHandle.NONE) 0.72f else 0.36f
+                // Rule-of-thirds grid inside crop frame (subtle dark backing + white line for light pages).
+                val isDragging = activeHandle != CropHandle.NONE
+                val gridAlpha = if (isDragging) 0.78f else 0.48f
+                val gridShadowColor = Color.Black.copy(alpha = if (isDragging) 0.34f else 0.22f)
                 val gridColor = Color.White.copy(alpha = gridAlpha)
                 for (i in 1..2) {
                     val x = l + rw * (i / 3f)
                     val y = t + rh * (i / 3f)
+                    drawLine(gridShadowColor, Offset(x, t), Offset(x, b), strokeWidth = gridStrokePx + shadowExtraPx * 0.5f)
                     drawLine(gridColor, Offset(x, t), Offset(x, b), strokeWidth = gridStrokePx)
+                    drawLine(gridShadowColor, Offset(l, y), Offset(ri, y), strokeWidth = gridStrokePx + shadowExtraPx * 0.5f)
                     drawLine(gridColor, Offset(l, y), Offset(ri, y), strokeWidth = gridStrokePx)
                 }
 
-                // Crisp border rectangle.
-                val accent = if (activeHandle != CropHandle.NONE) cs.primary else Color.White
+                // Crisp border rectangle with dark contrast backing so it pops on white or dark pages.
+                val accent = if (isDragging) cs.primary else Color.White
+                val shadowColor = Color.Black.copy(alpha = 0.55f)
                 drawRect(
-                    color = accent.copy(alpha = 0.92f),
+                    color = shadowColor,
+                    topLeft = Offset(l, t),
+                    size = Size(rw, rh),
+                    style = Stroke(width = borderStrokePx + shadowExtraPx),
+                )
+                drawRect(
+                    color = accent.copy(alpha = 0.96f),
                     topLeft = Offset(l, t),
                     size = Size(rw, rh),
                     style = Stroke(width = borderStrokePx),
                 )
 
-                // Gallery-style L-shaped corner brackets.
+                // Gallery-style L-shaped corner brackets with contrast backing.
                 val cl = min(cornerLenPx, min(rw, rh) * 0.4f)
                 val cap = StrokeCap.Round
-                // Top-left
-                drawLine(Color.White, Offset(l, t), Offset(l + cl, t), cornerStrokePx, cap)
-                drawLine(Color.White, Offset(l, t), Offset(l, t + cl), cornerStrokePx, cap)
-                // Top-right
-                drawLine(Color.White, Offset(ri - cl, t), Offset(ri, t), cornerStrokePx, cap)
-                drawLine(Color.White, Offset(ri, t), Offset(ri, t + cl), cornerStrokePx, cap)
-                // Bottom-left
-                drawLine(Color.White, Offset(l, b), Offset(l + cl, b), cornerStrokePx, cap)
-                drawLine(Color.White, Offset(l, b - cl), Offset(l, b), cornerStrokePx, cap)
-                // Bottom-right
-                drawLine(Color.White, Offset(ri - cl, b), Offset(ri, b), cornerStrokePx, cap)
-                drawLine(Color.White, Offset(ri, b - cl), Offset(ri, b), cornerStrokePx, cap)
+                val handleShadowW = cornerStrokePx + shadowExtraPx
 
-                // Subtle centered edge bars when crop box is large enough.
+                fun drawHandleLine(start: Offset, end: Offset) {
+                    drawLine(shadowColor, start, end, handleShadowW, cap)
+                    drawLine(accent, start, end, cornerStrokePx, cap)
+                }
+
+                // Top-left
+                drawHandleLine(Offset(l, t), Offset(l + cl, t))
+                drawHandleLine(Offset(l, t), Offset(l, t + cl))
+                // Top-right
+                drawHandleLine(Offset(ri - cl, t), Offset(ri, t))
+                drawHandleLine(Offset(ri, t), Offset(ri, t + cl))
+                // Bottom-left
+                drawHandleLine(Offset(l, b), Offset(l + cl, b))
+                drawHandleLine(Offset(l, b - cl), Offset(l, b))
+                // Bottom-right
+                drawHandleLine(Offset(ri - cl, b), Offset(ri, b))
+                drawHandleLine(Offset(ri, b - cl), Offset(ri, b))
+
+                // Centered edge grab bars when crop box is large enough.
                 val showHBars = rw > edgeBarHalfPx * 4f
                 val showVBars = rh > edgeBarHalfPx * 4f
                 if (showHBars) {
                     val cx = (l + ri) * 0.5f
-                    drawLine(Color.White, Offset(cx - edgeBarHalfPx, t), Offset(cx + edgeBarHalfPx, t), cornerStrokePx, cap)
-                    drawLine(Color.White, Offset(cx - edgeBarHalfPx, b), Offset(cx + edgeBarHalfPx, b), cornerStrokePx, cap)
+                    drawHandleLine(Offset(cx - edgeBarHalfPx, t), Offset(cx + edgeBarHalfPx, t))
+                    drawHandleLine(Offset(cx - edgeBarHalfPx, b), Offset(cx + edgeBarHalfPx, b))
                 }
                 if (showVBars) {
                     val cy = (t + b) * 0.5f
-                    drawLine(Color.White, Offset(l, cy - edgeBarHalfPx), Offset(l, cy + edgeBarHalfPx), cornerStrokePx, cap)
-                    drawLine(Color.White, Offset(ri, cy - edgeBarHalfPx), Offset(ri, cy + edgeBarHalfPx), cornerStrokePx, cap)
+                    drawHandleLine(Offset(l, cy - edgeBarHalfPx), Offset(l, cy + edgeBarHalfPx))
+                    drawHandleLine(Offset(ri, cy - edgeBarHalfPx), Offset(ri, cy + edgeBarHalfPx))
                 }
             }
         }

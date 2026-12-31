@@ -683,6 +683,45 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         directScreen = Screen.Passwords, englishTitle = "Passwords, passkeys & autofill",
     ))
     add(SettingsSearchEntry(
+        title = "Use Ark's password manager".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "password manager vault bitwarden 1password proton pass autofill logins",
+        directScreen = Screen.Passwords, englishTitle = "Use Ark's password manager",
+        toggle = { Prefs.arkPasswords },
+        onToggle = { on, _ ->
+            Prefs.arkPasswords = on
+            if (!on && !Prefs.systemAutofill) { Prefs.systemAutofill = true; Browser.viewEpoch++ }
+            dev.vis.ark.browser.Engine.applySettings()
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Offer to save passwords".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "save prompt login sign in password vault",
+        directScreen = Screen.Passwords, englishTitle = "Offer to save passwords",
+        toggle = { Prefs.savePasswords },
+        onToggle = { on, _ -> Prefs.savePasswords = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Fill in saved passwords".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "autofill fill login sign in password vault",
+        directScreen = Screen.Passwords, englishTitle = "Fill in saved passwords",
+        toggle = { Prefs.fillLogins },
+        onToggle = { on, _ -> Prefs.fillLogins = on; dev.vis.ark.browser.Engine.applySettings() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Suggest strong passwords".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "generate strong password sign up vault",
+        directScreen = Screen.Passwords, englishTitle = "Suggest strong passwords",
+        toggle = { Prefs.suggestPasswords },
+        onToggle = { on, _ -> Prefs.suggestPasswords = on; dev.vis.ark.browser.Engine.applySettings() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Android autofill in pages".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "system autofill google bitwarden 1password proton samsung pass passkey",
+        directScreen = Screen.Passwords, englishTitle = "Android autofill in pages",
+        toggle = { Prefs.systemAutofill },
+        onToggle = { on, _ -> Prefs.systemAutofill = on; Browser.viewEpoch++ },
+    ))
+    add(SettingsSearchEntry(
         title = "Save and fill payment cards".t, subtitle = "Passwords".t, category = SettingsCategory.DATA_SYNC,
         keywords = "cards credit debit payment autofill vault checkout search filter",
         directScreen = Screen.Passwords, englishTitle = "Save and fill payment cards",

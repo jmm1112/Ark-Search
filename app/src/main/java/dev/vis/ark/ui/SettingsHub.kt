@@ -155,6 +155,7 @@ internal fun SettingsSearchBar(
     useGlassy: Boolean = false,
     inputTestTag: String = "settings_search_input",
     clearTestTag: String = "settings_search_clear_button",
+    onFocusChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -216,7 +217,10 @@ internal fun SettingsSearchBar(
                 modifier = Modifier
                     .weight(1f)
                     .padding(vertical = 14.dp)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        onFocusChange(it.isFocused)
+                    }
                     .testTag(inputTestTag),
             )
             if (query.isNotEmpty()) {
