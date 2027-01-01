@@ -2941,7 +2941,6 @@ fun DownloadsScreen(
             item(key = "network_speed_hero") {
                 DownloadsNetworkHeroCard(
                     activeDownloads = active,
-                    onClick = onOpenDownloadSettings,
                     modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
                 )
             }
@@ -3477,7 +3476,6 @@ private fun DownloadSavedRow(
 @Composable
 private fun DownloadsNetworkHeroCard(
     activeDownloads: List<Downloads.Active>,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -3530,7 +3528,6 @@ private fun DownloadsNetworkHeroCard(
     )
 
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(rd(28.dp)),
         color = cs.surfaceContainerHigh.glassy,
         modifier = modifier
@@ -3563,7 +3560,7 @@ private fun DownloadsNetworkHeroCard(
                             modifier = Modifier.size(32.dp),
                         ) {
                             MIcon(
-                                if (boosterEnabled) Sym.Bolt else Sym.Public,
+                                Sym.Speed,
                                 null,
                                 Modifier.size(18.dp),
                                 tint = if (boosterEnabled) cs.primary else cs.onSurfaceVariant,
@@ -3578,12 +3575,6 @@ private fun DownloadsNetworkHeroCard(
                         ),
                         min = 11.sp,
                         modifier = Modifier.weight(1f),
-                    )
-                    MIcon(
-                        Sym.Settings,
-                        "Download settings".t,
-                        Modifier.size(18.dp),
-                        tint = cs.onSurfaceVariant,
                     )
                 }
                 if (activeKinds.isNotEmpty()) {

@@ -106,4 +106,5 @@ object Sym {
     const val Tonality = "\uE427" // tonality
     const val TextIncrease = "\uEAE2" // text_increase
     const val DragHandle = "\uE25D" // drag_handle
+    const val Speed = "\uE9E4" // speed
 }

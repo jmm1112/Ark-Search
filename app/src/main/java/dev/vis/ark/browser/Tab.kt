@@ -24,6 +24,14 @@ import org.mozilla.geckoview.WebExtension
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+/** Active error or retry page metadata used to render a live-themed error screen. */
+data class TabErrorState(
+    val uri: String,
+    val code: Int,
+    val category: Int,
+    val isRetry: Boolean = false,
+)
+
 class Tab(
     val id: Long,
     val private: Boolean,
@@ -113,10 +121,19 @@ class Tab(
     var failedAt = 0L
     /** The data: URI of the retry/error page now standing in for [failedUri]. */
     var errorPage: String? = null
+    /** Active error/retry state driving the live-themed Compose overlay (null for normal pages and bypassable bad-cert errors). */
+    var errorState by mutableStateOf<TabErrorState?>(null)
     /** Back already reopened the address bar for this error once; the next Back behaves normally. */
     var editOffered = false
     var autoRetried: String? = null
     var autoRetriedAt = 0L
+
+    fun clearErrorState() {
+        failedUri = null
+        errorPage = null
+        errorState = null
+        editOffered = false
+    }
 
     /** What add-ons changed about their toolbar button for this tab alone (see [AddonActions]). */
     val actions = androidx.compose.runtime.mutableStateMapOf<String, WebExtension.Action>()

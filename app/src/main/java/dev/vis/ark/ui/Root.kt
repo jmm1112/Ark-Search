@@ -578,7 +578,12 @@ fun ArkRoot(activity: MainActivity) {
     val addonPanel = dev.vis.ark.browser.AddonActions.panel
     val tools = dev.vis.ark.browser.DevTools.current
     val toolsFullScreen = tools?.fullScreen == true
-    val statusColor = if (tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !toolsFullScreen && !dev.vis.ark.browser.Restyler.matches(tab)) barColor(tab.themeColor, dark, cs.surfaceContainer) else cs.surface
+    val errorOverlayActive = tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && addonPanel == null && !toolsFullScreen && tab.errorState != null
+    val statusColor = when {
+        errorOverlayActive -> if (tab?.private == true) resolvePrivateScheme(cs, Prefs.privateTheme).background else cs.background
+        tab != null && !mediaCoversScreen && topScreen == Screen.None && !showingBrowseAiTab && !switcher && !privateTabLocked && !tab.reader && addonPanel == null && !toolsFullScreen && !dev.vis.ark.browser.Restyler.matches(tab) -> barColor(tab.themeColor, dark, cs.surfaceContainer)
+        else -> cs.surface
+    }
     SideEffect {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         c.isAppearanceLightStatusBars = if (mediaCoversScreen) {
@@ -836,7 +841,7 @@ fun ArkRoot(activity: MainActivity) {
                 sheet = Sheet.Search(prefill = cur?.url.orEmpty(), private = cur?.private == true, newTab = cur == null)
             }
             KeyboardShortcuts.Action.Find -> if (cur != null) finding = true
-            KeyboardShortcuts.Action.Reload -> cur?.let { Browser.ensureSession(it).reload() }
+            KeyboardShortcuts.Action.Reload -> cur?.let { it.clearErrorState(); Browser.ensureSession(it).reload() }
             KeyboardShortcuts.Action.NextTab -> stepTab(1)
             KeyboardShortcuts.Action.PrevTab -> stepTab(-1)
             is KeyboardShortcuts.Action.JumpToTab -> {
@@ -882,7 +887,7 @@ fun ArkRoot(activity: MainActivity) {
             "reopen" -> Browser.reopenLast()
             "back" -> t?.session?.goBack()
             "forward" -> t?.session?.goForward()
-            "reload" -> t?.let { Browser.ensureSession(it).reload() }
+            "reload" -> t?.let { it.clearErrorState(); Browser.ensureSession(it).reload() }
             "find" -> if (t != null) finding = true
             "share" -> t?.let { target ->
                 if (dev.vis.ark.sync.SyncPolicy.canOfferShareSheet(target.url, target.private, dev.vis.ark.sync.LocalSync.pairedDevices.size)) {
@@ -1191,7 +1196,7 @@ fun ArkRoot(activity: MainActivity) {
                             it.onRelease = { d ->
                                 pull = 0f
                                 val t = Browser.current
-                                if (d >= pullTrigger && t?.session != null) { refreshing = true; t.session?.reload() }
+                                if (d >= pullTrigger && t?.session != null) { t.clearErrorState(); refreshing = true; t.session?.reload() }
                             }
                             it.onPinchProgress = { p -> pinchProgress = p }
                             // Android autofill: password managers (Google, Bitwarden, 1Password…) can fill pages.
@@ -1255,6 +1260,20 @@ fun ArkRoot(activity: MainActivity) {
                         layout(c.maxWidth, c.maxHeight) { p.place(0, -(barPx.intValue * lift.value).roundToInt()) }
                     }.glassSource(),
                 )
+                val errState = tab?.errorState
+                if (tab != null && errState != null && !coverUp) {
+                    val bottomBarPad = with(density) { (if (under) barPx.intValue else 0).toDp() }
+                    ErrorPageOverlay(
+                        state = errState,
+                        privateTab = tab.private,
+                        bottomPaddingDp = bottomBarPad,
+                        onEditAddress = { Browser.editRequest = tab.id },
+                        onRetry = {
+                            tab.clearErrorState()
+                            Browser.ensureSession(tab).reload(org.mozilla.geckoview.GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+                        },
+                    )
+                }
                 // Pull-to-refresh indicator: Material 3 Expressive morphing loader follows the finger, then animates while the page reloads.
                 val loading = tab?.loading == true
                 LaunchedEffect(refreshing, loading) {

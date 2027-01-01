@@ -848,6 +848,7 @@ object Browser {
             cur.browseQuery = null
             cur.browseEngineId = null
             cur.browseShowingAi = false
+            cur.clearErrorState()
             cur.lastUsed = System.currentTimeMillis()
             ensureSession(cur).loadUri(url)
             cur.url = url
@@ -894,7 +895,10 @@ object Browser {
     }
 
     /** Reload ignoring everything cached for the page (long-press on reload). */
-    fun hardReload(t: Tab) { ensureSession(t).reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }
+    fun hardReload(t: Tab) {
+        t.clearErrorState()
+        ensureSession(t).reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+    }
 
     // ---------------------------------------------------------------- reading mode, hiding elements
 
@@ -1262,6 +1266,9 @@ object Browser {
                 t.located = true
                 // Our own retry/error pages stand in for the address that failed; keep that address as the tab's URL.
                 if (url == t.errorPage) return
+                if ((t.errorState != null || t.errorPage != null) && url != t.failedUri && (t.failedUri == null || System.currentTimeMillis() - t.failedAt > 1500)) {
+                    t.clearErrorState()
+                }
                 if (url.substringBefore('#') != t.url.substringBefore('#')) {
                     dev.vis.ark.media.MediaRegistry.clearTab(t.id)
                 }
@@ -1284,7 +1291,7 @@ object Browser {
             override fun onLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 // "Try again" on an error page: reload with a fresh DNS lookup and connection, not from cache.
                 if (request.uri == RETRY_URI) {
-                    t.failedUri = null
+                    t.clearErrorState()
                     main.post { session.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }
                     return GeckoResult.deny()
                 }
@@ -1338,20 +1345,43 @@ object Browser {
                     error.code == WebRequestError.ERROR_NET_RESET || error.code == WebRequestError.ERROR_NET_INTERRUPT
                 if (transient && u.isNotBlank() && (t.autoRetried != u || now - t.autoRetriedAt > 30_000)) {
                     t.autoRetried = u; t.autoRetriedAt = now
+                    val page = retryPage(u, t.private).also { t.errorPage = it }
                     main.post {
+                        if (t.errorPage == page) {
+                            t.errorState = TabErrorState(
+                                uri = u,
+                                code = error.code,
+                                category = error.category,
+                                isRetry = true,
+                            )
+                        }
                         t.end(false)
                         if (t.id == currentId) { scrollTab = -1L; showBar() }
                     }
                     main.postDelayed({ if (t.session === session && session.isOpen) session.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }, 700)
-                    return GeckoResult.fromValue(retryPage(u, t.private).also { t.errorPage = it })
+                    return GeckoResult.fromValue(page)
                 }
                 t.failedUri = u; t.failedAt = now; t.editOffered = false
+                val page = errorPage(u, error, t.private).also { t.errorPage = it }
                 main.post {
+                    if (t.errorPage == page) {
+                        // Keep bypassable bad-cert errors on Gecko's own document so document.addCertException(true) remains available.
+                        t.errorState = if (error.code == WebRequestError.ERROR_SECURITY_BAD_CERT) {
+                            null
+                        } else {
+                            TabErrorState(
+                                uri = u,
+                                code = error.code,
+                                category = error.category,
+                                isRetry = false,
+                            )
+                        }
+                    }
                     t.end(false)
                     t.themeColor = null
                     if (t.id == currentId) { scrollTab = -1L; showBar() }
                 }
-                return GeckoResult.fromValue(errorPage(u, error, t.private).also { t.errorPage = it })
+                return GeckoResult.fromValue(page)
             }
         }
 
@@ -1362,7 +1392,11 @@ object Browser {
         s.progressDelegate = object : ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 // A new load (not the error page that just replaced a failed one) means the error is gone.
-                if (t.failedUri != null && url != t.errorPage && (url != t.failedUri || System.currentTimeMillis() - t.failedAt > 1500)) t.failedUri = null
+                if (url != t.errorPage && (t.failedUri == null || url != t.failedUri || System.currentTimeMillis() - t.failedAt > 1500)) {
+                    t.failedUri = null
+                    t.errorState = null
+                    t.errorPage = null
+                }
                 dev.vis.ark.Perf.mark("pageStart $url")
                 markFront(t)
                 t.loading = true; t.progress = 8; t.blockedCount = 0; t.blockedHosts.clear(); t.offerTranslate = false
@@ -1746,23 +1780,30 @@ body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-
         return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
 
-    private fun errorPage(uri: String, error: WebRequestError, privateTab: Boolean = false): String {
+    internal fun errorHostLabel(uri: String) = hostLabel(uri)
+
+    internal fun resolveErrorPageCopy(uri: String, errorCode: Int, errorCategory: Int): ErrorPageCopy {
         val host = hostLabel(uri)
         val dohHint = if (Engine.dohUri() != null) " You're using Secure DNS (%s); if this keeps happening, try another provider in Settings.".t(Engine.dohName()) else ""
         val (title, desc) = when {
-            error.code == WebRequestError.ERROR_UNKNOWN_HOST -> "Can't find this site".t to "Ark couldn't look up %s. Check your connection, or the address may be mistyped.%s".t(host, dohHint)
-            error.code == WebRequestError.ERROR_NET_TIMEOUT -> "This site is taking too long".t to "%s didn't answer in time. Check your connection and try again.".t(host)
-            error.code == WebRequestError.ERROR_CONNECTION_REFUSED -> "Can't connect".t to "%s refused the connection. The site may be down.".t(host)
-            error.code == WebRequestError.ERROR_OFFLINE -> "You're offline".t to "Connect to Wi-Fi or mobile data and try again.".t
-            else -> when (error.category) {
-            WebRequestError.ERROR_CATEGORY_SECURITY -> "Connection isn't secure".t to "The site's security certificate couldn't be verified, so Ark stopped loading it to protect you.".t
-            WebRequestError.ERROR_CATEGORY_NETWORK -> "Can't reach this site".t to "Check your connection, or the address may be wrong. The server might also be down.".t
-            WebRequestError.ERROR_CATEGORY_URI -> "Invalid address".t to "This web address doesn't look right.".t
-            WebRequestError.ERROR_CATEGORY_SAFEBROWSING -> "Deceptive or harmful site".t to "This site was reported as unsafe by Safe Browsing.".t
-            WebRequestError.ERROR_CATEGORY_PROXY -> "Proxy error".t to "The proxy server refused the connection.".t
-            else -> "Page couldn't load".t to "Something went wrong while loading this page.".t
+            errorCode == WebRequestError.ERROR_UNKNOWN_HOST -> "Can't find this site".t to "Ark couldn't look up %s. Check your connection, or the address may be mistyped.%s".t(host, dohHint)
+            errorCode == WebRequestError.ERROR_NET_TIMEOUT -> "This site is taking too long".t to "%s didn't answer in time. Check your connection and try again.".t(host)
+            errorCode == WebRequestError.ERROR_CONNECTION_REFUSED -> "Can't connect".t to "%s refused the connection. The site may be down.".t(host)
+            errorCode == WebRequestError.ERROR_OFFLINE -> "You're offline".t to "Connect to Wi-Fi or mobile data and try again.".t
+            else -> when (errorCategory) {
+                WebRequestError.ERROR_CATEGORY_SECURITY -> "Connection isn't secure".t to "The site's security certificate couldn't be verified, so Ark stopped loading it to protect you.".t
+                WebRequestError.ERROR_CATEGORY_NETWORK -> "Can't reach this site".t to "Check your connection, or the address may be wrong. The server might also be down.".t
+                WebRequestError.ERROR_CATEGORY_URI -> "Invalid address".t to "This web address doesn't look right.".t
+                WebRequestError.ERROR_CATEGORY_SAFEBROWSING -> "Deceptive or harmful site".t to "This site was reported as unsafe by Safe Browsing.".t
+                WebRequestError.ERROR_CATEGORY_PROXY -> "Proxy error".t to "The proxy server refused the connection.".t
+                else -> "Page couldn't load".t to "Something went wrong while loading this page.".t
             }
         }
+        return ErrorPageCopy(title = title, desc = desc)
+    }
+
+    private fun errorPage(uri: String, error: WebRequestError, privateTab: Boolean = false): String {
+        val (title, desc) = resolveErrorPageCopy(uri, error.code, error.category)
         // Only for a certificate Gecko lets people accept. Sites that demand a valid one (HSTS) fail with a code of
         // their own, and no exception would open them. addCertException exists only on the page of a failed
         // certificate, and covers this certificate on this host until Ark is closed.
@@ -1787,6 +1828,11 @@ body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-
         return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
 }
+
+internal data class ErrorPageCopy(
+    val title: String,
+    val desc: String,
+)
 
 internal fun buildErrorPageHtml(
     uri: String,

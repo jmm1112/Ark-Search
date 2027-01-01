@@ -159,6 +159,7 @@ private fun MenuSheetBody(
                             } else if (t.loading) {
                                 t.session?.stop()
                             } else {
+                                t.clearErrorState()
                                 Browser.ensureSession(t).reload()
                             }
                         }
