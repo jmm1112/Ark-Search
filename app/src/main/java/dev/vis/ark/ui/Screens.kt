@@ -2996,7 +2996,11 @@ fun DownloadsScreen(
                                 IconButton(onClick = { Downloads.discard(activity, d) }) { MIcon(Sym.Close, "Cancel and delete".t) }
                             }
                             val showSegmentsBadge = d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed || d.state == Downloads.State.WaitingNetwork)
-                            val splitSpeeds = if (d.state == Downloads.State.Running) dev.vis.ark.net.NetworkBooster.liveSplitSpeeds[d.id].orEmpty() else emptyList()
+                            val splitSpeeds = if (d.state == Downloads.State.Running) {
+                                dev.vis.ark.net.NetworkBooster.liveSplitSpeeds[d.id].orEmpty().filter { it.bytesPerSec > 0L }
+                            } else {
+                                emptyList()
+                            }
                             val showSplitBadges = splitSpeeds.size > 1
                             val showPriorityBadge = d.priority > 0 && d.state != Downloads.State.Running
                             val showSpeedBadge = d.speedLimitKbps > 0
@@ -3484,6 +3488,14 @@ private fun DownloadsNetworkHeroCard(
         dev.vis.ark.net.NetworkBooster.init(ctx)
     }
 
+    val hasRunning = activeDownloads.any { it.state == Downloads.State.Running }
+    LaunchedEffect(hasRunning) {
+        while (hasRunning) {
+            kotlinx.coroutines.delay(600L)
+            dev.vis.ark.net.NetworkBooster.decayStaleSamples()
+        }
+    }
+
     val linkKindsSnap = dev.vis.ark.net.NetworkBooster.activeLinkKindsSnapshot
     val splitSpeedsMap = dev.vis.ark.net.NetworkBooster.liveSplitSpeeds
     val boostedTotals = dev.vis.ark.net.NetworkBooster.aggregateLiveSpeeds(splitSpeedsMap.values)
@@ -3491,7 +3503,8 @@ private fun DownloadsNetworkHeroCard(
     val unboostedRate = activeDownloads
         .filter { it.state == Downloads.State.Running && it.id !in splitSpeedsMap }
         .sumOf { it.rate.coerceAtLeast(0L) }
-    val primaryKind = dev.vis.ark.net.NetworkBooster.primaryLinkKind()
+    val primaryKind = dev.vis.ark.net.NetworkBooster.primaryLinkKindState
+        ?: dev.vis.ark.net.NetworkBooster.primaryLinkKind()
 
     val wifiBps = (boostedTotals[dev.vis.ark.net.NetworkBooster.LinkKind.WIFI] ?: 0L) +
         if (primaryKind == dev.vis.ark.net.NetworkBooster.LinkKind.WIFI) unboostedRate else 0L

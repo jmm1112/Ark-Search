@@ -6,8 +6,13 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dev.vis.ark.browser.DownloadRules
 import dev.vis.ark.data.Prefs
 import java.io.IOException
@@ -78,6 +83,10 @@ object NetworkBooster {
     const val MIN_BATTERY_PERCENT = 15
     private const val MIN_LINK_WEIGHT_BPS = 128L * 1024L
     private const val RACE_STAGGER_MS = 220L
+    private const val SAMPLE_INTERVAL_NS = 500_000_000L
+    private const val SAMPLE_IDLE_HOLD_MS = 1_200L
+    private const val SAMPLE_IDLE_ZERO_MS = 3_500L
+    private const val MAX_TRANSIENT_LINK_FAILURES = 2
 
     fun evaluateEligibility(
         enabled: Boolean,
@@ -108,8 +117,28 @@ object NetworkBooster {
     }
 
     /**
+     * Smooths per-link transfer speed so short TCP pauses and chunk handoffs do not slam a link's
+     * displayed rate to zero, while genuinely stalled or disconnected links ramp cleanly down to 0.
+     */
+    internal fun computeSmoothedRate(
+        prevSmoothBps: Double,
+        rawSampleBps: Double,
+        idleMs: Long,
+    ): Long = when {
+        rawSampleBps > 0.0 -> {
+            val next = if (prevSmoothBps <= 0.0) rawSampleBps else (prevSmoothBps * 0.58 + rawSampleBps * 0.42)
+            next.toLong().coerceAtLeast(0L)
+        }
+        idleMs >= SAMPLE_IDLE_ZERO_MS -> 0L
+        idleMs >= SAMPLE_IDLE_HOLD_MS -> (prevSmoothBps * 0.50).toLong().coerceAtLeast(0L)
+        else -> prevSmoothBps.toLong().coerceAtLeast(0L)
+    }
+
+    /**
      * Speed-weighted dynamic scheduler across available links.
-     * - Gives unmeasured links a fair probe slot so real throughput is discovered immediately.
+     * - Gives unmeasured idle links a probe stream first so real throughput is discovered immediately.
+     * - When [guaranteeActivePerLink] is true, ensures every eligible idle link (Wi-Fi, Mobile, Ethernet)
+     *   receives at least one active stream so a faster primary link cannot starve slower secondary links.
      * - Otherwise minimizes `(activeCounts[i] + 1) / weight` so faster links carry proportionally more chunks.
      */
     fun pickWeightedLinkIndex(
@@ -117,6 +146,7 @@ object NetworkBooster {
         activeCounts: IntArray,
         allowed: BooleanArray? = null,
         primaryIndex: Int = 0,
+        guaranteeActivePerLink: Boolean = false,
     ): Int {
         val n = ratesBps.size
         if (n == 0) return -1
@@ -137,7 +167,22 @@ object NetworkBooster {
             }
         }
 
-        // 2) Weighted least-loaded selection
+        // 2) Keep every eligible network simultaneously active with at least 1 stream
+        if (guaranteeActivePerLink) {
+            var bestIdleIdx = -1
+            var bestIdleRate = -1L
+            for (i in 0 until n) {
+                if ((allowed == null || allowed[i]) && activeCounts[i] == 0) {
+                    if (ratesBps[i] > bestIdleRate || (ratesBps[i] == bestIdleRate && i == safePrimary)) {
+                        bestIdleRate = ratesBps[i]
+                        bestIdleIdx = i
+                    }
+                }
+            }
+            if (bestIdleIdx >= 0) return bestIdleIdx
+        }
+
+        // 3) Weighted least-loaded selection
         var bestIdx = -1
         var bestScore = Double.MAX_VALUE
         for (i in 0 until n) {
@@ -154,6 +199,9 @@ object NetworkBooster {
     }
 
     fun isIpLockError(httpCode: Int?): Boolean = httpCode in setOf(401, 403, 416, 429)
+
+    /** Errors that definitively mean a secondary link's IP cannot access this resource right now. */
+    fun isHardIpLockError(httpCode: Int?): Boolean = httpCode in setOf(401, 403, 416)
 
     private const val BYTES_PER_GB = 1024L * 1024L * 1024L
     private const val BYTES_PER_MB = 1024L * 1024L
@@ -194,27 +242,49 @@ object NetworkBooster {
 
     // ------------------------------------------------------------------ Live Android Multi-Network State
 
+    private class DownloadSampleState {
+        val bytesByLink = HashMap<LinkKind, Long>()
+        val lastSampleBytesByLink = HashMap<LinkKind, Long>()
+        val smoothedRateByLink = HashMap<LinkKind, Double>()
+        val lastBytesAtByLink = HashMap<LinkKind, Long>()
+        var windowStartedAtNanos: Long = 0L
+        var lastSampleAtNanos: Long = 0L
+    }
+
     @Volatile private var appContext: Context? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val callbackLock = Any()
+    private val sampleLock = Any()
     private var defaultCallback: ConnectivityManager.NetworkCallback? = null
     private var cellularRequestCallback: ConnectivityManager.NetworkCallback? = null
     private val activeBoostSessions = AtomicInteger(0)
 
     private val availableNetworks = ConcurrentHashMap<String, LinkHandle>()
     private val ipLockedByDownload = ConcurrentHashMap<Long, MutableSet<LinkKind>>()
+    private val transientFailuresByDownload = ConcurrentHashMap<Long, ConcurrentHashMap<LinkKind, AtomicInteger>>()
+    private val rebalancedLinksByDownload = ConcurrentHashMap<Long, MutableSet<LinkKind>>()
     private val linkRatesBps = ConcurrentHashMap<LinkKind, AtomicLong>()
     private val downloadActiveCounts = ConcurrentHashMap<Long, ConcurrentHashMap<LinkKind, AtomicInteger>>()
-    private val downloadBytesByLink = ConcurrentHashMap<Long, ConcurrentHashMap<LinkKind, AtomicLong>>()
-    private val downloadLastSampleBytes = ConcurrentHashMap<Long, ConcurrentHashMap<LinkKind, Long>>()
-    private val downloadLastSampleAt = ConcurrentHashMap<Long, Long>()
+    private val sampleStates = HashMap<Long, DownloadSampleState>()
 
     /** Observable live per-download split speeds for Compose active download rows & sheets. */
     val liveSplitSpeeds = mutableStateMapOf<Long, List<LinkSpeed>>()
-    /** Observable status note of available secondary link count (0 = single link). */
+    /** Observable status note of connected physical network kinds. */
     val activeLinkKindsSnapshot = mutableStateMapOf<LinkKind, Boolean>()
+    /** Observable primary physical network kind for attributing unboosted single-link download rates. */
+    var primaryLinkKindState by mutableStateOf<LinkKind?>(null)
+        private set
 
     private val raceExecutor = Executors.newCachedThreadPool { r ->
         Thread(r, "ark-net-race").apply { isDaemon = true }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 
     fun init(ctx: Context) {
@@ -258,6 +328,11 @@ object NetworkBooster {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> LinkKind.ETHERNET
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> LinkKind.WIFI
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> LinkKind.CELLULAR
+            // Ignore virtual VPN-only wrappers so they don't hide the underlying physical link.
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> {
+                removeNetwork(network)
+                return
+            }
             else -> LinkKind.OTHER
         }
         val id = network.toString()
@@ -274,10 +349,20 @@ object NetworkBooster {
     }
 
     private fun rebuildActiveKindsUi() {
-        val present = availableNetworks.values.filter { it.isValidated || it.isPrimary }.map { it.kind }.toSet()
-        for (k in LinkKind.entries) {
-            if (k in present) activeLinkKindsSnapshot[k] = true
-            else activeLinkKindsSnapshot.remove(k)
+        val cm = appContext?.getSystemService(ConnectivityManager::class.java)
+        val activeNet = cm?.activeNetwork
+        val present = availableNetworks.values
+            .filter { it.isValidated || it.isPrimary || it.network == activeNet }
+            .map { it.kind }
+            .toSet()
+        val primary = activeNet?.let { availableNetworks[it.toString()]?.kind }
+            ?: listOf(LinkKind.ETHERNET, LinkKind.WIFI, LinkKind.CELLULAR).firstOrNull { it in present }
+        runOnMain {
+            for (k in LinkKind.entries) {
+                if (k in present) activeLinkKindsSnapshot[k] = true
+                else activeLinkKindsSnapshot.remove(k)
+            }
+            primaryLinkKindState = primary
         }
     }
 
@@ -288,8 +373,9 @@ object NetworkBooster {
         if (activeNet != null) {
             availableNetworks[activeNet.toString()]?.kind?.let { return it }
         }
-        return listOf(LinkKind.WIFI, LinkKind.ETHERNET, LinkKind.CELLULAR)
-            .firstOrNull { activeLinkKindsSnapshot[it] == true }
+        return primaryLinkKindState
+            ?: listOf(LinkKind.ETHERNET, LinkKind.WIFI, LinkKind.CELLULAR)
+                .firstOrNull { activeLinkKindsSnapshot[it] == true }
     }
 
     fun isEnabled(): Boolean = Prefs.isReady && Prefs.netBoostEnabled
@@ -332,35 +418,86 @@ object NetworkBooster {
                 Prefs.netBoostDailyUsedBytes = (Prefs.netBoostDailyUsedBytes + bytes).coerceAtLeast(0L)
             }
         }
-        val byLink = downloadBytesByLink.computeIfAbsent(downloadId) { ConcurrentHashMap() }
-        byLink.computeIfAbsent(link.kind) { AtomicLong(0L) }.addAndGet(bytes)
-        maybeRefreshSpeedSample(downloadId)
+        if (downloadId < 0L) return
+        // Link is healthy and transferring bytes: clear transient failure counter.
+        transientFailuresByDownload[downloadId]?.remove(link.kind)
+        recordBytesForKind(downloadId, link.kind, bytes)
     }
 
-    private fun maybeRefreshSpeedSample(downloadId: Long) {
+    /** Records bytes transferred over the default/primary stack (e.g. GeckoView chunks) so hero speeds never drop out. */
+    fun recordUnboundBytes(downloadId: Long, kind: LinkKind?, bytes: Long) {
+        if (bytes <= 0L || downloadId < 0L || kind == null || kind == LinkKind.OTHER) return
+        recordBytesForKind(downloadId, kind, bytes)
+    }
+
+    private fun recordBytesForKind(downloadId: Long, kind: LinkKind, bytes: Long) {
         val now = System.nanoTime()
-        val prevAt = downloadLastSampleAt[downloadId] ?: 0L
-        if (prevAt > 0L && now - prevAt < 650_000_000L) return
-        downloadLastSampleAt[downloadId] = now
-        val bytesMap = downloadBytesByLink[downloadId] ?: return
-        val prevBytesMap = downloadLastSampleBytes.computeIfAbsent(downloadId) { ConcurrentHashMap() }
-        val dtSec = if (prevAt > 0L) ((now - prevAt) / 1e9).coerceAtLeast(0.1) else 0.0
-        val out = ArrayList<LinkSpeed>(bytesMap.size)
-        for ((kind, totalAtom) in bytesMap) {
-            val total = totalAtom.get()
-            val prev = prevBytesMap.put(kind, total) ?: total
-            val delta = (total - prev).coerceAtLeast(0L)
-            val rate = if (dtSec > 0.0) (delta / dtSec).toLong() else 0L
-            if (rate > 0L) {
-                linkRatesBps.computeIfAbsent(kind) { AtomicLong(0L) }.updateAndGet { old ->
-                    if (old == 0L) rate else ((old * 0.65) + (rate * 0.35)).toLong()
+        val snapshotToEmit: List<LinkSpeed>? = synchronized(sampleLock) {
+            val state = sampleStates.getOrPut(downloadId) { DownloadSampleState() }
+            if (state.windowStartedAtNanos == 0L) {
+                state.windowStartedAtNanos = now
+            }
+            state.bytesByLink[kind] = (state.bytesByLink[kind] ?: 0L) + bytes
+            state.lastBytesAtByLink[kind] = now
+            if (state.lastSampleAtNanos > 0L && now - state.lastSampleAtNanos < SAMPLE_INTERVAL_NS) {
+                return@synchronized null
+            }
+            emitSampleLocked(state, now)
+        }
+        if (snapshotToEmit != null) {
+            runOnMain {
+                if (synchronized(sampleLock) { sampleStates.containsKey(downloadId) }) {
+                    liveSplitSpeeds[downloadId] = snapshotToEmit
                 }
             }
-            out += LinkSpeed(kind, rate, total)
         }
-        if (out.isNotEmpty()) {
-            liveSplitSpeeds[downloadId] = out.sortedBy { it.kind.ordinal }
+    }
+
+    /** Called periodically only while downloads are running so stalled or dropped links decay smoothly to 0. */
+    fun decayStaleSamples() {
+        val now = System.nanoTime()
+        val updates = ArrayList<Pair<Long, List<LinkSpeed>>>()
+        synchronized(sampleLock) {
+            for ((downloadId, state) in sampleStates) {
+                if (state.bytesByLink.isEmpty()) continue
+                if (state.lastSampleAtNanos > 0L && now - state.lastSampleAtNanos < SAMPLE_INTERVAL_NS) continue
+                updates += downloadId to emitSampleLocked(state, now)
+            }
         }
+        if (updates.isNotEmpty()) {
+            runOnMain {
+                for ((downloadId, list) in updates) {
+                    if (synchronized(sampleLock) { sampleStates.containsKey(downloadId) }) {
+                        liveSplitSpeeds[downloadId] = list
+                    }
+                }
+            }
+        }
+    }
+
+    private fun emitSampleLocked(state: DownloadSampleState, now: Long): List<LinkSpeed> {
+        val prevWindowStart = if (state.lastSampleAtNanos > 0L) state.lastSampleAtNanos else state.windowStartedAtNanos
+        val dtSec = ((now - prevWindowStart) / 1e9).coerceAtLeast(0.20)
+        state.lastSampleAtNanos = now
+        val out = ArrayList<LinkSpeed>(state.bytesByLink.size)
+        for ((kind, total) in state.bytesByLink) {
+            val prev = state.lastSampleBytesByLink.put(kind, total) ?: 0L
+            val delta = (total - prev).coerceAtLeast(0L)
+            val rawRate = delta / dtSec
+            val prevSmooth = state.smoothedRateByLink[kind] ?: 0.0
+            val idleMs = ((now - (state.lastBytesAtByLink[kind] ?: 0L)) / 1_000_000L).coerceAtLeast(0L)
+            val smoothed = computeSmoothedRate(prevSmooth, rawRate, idleMs)
+            state.smoothedRateByLink[kind] = smoothed.toDouble()
+            if (rawRate > 0.0) {
+                val rawLong = rawRate.toLong()
+                linkRatesBps.computeIfAbsent(kind) { AtomicLong(0L) }.updateAndGet { old ->
+                    if (old == 0L) rawLong else ((old * 0.62) + (rawLong * 0.38)).toLong()
+                }
+            }
+            out += LinkSpeed(kind, smoothed, total)
+        }
+        out.sortBy { it.kind.ordinal }
+        return out
     }
 
     fun eligibilityNow(ctx: Context, isPrivate: Boolean): BoostEligibility {
@@ -391,11 +528,15 @@ object NetworkBooster {
 
     fun releaseSession(downloadId: Long) {
         ipLockedByDownload.remove(downloadId)
+        transientFailuresByDownload.remove(downloadId)
+        rebalancedLinksByDownload.remove(downloadId)
         downloadActiveCounts.remove(downloadId)
-        downloadBytesByLink.remove(downloadId)
-        downloadLastSampleBytes.remove(downloadId)
-        downloadLastSampleAt.remove(downloadId)
-        liveSplitSpeeds.remove(downloadId)
+        synchronized(sampleLock) {
+            sampleStates.remove(downloadId)
+        }
+        runOnMain {
+            liveSplitSpeeds.remove(downloadId)
+        }
         if (activeBoostSessions.decrementAndGet() <= 0) {
             activeBoostSessions.set(0)
             releaseSecondaryCellular()
@@ -438,7 +579,6 @@ object NetworkBooster {
         ensureDefaultCallback()
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val activeNet = cm?.activeNetwork
-        // Refresh primary status
         val dedupByKind = LinkedHashMap<LinkKind, LinkHandle>()
         for (raw in availableNetworks.values) {
             val h = raw.copy(isPrimary = raw.network == activeNet)
@@ -449,15 +589,57 @@ object NetworkBooster {
         }
         val locked = if (downloadId >= 0L) ipLockedByDownload[downloadId] else null
         val eligible = eligibilityNow(ctx, isPrivate).allowed
-        val links = dedupByKind.values
+        return dedupByKind.values
             .filter { it.isPrimary || (eligible && it.isValidated && (locked == null || it.kind !in locked)) }
             .sortedWith(compareByDescending<LinkHandle> { it.isPrimary }.thenBy { it.kind.ordinal })
-        return links
     }
 
     fun markLinkIpLocked(downloadId: Long, kind: LinkKind) {
         if (downloadId < 0L) return
         ipLockedByDownload.computeIfAbsent(downloadId) { Collections.synchronizedSet(HashSet()) }.add(kind)
+    }
+
+    /**
+     * Records a transient error (timeout, reset, HTTP 429) on a secondary link.
+     * Blacklists the link for this download only after repeated consecutive failures so a single
+     * network blip never permanently kills Mobile or Ethernet mid-download.
+     */
+    fun markLinkTransientFailure(downloadId: Long, kind: LinkKind): Boolean {
+        if (downloadId < 0L) return false
+        val count = transientFailuresByDownload
+            .computeIfAbsent(downloadId) { ConcurrentHashMap() }
+            .computeIfAbsent(kind) { AtomicInteger(0) }
+            .incrementAndGet()
+        if (count >= MAX_TRANSIENT_LINK_FAILURES) {
+            markLinkIpLocked(downloadId, kind)
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Atomically reserves one GeckoView worker handoff when a newly validated secondary link
+     * (Mobile or Ethernet) comes online mid-download so all links transfer simultaneously.
+     */
+    fun shouldRebalanceToSecondary(
+        downloadId: Long,
+        links: List<LinkHandle>,
+        workerCount: Int,
+    ): Boolean {
+        if (downloadId < 0L || workerCount < 2 || links.size <= 1) return false
+        val countsMap = downloadActiveCounts[downloadId]
+        val reserved = rebalancedLinksByDownload.computeIfAbsent(downloadId) { Collections.synchronizedSet(HashSet()) }
+        val activeSecondary = links.count { !it.isPrimary && (countsMap?.get(it.kind)?.get() ?: 0) > 0 }
+        val pendingReserved = reserved.count { kind -> (countsMap?.get(kind)?.get() ?: 0) == 0 }
+        if (activeSecondary + pendingReserved >= workerCount - 1) return false
+        for (link in links) {
+            if (link.isPrimary || !link.isValidated) continue
+            val activeOnKind = countsMap?.get(link.kind)?.get() ?: 0
+            if (activeOnKind == 0 && reserved.add(link.kind)) {
+                return true
+            }
+        }
+        return false
     }
 
     fun pickLinkForDownload(ctx: Context, downloadId: Long, isPrivate: Boolean): LinkHandle? {
@@ -477,7 +659,13 @@ object NetworkBooster {
                 true
             }
         }
-        val idx = pickWeightedLinkIndex(rates, actives, allowed, primaryIndex = 0)
+        val idx = pickWeightedLinkIndex(
+            ratesBps = rates,
+            activeCounts = actives,
+            allowed = allowed,
+            primaryIndex = 0,
+            guaranteeActivePerLink = true,
+        )
         val chosen = if (idx >= 0) links[idx] else links[0]
         incrementActive(downloadId, chosen.kind)
         return chosen
@@ -511,6 +699,45 @@ object NetworkBooster {
         } else {
             u.openConnection() as HttpURLConnection
         }
+    }
+
+    /**
+     * Opens an HTTP(S) connection bound to [link] and follows redirects (including cross-protocol
+     * http:// ↔ https:// redirects that [HttpURLConnection] skips by default).
+     */
+    fun openConnectionFollowingRedirects(
+        url: String,
+        link: LinkHandle?,
+        maxRedirects: Int = 5,
+        onConnection: (HttpURLConnection) -> Unit = {},
+        onRelease: (HttpURLConnection) -> Unit = {},
+        configure: (HttpURLConnection) -> Unit,
+    ): HttpURLConnection {
+        var currentUrl = url
+        repeat(maxRedirects + 1) {
+            val conn = openConnectionOn(currentUrl, link).apply {
+                instanceFollowRedirects = false
+                configure(this)
+            }
+            onConnection(conn)
+            val code = try {
+                conn.responseCode
+            } catch (e: Throwable) {
+                onRelease(conn)
+                runCatching { conn.disconnect() }
+                throw e
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location")?.trim().orEmpty()
+                onRelease(conn)
+                runCatching { conn.disconnect() }
+                if (loc.isEmpty()) throw IOException("Redirect without Location ($code)")
+                currentUrl = URL(URL(currentUrl), loc).toString()
+                return@repeat
+            }
+            return conn
+        }
+        throw IOException("Too many redirects")
     }
 
     /**

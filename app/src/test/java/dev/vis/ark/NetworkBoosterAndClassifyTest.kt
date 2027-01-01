@@ -187,4 +187,68 @@ class NetworkBoosterAndClassifyTest {
         assertEquals(1_000_000L, agg[NetworkBooster.LinkKind.CELLULAR])
         assertEquals(null, agg[NetworkBooster.LinkKind.ETHERNET])
     }
+
+    @Test
+    fun guaranteeActivePerLinkPreventsStarvationAcrossTwoAndThreeLinks() {
+        // 2 links: Wi-Fi 10 MB/s (1 active) vs Mobile 2 MB/s (0 active) -> Mobile must get picked
+        assertEquals(
+            1,
+            NetworkBooster.pickWeightedLinkIndex(
+                ratesBps = longArrayOf(10_000_000L, 2_000_000L),
+                activeCounts = intArrayOf(1, 0),
+                guaranteeActivePerLink = true,
+            ),
+        )
+        // 3 links: Ethernet 20 MB/s (1 active), Wi-Fi 10 MB/s (0 active), Mobile 2 MB/s (0 active)
+        // First idle pick goes to fastest idle link (Wi-Fi), next goes to Mobile so all 3 run at once
+        assertEquals(
+            1,
+            NetworkBooster.pickWeightedLinkIndex(
+                ratesBps = longArrayOf(20_000_000L, 10_000_000L, 2_000_000L),
+                activeCounts = intArrayOf(1, 0, 0),
+                guaranteeActivePerLink = true,
+            ),
+        )
+        assertEquals(
+            2,
+            NetworkBooster.pickWeightedLinkIndex(
+                ratesBps = longArrayOf(20_000_000L, 10_000_000L, 2_000_000L),
+                activeCounts = intArrayOf(1, 1, 0),
+                guaranteeActivePerLink = true,
+            ),
+        )
+        // Once all 3 are active, weighted scheduling gives extra stream to Ethernet (2/20 < 2/10 < 2/2)
+        assertEquals(
+            0,
+            NetworkBooster.pickWeightedLinkIndex(
+                ratesBps = longArrayOf(20_000_000L, 10_000_000L, 2_000_000L),
+                activeCounts = intArrayOf(1, 1, 1),
+                guaranteeActivePerLink = true,
+            ),
+        )
+    }
+
+    @Test
+    fun smoothedRateHoldsPausesDecaysAndBlendsEma() {
+        // First sample uses raw speed directly
+        assertEquals(4_000_000L, NetworkBooster.computeSmoothedRate(0.0, 4_000_000.0, 0L))
+        // Subsequent active sample blends 0.58 * prev + 0.42 * raw
+        assertEquals(3_160_000L, NetworkBooster.computeSmoothedRate(4_000_000.0, 2_000_000.0, 0L))
+        // Short TCP pause (< 1200ms) holds speed cleanly instead of dropping to 0
+        assertEquals(4_000_000L, NetworkBooster.computeSmoothedRate(4_000_000.0, 0.0, 800L))
+        // Medium idle (1200..3499ms) decays smoothly by half
+        assertEquals(2_000_000L, NetworkBooster.computeSmoothedRate(4_000_000.0, 0.0, 2_000L))
+        // Extended stall (>= 3500ms) ramps cleanly to 0
+        assertEquals(0L, NetworkBooster.computeSmoothedRate(4_000_000.0, 0.0, 3_500L))
+    }
+
+    @Test
+    fun hardIpLockDistinguishesRateLimit429() {
+        assertTrue(NetworkBooster.isHardIpLockError(401))
+        assertTrue(NetworkBooster.isHardIpLockError(403))
+        assertTrue(NetworkBooster.isHardIpLockError(416))
+        assertFalse(NetworkBooster.isHardIpLockError(429))
+        assertFalse(NetworkBooster.isHardIpLockError(503))
+        assertFalse(NetworkBooster.isHardIpLockError(null))
+    }
 }

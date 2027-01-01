@@ -1218,8 +1218,12 @@ object MediaDownloadRunner {
         return try {
             if (cancelled()) throw IOException("Cancelled")
             val code = conn.responseCode
-            if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
-                dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+            if (chosenLink != null && !chosenLink.isPrimary) {
+                if (dev.vis.ark.net.NetworkBooster.isHardIpLockError(code)) {
+                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+                } else if (code == 429) {
+                    dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(downloadId, chosenLink.kind)
+                }
             }
             if (code !in 200..299) throw IOException("HTTP $code")
             val inp = conn.inputStream
@@ -1611,9 +1615,14 @@ object MediaDownloadRunner {
                                     try {
                                         if (cancelled() || rangeRejected.get()) break
                                         val code = conn.responseCode
-                                        if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
-                                            dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
-                                            continue
+                                        if (chosenLink != null && !chosenLink.isPrimary) {
+                                            if (dev.vis.ark.net.NetworkBooster.isHardIpLockError(code)) {
+                                                dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+                                                continue
+                                            } else if (code == 429) {
+                                                dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(downloadId, chosenLink.kind)
+                                                continue
+                                            }
                                         }
                                         if ((code == 403 || code == 401) && sendRefAndOrigin && (referer.isNotBlank() || origin.isNotBlank())) {
                                             sendRefAndOrigin = false
@@ -1784,9 +1793,14 @@ object MediaDownloadRunner {
             try {
                 if (cancelled()) break
                 val code = conn.responseCode
-                if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
-                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
-                    continue
+                if (chosenLink != null && !chosenLink.isPrimary) {
+                    if (dev.vis.ark.net.NetworkBooster.isHardIpLockError(code)) {
+                        dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+                        continue
+                    } else if (code == 429) {
+                        dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(downloadId, chosenLink.kind)
+                        continue
+                    }
                 }
                 if ((code == 403 || code == 401) && sendRefAndOrigin && (referer.isNotBlank() || origin.isNotBlank())) {
                     sendRefAndOrigin = false

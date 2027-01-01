@@ -2251,31 +2251,42 @@ object Downloads {
                         var conn: java.net.HttpURLConnection? = null
                         var bytesThisTry = 0L
                         try {
-                            conn = dev.vis.ark.net.NetworkBooster.openConnectionOn(d.url, boostedLink).apply {
-                                connectTimeout = 15_000
-                                readTimeout = 30_000
-                                instanceFollowRedirects = true
-                                setRequestProperty("Range", "bytes=${expectedRange.first}-${expectedRange.last}")
-                                setRequestProperty("Accept-Encoding", "identity")
-                                setRequestProperty("Connection", "keep-alive")
-                                setRequestProperty("User-Agent", "ArkBrowser/1.0 (Android)")
+                            conn = dev.vis.ark.net.NetworkBooster.openConnectionFollowingRedirects(
+                                url = d.url,
+                                link = boostedLink,
+                                onConnection = { DownloadEngine.registry.registerConnection(d.id, it) },
+                                onRelease = { DownloadEngine.registry.unregisterConnection(d.id, it) },
+                            ) { c ->
+                                c.connectTimeout = 15_000
+                                c.readTimeout = 30_000
+                                c.setRequestProperty("Range", "bytes=${expectedRange.first}-${expectedRange.last}")
+                                c.setRequestProperty("Accept-Encoding", "identity")
+                                c.setRequestProperty("Connection", "keep-alive")
+                                c.setRequestProperty("User-Agent", "ArkBrowser/1.0 (Android)")
                                 val ref = d.referrer
                                 if (!ref.isNullOrBlank() && ref.startsWith("http")) {
-                                    setRequestProperty("Referer", ref)
+                                    c.setRequestProperty("Referer", ref)
                                 }
                                 if (boostCookieHeader.isNotBlank()) {
-                                    setRequestProperty("Cookie", boostCookieHeader)
+                                    c.setRequestProperty("Cookie", boostCookieHeader)
                                 }
                                 DownloadEngine.sanitizedIfRangeHeader(d.etag, d.lastModified)?.let {
-                                    setRequestProperty("If-Range", it)
+                                    c.setRequestProperty("If-Range", it)
                                 }
                             }
-                            DownloadEngine.registry.registerConnection(d.id, conn)
                             val code = conn.responseCode
                             if (isStopped() || failed.get()) return
-                            if (dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
+                            if (dev.vis.ark.net.NetworkBooster.isHardIpLockError(code)) {
                                 if (!boostedLink.isPrimary) {
                                     dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                } else {
+                                    useGeckoOnly.set(true)
+                                }
+                                continue
+                            }
+                            if (code == 429) {
+                                if (!boostedLink.isPrimary) {
+                                    dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(d.id, boostedLink.kind)
                                 } else {
                                     useGeckoOnly.set(true)
                                 }
@@ -2290,7 +2301,11 @@ object Downloads {
                             )
                             if (!validHttp) {
                                 if (!boostedLink.isPrimary) {
-                                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                    if (code in 500..599) {
+                                        dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(d.id, boostedLink.kind)
+                                    } else {
+                                        dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                    }
                                 } else {
                                     useGeckoOnly.set(true)
                                 }
@@ -2355,10 +2370,11 @@ object Downloads {
                             saveManifest()
                             if (isStopped() || failed.get()) return
                             if (!boostedLink.isPrimary) {
-                                dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                dev.vis.ark.net.NetworkBooster.markLinkTransientFailure(d.id, boostedLink.kind)
                             } else if (bytesThisTry == 0L) {
                                 useGeckoOnly.set(true)
                             }
+                            if (bytesThisTry > 0L) attempts = 0
                             continue
                         } finally {
                             conn?.let { c ->
@@ -2432,6 +2448,8 @@ object Downloads {
                     val bodyStream = resp.body!!
                     DownloadEngine.registry.registerCloseable(d.id, bodyStream)
                     var lastSaveAt = System.currentTimeMillis()
+                    var lastRebalanceCheckMs = lastSaveAt
+                    var rebalanceForBoost = false
                     var bytesThisTry = 0L
                     try {
                         FileOutputStream(partFile, chunkWritten > 0L).use { out ->
@@ -2453,12 +2471,31 @@ object Downloads {
                                     chunkWritten += n.toLong()
                                     bytesThisTry += n.toLong()
                                     totalWritten.addAndGet(n.toLong())
+                                    if (boostSessionAcquired) {
+                                        dev.vis.ark.net.NetworkBooster.recordUnboundBytes(
+                                            d.id,
+                                            dev.vis.ark.net.NetworkBooster.primaryLinkKind(),
+                                            n.toLong(),
+                                        )
+                                    }
                                     updateChunkWritten(chunk.index, chunkWritten)
                                     val now = System.currentTimeMillis()
                                     if (now - lastSaveAt > 1_200L) {
                                         lastSaveAt = now
                                         out.flush()
                                         saveManifest()
+                                    }
+                                    if (boostSessionAcquired && !useGeckoOnly.get() && workerCount >= 2 &&
+                                        bytesThisTry >= 128L * 1024L && now - lastRebalanceCheckMs >= 500L
+                                    ) {
+                                        lastRebalanceCheckMs = now
+                                        val linksNow = dev.vis.ark.net.NetworkBooster.availableLinks(ctx, d.private, d.id)
+                                        if (linksNow.size > 1 &&
+                                            dev.vis.ark.net.NetworkBooster.shouldRebalanceToSecondary(d.id, linksNow, workerCount)
+                                        ) {
+                                            rebalanceForBoost = true
+                                            break
+                                        }
                                     }
                                 }
                                 out.flush()
@@ -2479,6 +2516,10 @@ object Downloads {
                         updateChunkWritten(chunk.index, chunkWritten)
                         saveManifest()
                         if (isStopped() || failed.get() || chunkWritten >= maxLen) return
+                        if (rebalanceForBoost) {
+                            attempts = 0
+                            continue
+                        }
                         if (bytesThisTry > 0L) {
                             attempts = 0
                         } else if (++attempts >= DownloadEngine.MAX_CHUNK_RETRIES) {
