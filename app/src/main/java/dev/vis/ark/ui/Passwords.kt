@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -580,22 +582,32 @@ fun PasswordsScreen(activity: MainActivity, onBack: () -> Unit, onOpenTab: () ->
                         }
                     }
                     if (showHealthFilters) item {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(bottom = 8.dp),
+                        val healthOptions = listOf(
+                            0 to "${"All".t} (${Vault.logins.size})",
+                            1 to "${"Weak".t} (${audit.weakGuids.size})",
+                            2 to "${"Reused".t} (${audit.reusedGuids.size})",
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                         ) {
-                            listOf(
-                                0 to "${"All".t} (${Vault.logins.size})",
-                                1 to "${"Weak".t} (${audit.weakGuids.size})",
-                                2 to "${"Reused".t} (${audit.reusedGuids.size})",
-                            ).forEach { (idx, label) ->
-                                androidx.compose.material3.FilterChip(
-                                    selected = healthFilter == idx,
-                                    onClick = { healthFilter = idx },
-                                    label = { Text(label, maxLines = 1) },
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("password_filter_$idx"),
-                                )
+                            healthOptions.forEachIndexed { pos, (idx, label) ->
+                                ToggleButton(
+                                    checked = healthFilter == idx,
+                                    onCheckedChange = { healthFilter = idx },
+                                    colors = arkGlassToggleButtonColors(),
+                                    shapes = when (pos) {
+                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        healthOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("password_filter_$idx"),
+                                ) {
+                                    FitText(label)
+                                }
                             }
                         }
                     }

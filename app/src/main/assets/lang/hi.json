@@ -2837,5 +2837,10 @@
   "video": "वीडियो",
   "words": "शब्द",
   "· %s/%s": "· %s/%s",
-  "… and more": "… और भी"
+  "… and more": "… और भी",
+  "Use bandwidth profile": "बैंडविड्थ प्रोफ़ाइल का उपयोग करें",
+  "Use manual speed, connection and schedule settings": "मैन्युअल गति, कनेक्शन और शेड्यूल सेटिंग्स का उपयोग करें",
+  "%s profile active": "%s प्रोफ़ाइल सक्रिय",
+  "Choose a preset below to apply": "लागू करने के लिए नीचे कोई प्रीसेट चुनें",
+  "Choose preset": "प्रीसेट चुनें"
 }

@@ -2837,5 +2837,10 @@
   "video": "video",
   "words": "slov",
   "· %s/%s": "· %s/%s",
-  "… and more": "… a další"
+  "… and more": "… a další",
+  "Use bandwidth profile": "Použít profil šířky pásma",
+  "Use manual speed, connection and schedule settings": "Použít ruční nastavení rychlosti, připojení a plánu",
+  "%s profile active": "Aktivní profil: %s",
+  "Choose a preset below to apply": "Vyberte níže předvolbu, kterou chcete použít",
+  "Choose preset": "Vyberte předvolbu"
 }

@@ -2837,5 +2837,10 @@
   "video": "video",
   "words": "kelime",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ve daha fazlası"
+  "… and more": "… ve daha fazlası",
+  "Use bandwidth profile": "Bant genişliği profilini kullan",
+  "Use manual speed, connection and schedule settings": "Manuel hız, bağlantı ve zamanlama ayarlarını kullan",
+  "%s profile active": "%s profili etkin",
+  "Choose a preset below to apply": "Uygulamak için aşağıdan bir hazır ayar seçin",
+  "Choose preset": "Hazır ayar seç"
 }

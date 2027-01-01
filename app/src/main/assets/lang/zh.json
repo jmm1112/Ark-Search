@@ -2837,5 +2837,10 @@
   "video": "视频",
   "words": "字",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 及更多"
+  "… and more": "… 及更多",
+  "Use bandwidth profile": "使用带宽配置",
+  "Use manual speed, connection and schedule settings": "使用手动速度、连接数与计划设置",
+  "%s profile active": "已启用 %s 配置",
+  "Choose a preset below to apply": "请在下方选择要应用的预设",
+  "Choose preset": "选择预设"
 }

@@ -298,7 +298,8 @@ object Prefs {
     var downloadScheduleEnabled by Pref("downloadScheduleEnabled", false) // restrict automatic queue runs to scheduled hours
     var downloadScheduleStartHour by Pref("downloadScheduleStartHour", 1) // 0..23
     var downloadScheduleEndHour by Pref("downloadScheduleEndHour", 6)     // 0..23
-    var downloadProfile by Pref("downloadProfile", "balanced")            // balanced | work | mobile | night
+    var downloadProfileEnabled by Pref("downloadProfileEnabled", false)  // opt-in bandwidth preset selector
+    var downloadProfile by Pref("downloadProfile", "")                    // "" | balanced | work | mobile | night
     var downloadAutoRetryOnSchedule by Pref("downloadAutoRetryOnSchedule", true) // retry failed downloads when window opens
     var downloadFailedBatchUrls by Pref("downloadFailedBatchUrls", "")    // device-local JSON array of failed batch URLs
     var downloadLastPromptedClip by Pref("downloadLastPromptedClip", "")  // device-local last prompted clipboard URL
@@ -670,13 +671,17 @@ object Prefs {
         val oldDownloadSpeedLimit = downloadSpeedLimitKbps
         val oldDownloadMaxConcurrent = downloadMaxConcurrent
         val oldDownloadPowerRules = listOf(
+            downloadWifiOnlyLarge,
             downloadChargingOnly,
             downloadPauseLowBattery,
             downloadScheduleEnabled,
             downloadScheduleStartHour,
             downloadScheduleEndHour,
+            downloadAutoRetryOnSchedule,
         )
         val oldDownloadClipboardPrompt = downloadClipboardPrompt
+        val oldAutoHideBar = autoHideBar
+        val oldWindowSecurity = listOf(blockScreenshots, appLock, privateLock)
         val oldBackgroundPlay = backgroundPlay
         val oldProxyConfig = listOf(proxyMode, proxyHost, proxyPort, proxyBypass)
 
@@ -714,13 +719,17 @@ object Prefs {
             downloadSpeedChanged = downloadSpeedLimitKbps != oldDownloadSpeedLimit,
             downloadConcurrentChanged = downloadMaxConcurrent != oldDownloadMaxConcurrent,
             downloadPowerRulesChanged = listOf(
+                downloadWifiOnlyLarge,
                 downloadChargingOnly,
                 downloadPauseLowBattery,
                 downloadScheduleEnabled,
                 downloadScheduleStartHour,
                 downloadScheduleEndHour,
+                downloadAutoRetryOnSchedule,
             ) != oldDownloadPowerRules,
             downloadClipboardDisabled = oldDownloadClipboardPrompt && !downloadClipboardPrompt,
+            autoHideBarDisabled = oldAutoHideBar && !autoHideBar,
+            windowSecurityChanged = listOf(blockScreenshots, appLock, privateLock) != oldWindowSecurity,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
             proxyChanged = listOf(proxyMode, proxyHost, proxyPort, proxyBypass) != oldProxyConfig,
         )
@@ -759,6 +768,8 @@ object Prefs {
         downloadConcurrentChanged: Boolean = false,
         downloadPowerRulesChanged: Boolean = false,
         downloadClipboardDisabled: Boolean = false,
+        autoHideBarDisabled: Boolean = false,
+        windowSecurityChanged: Boolean = false,
         backgroundPlayChanged: Boolean = false,
         proxyChanged: Boolean = false,
     ) {
@@ -815,6 +826,16 @@ object Prefs {
             }
             if (downloadClipboardDisabled) {
                 runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
+            }
+            if (autoHideBarDisabled) {
+                runCatching { dev.vis.ark.browser.Browser.showBar() }
+            }
+            if (windowSecurityChanged) {
+                runCatching {
+                    dev.vis.ark.security.WindowSecurityPolicy.reapplyAllActiveActivities(
+                        isPrivateTabActive = dev.vis.ark.browser.Browser.current?.private == true,
+                    )
+                }
             }
             if (proxyChanged) {
                 runCatching { dev.vis.ark.browser.ProxyConfig.apply() }

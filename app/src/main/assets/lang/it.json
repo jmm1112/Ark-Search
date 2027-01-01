@@ -2837,5 +2837,10 @@
   "video": "video",
   "words": "parole",
   "· %s/%s": "· %s/%s",
-  "… and more": "… e altro"
+  "… and more": "… e altro",
+  "Use bandwidth profile": "Usa profilo larghezza di banda",
+  "Use manual speed, connection and schedule settings": "Usa impostazioni manuali di velocità, connessioni e pianificazione",
+  "%s profile active": "Profilo %s attivo",
+  "Choose a preset below to apply": "Scegli qui sotto un profilo predefinito da applicare",
+  "Choose preset": "Scegli profilo"
 }

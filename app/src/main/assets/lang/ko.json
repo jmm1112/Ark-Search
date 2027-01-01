@@ -2837,5 +2837,10 @@
   "video": "동영상",
   "words": "단어",
   "· %s/%s": "· %s/%s",
-  "… and more": "… 외 다수"
+  "… and more": "… 외 다수",
+  "Use bandwidth profile": "대역폭 프로필 사용",
+  "Use manual speed, connection and schedule settings": "수동 속도, 연결 및 예약 설정 사용",
+  "%s profile active": "%s 프로필 사용 중",
+  "Choose a preset below to apply": "아래에서 적용할 프리셋을 선택하세요",
+  "Choose preset": "프리셋 선택"
 }

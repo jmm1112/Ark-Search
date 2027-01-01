@@ -38,8 +38,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
@@ -379,16 +377,10 @@ fun PasswordGeneratorScreen(
                                     )
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(listOf(12, 16, 20, 24, 32, 48)) { presetLen ->
-                                            FilterChip(
+                                            ArkPillChip(
                                                 selected = opts.length == presetLen,
+                                                label = "$presetLen",
                                                 onClick = { regen(opts.copy(length = presetLen)) },
-                                                shape = CircleShape,
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = cs.primaryContainer,
-                                                    selectedLabelColor = cs.onPrimaryContainer,
-                                                ),
-                                                label = { Text("$presetLen", maxLines = 1, softWrap = false) },
-                                                modifier = Modifier.heightIn(min = 48.dp),
                                             )
                                         }
                                     }
@@ -570,16 +562,10 @@ fun PasswordGeneratorScreen(
                                     )
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(listOf(4, 6, 8, 10, 12)) { presetLen ->
-                                            FilterChip(
+                                            ArkPillChip(
                                                 selected = opts.pinLength == presetLen,
+                                                label = "$presetLen",
                                                 onClick = { regen(opts.copy(pinLength = presetLen)) },
-                                                shape = CircleShape,
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = cs.primaryContainer,
-                                                    selectedLabelColor = cs.onPrimaryContainer,
-                                                ),
-                                                label = { Text("$presetLen", maxLines = 1, softWrap = false) },
-                                                modifier = Modifier.heightIn(min = 48.dp),
                                             )
                                         }
                                     }

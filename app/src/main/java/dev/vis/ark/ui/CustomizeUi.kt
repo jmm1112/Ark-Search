@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -278,8 +277,17 @@ private fun LookChips(title: String, icon: String, shape: RoundedPolygon, index:
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Badge(icon, shape); RowText(title, null) }
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEachIndexed { i, o -> FilterChip(i == selected, { if (i != selected) onSelect(i) }, { Text(o) }, shape = RoundedCornerShape(rd(12.dp))) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                options.forEachIndexed { i, o ->
+                    ArkPillChip(
+                        selected = i == selected,
+                        label = o,
+                        onClick = { if (i != selected) onSelect(i) },
+                    )
+                }
             }
         }
     }

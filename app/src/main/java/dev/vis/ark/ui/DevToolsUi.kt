@@ -42,8 +42,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -304,19 +302,15 @@ private fun Tools(d: DevTools, tall: Boolean, onSize: () -> Unit) {
             tabNames.forEachIndexed { i, name ->
                 val selected = i == tab
                 val (selBg, selFg) = expressiveBadgeColors(cs, slot = i, expressive = expressive)
-                FilterChip(
+                ArkPillChip(
                     selected = selected,
+                    label = name,
                     onClick = { tab = i },
-                    label = { Text(name, maxLines = 1) },
-                    shape = RoundedCornerShape(rd(14.dp)),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = cs.surfaceContainerHigh.glassy,
-                        labelColor = cs.onSurfaceVariant,
-                        selectedContainerColor = selBg,
-                        selectedLabelColor = selFg,
-                    ),
-                    border = null,
-                    modifier = Modifier.minimumInteractiveComponentSize().testTag("devtools_tab_$i"),
+                    containerColor = cs.surfaceContainerHigh.glassy,
+                    contentColor = cs.onSurfaceVariant,
+                    selectedContainerColor = selBg,
+                    selectedContentColor = selFg,
+                    modifier = Modifier.testTag("devtools_tab_$i"),
                 )
             }
         }
@@ -804,31 +798,19 @@ private fun StylesOf(d: DevTools, n: DevTools.Node) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(bottom = 8.dp),
                     ) {
-                        FilterChip(
-                            !computed,
-                            { computed = false },
-                            { Text("Styles".t) },
-                            shape = RoundedCornerShape(rd(14.dp)),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = cs.surfaceContainerHighest.glassy,
-                                selectedContainerColor = selBg,
-                                selectedLabelColor = selFg,
-                            ),
-                            border = null,
-                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ArkPillChip(
+                            selected = !computed,
+                            label = "Styles".t,
+                            onClick = { computed = false },
+                            selectedContainerColor = selBg,
+                            selectedContentColor = selFg,
                         )
-                        FilterChip(
-                            computed,
-                            { computed = true },
-                            { Text("Computed".t) },
-                            shape = RoundedCornerShape(rd(14.dp)),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = cs.surfaceContainerHighest.glassy,
-                                selectedContainerColor = selBg,
-                                selectedLabelColor = selFg,
-                            ),
-                            border = null,
-                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ArkPillChip(
+                            selected = computed,
+                            label = "Computed".t,
+                            onClick = { computed = true },
+                            selectedContainerColor = selBg,
+                            selectedContentColor = selFg,
                         )
                     }
                 }
@@ -1011,32 +993,22 @@ private fun RequestDetails(d: DevTools, r: DevTools.Request) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { d.request = null }) { MIcon(Sym.ArrowBack, "Back".t) }
-            FilterChip(
-                !body,
-                { body = false },
-                { Text("Headers".t) },
-                shape = RoundedCornerShape(rd(14.dp)),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = cs.surfaceContainerHigh.glassy,
-                    selectedContainerColor = selBg,
-                    selectedLabelColor = selFg,
-                ),
-                border = null,
-                modifier = Modifier.minimumInteractiveComponentSize(),
+            ArkPillChip(
+                selected = !body,
+                label = "Headers".t,
+                onClick = { body = false },
+                containerColor = cs.surfaceContainerHigh.glassy,
+                selectedContainerColor = selBg,
+                selectedContentColor = selFg,
             )
             Spacer(Modifier.width(8.dp))
-            FilterChip(
-                body,
-                { body = true },
-                { Text("Response".t) },
-                shape = RoundedCornerShape(rd(14.dp)),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = cs.surfaceContainerHigh.glassy,
-                    selectedContainerColor = selBg,
-                    selectedLabelColor = selFg,
-                ),
-                border = null,
-                modifier = Modifier.minimumInteractiveComponentSize(),
+            ArkPillChip(
+                selected = body,
+                label = "Response".t,
+                onClick = { body = true },
+                containerColor = cs.surfaceContainerHigh.glassy,
+                selectedContainerColor = selBg,
+                selectedContentColor = selFg,
             )
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { copy(if (body) got.second?.body.orEmpty() else r.url) }) {
@@ -1123,18 +1095,13 @@ private fun Storage(d: DevTools) {
         ) {
             DevTools.STORES.forEachIndexed { idx, k ->
                 val (selBg, selFg) = expressiveBadgeColors(cs, slot = idx, expressive = expressive)
-                FilterChip(
-                    k == kind,
-                    { kind = k },
-                    { Text(names[k] ?: k) },
-                    shape = RoundedCornerShape(rd(14.dp)),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = cs.surfaceContainerHigh.glassy,
-                        selectedContainerColor = selBg,
-                        selectedLabelColor = selFg,
-                    ),
-                    border = null,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ArkPillChip(
+                    selected = k == kind,
+                    label = names[k] ?: k,
+                    onClick = { kind = k },
+                    containerColor = cs.surfaceContainerHigh.glassy,
+                    selectedContainerColor = selBg,
+                    selectedContentColor = selFg,
                 )
             }
         }

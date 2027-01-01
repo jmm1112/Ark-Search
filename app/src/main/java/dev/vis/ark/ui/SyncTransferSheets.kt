@@ -32,7 +32,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -439,21 +438,21 @@ fun OneTimeTransferSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        FilterChip(
+                        ArkPillChip(
                             selected = allProfiles,
+                            label = "All profiles".t,
                             onClick = { allProfiles = true },
-                            label = { Text("All profiles".t) },
                         )
                         Profiles.list.forEach { p ->
                             val isSel = !allProfiles && p.id in pickedProfiles
-                            FilterChip(
+                            ArkPillChip(
                                 selected = isSel,
+                                label = if (p.locked) "${p.name} 🔒" else p.name,
                                 onClick = {
                                     allProfiles = false
                                     if (p.id in pickedProfiles) pickedProfiles.remove(p.id)
                                     else pickedProfiles.add(p.id)
                                 },
-                                label = { Text(if (p.locked) "${p.name} 🔒" else p.name) },
                             )
                         }
                     }

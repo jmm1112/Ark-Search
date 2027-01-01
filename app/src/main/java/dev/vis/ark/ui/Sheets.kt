@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -41,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -207,21 +209,32 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
             Surface(shape = segmentShape(i, perms.size), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(permName(p.permission), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            PermissionDelegate.ContentPermission.VALUE_PROMPT to "Ask".t,
-                            PermissionDelegate.ContentPermission.VALUE_ALLOW to "Allow".t,
-                            PermissionDelegate.ContentPermission.VALUE_DENY to "Block".t,
-                        ).forEach { (stateVal, label) ->
-                            androidx.compose.material3.FilterChip(
-                                selected = p.value == stateVal,
-                                onClick = {
+                    val permChoices = listOf(
+                        PermissionDelegate.ContentPermission.VALUE_PROMPT to "Ask".t,
+                        PermissionDelegate.ContentPermission.VALUE_ALLOW to "Allow".t,
+                        PermissionDelegate.ContentPermission.VALUE_DENY to "Block".t,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    ) {
+                        permChoices.forEachIndexed { idx, (stateVal, label) ->
+                            ToggleButton(
+                                checked = p.value == stateVal,
+                                onCheckedChange = {
                                     Engine.runtime.storageController.setPermission(p, stateVal)
                                     refresh++
                                 },
-                                label = { Text(label, maxLines = 1) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
+                                colors = arkGlassToggleButtonColors(),
+                                shapes = when (idx) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    permChoices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                FitText(label)
+                            }
                         }
                     }
                 }

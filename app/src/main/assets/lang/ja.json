@@ -2837,5 +2837,10 @@
   "video": "動画",
   "words": "語",
   "· %s/%s": "· %s/%s",
-  "… and more": "… ほか"
+  "… and more": "… ほか",
+  "Use bandwidth profile": "帯域幅プロファイルを使用",
+  "Use manual speed, connection and schedule settings": "速度・接続数・スケジュールの手動設定を使用",
+  "%s profile active": "%s プロファイルが有効",
+  "Choose a preset below to apply": "下から適用するプリセットを選択してください",
+  "Choose preset": "プリセットを選択"
 }

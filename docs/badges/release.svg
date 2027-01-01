@@ -2,5 +2,5 @@
   <rect x="0.75" y="0.75" width="152.5" height="34.5" rx="17.25" fill="#FFB68E" stroke="#EF6C00" stroke-opacity="0.45" stroke-width="1.5"/>
   <circle cx="19" cy="18" r="10.5" fill="#EF6C00"/>
   <path d="M19 12.2l1.35 3.55 3.65.25-2.82 2.3.9 3.5L19 19.9l-3.08 1.9.9-3.5-2.82-2.3 3.65-.25L19 12.2Z" fill="#FFFFFF"/>
-  <text x="88" y="22.5" text-anchor="middle" fill="#341100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" letter-spacing="0.1">Release v1.4.6</text>
+  <text x="88" y="22.5" text-anchor="middle" fill="#341100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" letter-spacing="0.1">Release v1.4.7</text>
 </svg>

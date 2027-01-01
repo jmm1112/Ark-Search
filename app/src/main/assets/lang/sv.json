@@ -2837,5 +2837,10 @@
   "video": "video",
   "words": "ord",
   "· %s/%s": "· %s/%s",
-  "… and more": "… och fler"
+  "… and more": "… och fler",
+  "Use bandwidth profile": "Använd bandbreddsprofil",
+  "Use manual speed, connection and schedule settings": "Använd manuella inställningar för hastighet, anslutningar och schema",
+  "%s profile active": "Profilen %s är aktiv",
+  "Choose a preset below to apply": "Välj en förinställning nedan att använda",
+  "Choose preset": "Välj förinställning"
 }

@@ -2837,5 +2837,10 @@
   "video": "video",
   "words": "woorden",
   "· %s/%s": "· %s/%s",
-  "… and more": "… en meer"
+  "… and more": "… en meer",
+  "Use bandwidth profile": "Bandbreedteprofiel gebruiken",
+  "Use manual speed, connection and schedule settings": "Handmatige snelheids-, verbindings- en schema-instellingen gebruiken",
+  "%s profile active": "Profiel %s actief",
+  "Choose a preset below to apply": "Kies hieronder een voorinstelling om toe te passen",
+  "Choose preset": "Kies voorinstelling"
 }

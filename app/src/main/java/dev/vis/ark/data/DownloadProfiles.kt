@@ -85,8 +85,9 @@ object DownloadProfiles {
     }
 
     fun activeProfile(): Profile? {
-        if (!Prefs.isReady) return null
+        if (!Prefs.isReady || !Prefs.downloadProfileEnabled) return null
         val id = Prefs.downloadProfile
+        if (id.isBlank()) return null
         val candidate = Profile.entries.firstOrNull { it.id == id } ?: return null
         return candidate.takeIf {
             matches(
@@ -103,6 +104,7 @@ object DownloadProfiles {
     }
 
     fun apply(ctx: Context, profile: Profile) {
+        Prefs.downloadProfileEnabled = true
         Prefs.downloadProfile = profile.id
         Prefs.downloadMaxConnections = profile.maxConnections
         Prefs.downloadMaxConcurrent = profile.maxConcurrent
@@ -112,6 +114,24 @@ object DownloadProfiles {
         Prefs.downloadScheduleEndHour = profile.endHour
         Downloads.setGlobalSpeedLimit(ctx, profile.speedLimitKbps)
         Downloads.reevaluateQueueAndConstraints(ctx)
+    }
+
+    /**
+     * Turns off bandwidth profile mode. If the current settings still match an unmodified preset,
+     * restores Ark's manual defaults (Unlimited speed, Auto connections, 4 simultaneous, Wi-Fi-only off, schedule off).
+     */
+    fun disable(ctx: Context) {
+        val wasOnActivePreset = activeProfile() != null
+        Prefs.downloadProfileEnabled = false
+        Prefs.downloadProfile = ""
+        if (wasOnActivePreset) {
+            Prefs.downloadMaxConnections = 0
+            Prefs.downloadMaxConcurrent = 4
+            Prefs.downloadWifiOnlyLarge = false
+            Prefs.downloadScheduleEnabled = false
+            Downloads.setGlobalSpeedLimit(ctx, 0)
+            Downloads.reevaluateQueueAndConstraints(ctx)
+        }
     }
 
     /** True when [hour] (0..23) falls inside the scheduled `[startHour, endHour)` window (supports overnight wrap). */

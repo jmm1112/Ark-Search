@@ -930,9 +930,20 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Bandwidth profile".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
-        keywords = "downloads profile balanced work mobile data night speed preset",
+        keywords = "downloads profile balanced work mobile data night speed preset auto",
         directScreen = Screen.DownloadSettings, englishTitle = "Bandwidth profile",
-        status = { dev.vis.ark.data.DownloadProfiles.activeProfile()?.label?.t ?: "" },
+        toggle = { Prefs.downloadProfileEnabled },
+        onToggle = { on, ctx ->
+            if (on) Prefs.downloadProfileEnabled = true
+            else dev.vis.ark.data.DownloadProfiles.disable(ctx)
+        },
+        status = {
+            if (Prefs.downloadProfileEnabled) {
+                dev.vis.ark.data.DownloadProfiles.activeProfile()?.label?.t ?: "Choose preset".t
+            } else {
+                ""
+            }
+        },
     ))
     add(SettingsSearchEntry(
         title = "Auto-retry failed on schedule".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,

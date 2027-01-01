@@ -2837,5 +2837,10 @@
   "video": "відео",
   "words": "слів",
   "· %s/%s": "· %s/%s",
-  "… and more": "… та інше"
+  "… and more": "… та інше",
+  "Use bandwidth profile": "Використовувати профіль швидкості",
+  "Use manual speed, connection and schedule settings": "Використовувати ручні налаштування швидкості, підключень і розкладу",
+  "%s profile active": "Активний профіль %s",
+  "Choose a preset below to apply": "Виберіть профіль нижче, щоб застосувати його",
+  "Choose preset": "Виберіть профіль"
 }

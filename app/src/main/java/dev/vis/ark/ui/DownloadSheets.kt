@@ -39,8 +39,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -890,34 +890,77 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
             ) { Prefs.downloadAutoSortSubfolders = it }
 
             SectionLabel("Bandwidth profile".t)
+            val profileEnabled = Prefs.downloadProfileEnabled
             val activeProfile = dev.vis.ark.data.DownloadProfiles.activeProfile()
             Surface(
-                shape = RoundedCornerShape(rd(20.dp)),
+                shape = segmentShape(0, 1),
                 color = cs.surfaceContainerHighest.glassy,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    dev.vis.ark.data.DownloadProfiles.Profile.entries.forEach { profile ->
-                        FilterChip(
-                            selected = activeProfile == profile,
-                            onClick = {
-                                dev.vis.ark.data.DownloadProfiles.apply(ctx, profile)
-                                Browser.host?.snack("%s profile applied".t(profile.label.t))
-                            },
-                            label = {
-                                Text(
-                                    profile.label.t,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            modifier = Modifier.testTag("download_profile_${profile.id}"),
-                        )
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = profileEnabled, role = Role.Switch) { on ->
+                                if (on) Prefs.downloadProfileEnabled = true
+                                else dev.vis.ark.data.DownloadProfiles.disable(ctx)
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("download_setting_profile_enabled"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Use bandwidth profile".t, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                when {
+                                    !profileEnabled -> "Use manual speed, connection and schedule settings".t
+                                    activeProfile != null -> "%s profile active".t(activeProfile.label.t)
+                                    else -> "Choose a preset below to apply".t
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (profileEnabled && activeProfile != null) cs.primary else cs.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = profileEnabled, onCheckedChange = null)
+                    }
+                    AnimatedVisibility(visible = profileEnabled) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                        ) {
+                            dev.vis.ark.data.DownloadProfiles.Profile.entries.chunked(2).forEach { rowProfiles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                ) {
+                                    rowProfiles.forEachIndexed { i, profile ->
+                                        ToggleButton(
+                                            checked = activeProfile == profile,
+                                            onCheckedChange = {
+                                                dev.vis.ark.data.DownloadProfiles.apply(ctx, profile)
+                                                Browser.host?.snack("%s profile applied".t(profile.label.t))
+                                            },
+                                            colors = arkGlassToggleButtonColors(),
+                                            shapes = when (i) {
+                                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                rowProfiles.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("download_profile_${profile.id}"),
+                                        ) {
+                                            FitText(profile.label.t)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1758,7 +1801,7 @@ fun EditLinkDialog(
                     label = { Text("Download URL".t) },
                     isError = errorText != null || (trimmed.isNotEmpty() && !valid),
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(rd(14.dp)),
                     modifier = Modifier.fillMaxWidth().testTag("edit_link_url_input"),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1767,7 +1810,7 @@ fun EditLinkDialog(
                     onValueChange = { refererText = it },
                     label = { Text("Referer (optional)".t) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(rd(14.dp)),
                     modifier = Modifier.fillMaxWidth().testTag("edit_link_referer_input"),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1778,7 +1821,7 @@ fun EditLinkDialog(
                     placeholder = { Text("User-Agent: …\nAuthorization: …") },
                     minLines = 2,
                     maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(rd(14.dp)),
                     modifier = Modifier.fillMaxWidth().testTag("edit_link_headers_input"),
                 )
                 if (errorText != null) {

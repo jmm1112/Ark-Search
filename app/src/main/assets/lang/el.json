@@ -2837,5 +2837,10 @@
   "video": "βίντεο",
   "words": "λέξεις",
   "· %s/%s": "· %s/%s",
-  "… and more": "… και άλλα"
+  "… and more": "… και άλλα",
+  "Use bandwidth profile": "Χρήση προφίλ εύρους ζώνης",
+  "Use manual speed, connection and schedule settings": "Χρήση μη αυτόματων ρυθμίσεων ταχύτητας, συνδέσεων και προγράμματος",
+  "%s profile active": "Ενεργό προφίλ %s",
+  "Choose a preset below to apply": "Επιλέξτε παρακάτω μια προεπιλογή για εφαρμογή",
+  "Choose preset": "Επιλογή προεπιλογής"
 }

@@ -28,8 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -456,24 +454,11 @@ fun CropAspectRow(
     ) {
         items(CropAspect.entries, key = { it.id }) { ratio ->
             val isSelected = selected == ratio
-            FilterChip(
+            ArkPillChip(
                 selected = isSelected,
+                label = if (ratio == CropAspect.FREE || ratio == CropAspect.ORIGINAL) ratio.label.t else ratio.label,
                 onClick = { onSelect(ratio) },
-                shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = cs.primaryContainer,
-                    selectedLabelColor = cs.onPrimaryContainer,
-                ),
-                label = {
-                    Text(
-                        if (ratio == CropAspect.FREE || ratio == CropAspect.ORIGINAL) ratio.label.t else ratio.label,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("screenshot_crop_ratio_${ratio.id}"),
+                modifier = Modifier.testTag("screenshot_crop_ratio_${ratio.id}"),
             )
         }
     }
