@@ -799,7 +799,10 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
     var showOsKeyDialog by remember { mutableStateOf(false) }
     var osKeyConfigured by remember { mutableStateOf(OnlineSubtitleFinder.hasOpenSubtitlesKey()) }
     val speedChoices = remember { listOf(0, 512, 1024, 2048, 5120, 10240) }
-    val connChoices = remember { listOf(0, 4, 8, 16) }
+    val connChoices = remember(maxConnections) {
+        val base = listOf(0, 4, 8, 16)
+        if (maxConnections > 0 && maxConnections !in base) (base + maxConnections).sorted() else base
+    }
     val concurrentChoices = remember { listOf(1, 2, 3, 4) }
 
     if (showOsKeyDialog) {
@@ -846,7 +849,10 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 count = 7,
                 subtitle = "Default 25 MB+ downloads to wait on mobile data".t,
                 modifier = Modifier.testTag("download_setting_wifi_large"),
-            ) { Prefs.downloadWifiOnlyLarge = it }
+            ) {
+                Prefs.downloadWifiOnlyLarge = it
+                Downloads.reevaluateQueueAndConstraints(ctx)
+            }
             ToggleRow(
                 title = "Multi-connection boost".t,
                 checked = Prefs.downloadTurbo,
@@ -1295,11 +1301,21 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             ) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                    Text(
-                        "Max connections".t,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Max connections".t,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            DownloadRules.formatConnectionsLabel(maxConnections).t,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.primary,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),

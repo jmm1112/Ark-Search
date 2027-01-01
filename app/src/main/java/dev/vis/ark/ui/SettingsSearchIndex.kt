@@ -816,7 +816,10 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         keywords = "downloads wifi mobile data cellular metered large",
         directScreen = Screen.DownloadSettings, englishTitle = "Wait for Wi‑Fi on large files",
         toggle = { Prefs.downloadWifiOnlyLarge },
-        onToggle = { on, _ -> Prefs.downloadWifiOnlyLarge = on },
+        onToggle = { on, ctx ->
+            Prefs.downloadWifiOnlyLarge = on
+            dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx)
+        },
     ))
     add(SettingsSearchEntry(
         title = "Multi-connection boost".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,

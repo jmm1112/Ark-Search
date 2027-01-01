@@ -990,6 +990,9 @@ object MediaDownloadRunner {
         var audioPassStarted = false
         val myRunGen = d.runGen
         activeYtdlpSpeedLimits[d.id] = effSpeedKbps
+        val rawMaxConns = if (Prefs.isReady) Prefs.downloadMaxConnections else 0
+        val resolvedAriaConns = DownloadEngine.resolveConnections(rawMaxConns, opt.sizeBytes)
+        val resolvedSegWorkers = DownloadEngine.resolveSegmentWorkers(rawMaxConns)
         try {
             val file = YtdlpEngine.download(
                 ctx = ctx,
@@ -1000,6 +1003,8 @@ object MediaDownloadRunner {
                 cookieNetscape = cookieNetscape,
                 useAria2c = useAria2c,
                 speedLimitKbps = effSpeedKbps,
+                maxConnections = resolvedAriaConns,
+                segmentWorkers = resolvedSegWorkers,
                 isCancelled = isCancelled,
                 onProgressDetail = { parsed -> lastParsedProgress.set(parsed) },
             ) { pct, etaSec, detail ->
@@ -1467,18 +1472,14 @@ object MediaDownloadRunner {
         if (!probeMeta.acceptRanges || totalBytes < minSplitThreshold) {
             throw RangeNotSupportedException()
         }
-        val maxConnsPref = if (Prefs.isReady) {
-            if (Prefs.downloadMaxConnections <= 0) DownloadEngine.MAX_CONNECTIONS_CAP
-            else Prefs.downloadMaxConnections.coerceIn(1, DownloadEngine.MAX_CONNECTIONS_CAP)
-        } else {
-            DownloadEngine.DEFAULT_MAX_CONNECTIONS
-        }
-        if (maxConnsPref <= 1) {
+        val rawPref = if (Prefs.isReady) Prefs.downloadMaxConnections else 0
+        if (rawPref == 1) {
             throw RangeNotSupportedException()
         }
-        val connections = DownloadEngine.recommendedConnections(totalBytes, maxConnsPref).let { rec ->
-            if (rec > 1) rec else minOf(4, maxConnsPref)
-        }.coerceIn(2, maxConnsPref)
+        val maxConnsCap = if (rawPref <= 0) DownloadEngine.MAX_CONNECTIONS_CAP else rawPref.coerceIn(1, DownloadEngine.MAX_CONNECTIONS_CAP)
+        val connections = DownloadEngine.resolveConnections(rawPref, totalBytes).let { rec ->
+            if (rec > 1) rec else minOf(4, maxConnsCap)
+        }.coerceIn(2, maxConnsCap)
 
         val metaDir = File(outFile.parentFile, "${outFile.name}.chunks")
         val saved = DownloadEngine.ChunkManifest.load(metaDir)
@@ -1917,12 +1918,14 @@ object MediaDownloadRunner {
         val isSingleStream = shouldUseSingleStream(spec.option.url) ||
             shouldUseSingleStream(spec.option.origin) ||
             shouldUseSingleStream(spec.option.referer)
-        val canUseChunked = turboEnabled && !isSingleStream &&
+        val rawMaxConns = if (Prefs.isReady) Prefs.downloadMaxConnections else 0
+        val effChunkThreshold = if (rawMaxConns > 1) DownloadEngine.EXPLICIT_MIN_SPLIT_BYTES * 2 else DEFAULT_CHUNK_THRESHOLD
+        val canUseChunked = turboEnabled && rawMaxConns != 1 && !isSingleStream &&
             (spec.option.kind == MediaKind.VIDEO || spec.option.kind == MediaKind.AUDIO)
         var finalBytes = -1L
         if (canUseChunked) {
             val cachedSize = spec.option.sizeBytes
-            val probe = if (spec.option.acceptRanges && !spec.option.sizeIsEstimate && cachedSize >= DEFAULT_CHUNK_THRESHOLD) {
+            val probe = if (spec.option.acceptRanges && !spec.option.sizeIsEstimate && cachedSize >= effChunkThreshold) {
                 HttpProbeMeta(totalBytes = cachedSize, acceptRanges = true)
             } else {
                 probeHttpRangeMeta(
@@ -1935,7 +1938,7 @@ object MediaDownloadRunner {
                     extraHeaders = spec.option.httpHeaders,
                 )
             }
-            if (probe.acceptRanges && probe.totalBytes >= DEFAULT_CHUNK_THRESHOLD) {
+            if (probe.acceptRanges && probe.totalBytes >= effChunkThreshold) {
                 if (!DownloadEngine.checkDiskSpace(tempDir, probe.totalBytes)) {
                     throw IOException("Not enough storage space".t)
                 }
@@ -1950,6 +1953,7 @@ object MediaDownloadRunner {
                         extraHeaders = spec.option.httpHeaders,
                         probeMeta = probe,
                         outFile = rawFile,
+                        minSplitThreshold = effChunkThreshold,
                         onBytes = { w, tot, conns -> handleProgress(w, tot, conns) },
                         cancelled = isCancelled,
                     )

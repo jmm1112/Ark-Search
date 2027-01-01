@@ -215,18 +215,70 @@ class DownloadTierUpgradesTest {
 
     @Test
     fun resolveConnectionsSupportsAutoUpTo16AndExplicitOverrides() {
-        val autoSmall = DownloadEngine.resolveConnections(0, 2L * 1024L * 1024L)
-        val autoMedium = DownloadEngine.resolveConnections(0, 20L * 1024L * 1024L)
-        val autoLarge = DownloadEngine.resolveConnections(0, 300L * 1024L * 1024L)
+        val mb = 1024L * 1024L
+        val autoSmall = DownloadEngine.resolveConnections(0, 2L * mb)
+        val autoMedium = DownloadEngine.resolveConnections(0, 20L * mb)
+        val autoLarge = DownloadEngine.resolveConnections(0, 300L * mb)
         assertTrue(autoSmall in 1..4)
         assertTrue(autoMedium in 4..12)
         assertTrue(autoLarge in 8..16)
-        assertEquals(4, DownloadEngine.resolveConnections(4, 100L * 1024L * 1024L))
-        assertEquals(8, DownloadEngine.resolveConnections(8, 100L * 1024L * 1024L))
-        assertEquals(16, DownloadEngine.resolveConnections(16, 100L * 1024L * 1024L))
-        assertEquals(16, DownloadEngine.resolveConnections(32, 100L * 1024L * 1024L))
+        assertEquals(4, DownloadEngine.resolveConnections(0, 10L * mb))
+        assertEquals(6, DownloadEngine.resolveConnections(0, 32L * mb))
+        assertEquals(16, DownloadEngine.resolveConnections(0, 100L * mb))
+        // Hybrid explicit overrides honor the chosen count down to 512 KB per chunk
+        assertEquals(16, DownloadEngine.resolveConnections(16, 10L * mb))
+        assertEquals(16, DownloadEngine.resolveConnections(16, 8L * mb))
+        assertEquals(8, DownloadEngine.resolveConnections(16, 4L * mb))
+        assertEquals(4, DownloadEngine.resolveConnections(16, 2L * mb))
+        assertEquals(4, DownloadEngine.resolveConnections(4, 100L * mb))
+        assertEquals(8, DownloadEngine.resolveConnections(8, 100L * mb))
+        assertEquals(16, DownloadEngine.resolveConnections(16, 100L * mb))
+        assertEquals(16, DownloadEngine.resolveConnections(32, 100L * mb))
+        assertEquals(1, DownloadEngine.resolveConnections(1, 100L * mb))
         assertEquals("Auto", DownloadRules.formatConnectionsLabel(0))
         assertEquals("16x", DownloadRules.formatConnectionsLabel(16))
+    }
+
+    @Test
+    fun downloadProfilesMatchesDetectsStaleOverrides() {
+        val night = dev.vis.ark.data.DownloadProfiles.Profile.NIGHT
+        assertTrue(
+            dev.vis.ark.data.DownloadProfiles.matches(
+                profile = night,
+                speedLimitKbps = night.speedLimitKbps,
+                maxConnections = night.maxConnections,
+                maxConcurrent = night.maxConcurrent,
+                wifiOnlyLarge = night.wifiOnlyLarge,
+                scheduleEnabled = night.scheduleEnabled,
+                startHour = night.startHour,
+                endHour = night.endHour,
+            ),
+        )
+        assertFalse(
+            dev.vis.ark.data.DownloadProfiles.matches(
+                profile = night,
+                speedLimitKbps = night.speedLimitKbps,
+                maxConnections = 16,
+                maxConcurrent = night.maxConcurrent,
+                wifiOnlyLarge = night.wifiOnlyLarge,
+                scheduleEnabled = night.scheduleEnabled,
+                startHour = night.startHour,
+                endHour = night.endHour,
+            ),
+        )
+        val balanced = dev.vis.ark.data.DownloadProfiles.Profile.BALANCED
+        assertFalse(
+            dev.vis.ark.data.DownloadProfiles.matches(
+                profile = balanced,
+                speedLimitKbps = 0,
+                maxConnections = 0,
+                maxConcurrent = 4,
+                wifiOnlyLarge = false,
+                scheduleEnabled = false,
+                startHour = 1,
+                endHour = 6,
+            ),
+        )
     }
 
     @Test

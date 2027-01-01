@@ -931,6 +931,8 @@ object YtdlpEngine {
         cookieNetscape: String,
         useAria2c: Boolean,
         speedLimitKbps: Int = 0,
+        maxConnections: Int = 4,
+        segmentWorkers: Int = dev.vis.ark.browser.DownloadEngine.DEFAULT_SEGMENT_WORKERS,
         isCancelled: () -> Boolean = { false },
         onProgressDetail: ((YtdlpProgress) -> Unit)? = null,
         onProgress: (percent: Float, etaSec: Long, detail: String) -> Unit,
@@ -974,7 +976,8 @@ object YtdlpEngine {
                 addOption("--fragment-retries", fragmentRetries.toString())
                 addOption("--file-access-retries", "5")
                 addOption("--retry-sleep", if (isYouTube) "fragment:exp=1:3" else "fragment:exp=1:8")
-                val concurrentFragments = if (isYouTube || speedLimitKbps > 0) 1 else 6
+                val safeSegWorkers = segmentWorkers.coerceIn(1, dev.vis.ark.browser.DownloadEngine.MAX_SEGMENT_WORKERS_CAP)
+                val concurrentFragments = if (isYouTube || speedLimitKbps > 0) 1 else safeSegWorkers
                 addOption("--concurrent-fragments", concurrentFragments.toString())
                 addOption("--socket-timeout", socketTimeoutSec.toString())
                 if (speedLimitKbps > 0) {
@@ -1016,14 +1019,15 @@ object YtdlpEngine {
                 }
                 // youtubedl-android requires exact binary name "libaria2c.so" so it injects --ca-certificate & --summary-interval.
                 // Only use aria2c for larger non-YouTube HTTP downloads (>=10 MB); short/unknown-size clips are faster & safer natively.
-                if (allowAria2c && hasAria2cBinary && !isYouTube && option.sizeBytes >= 10_000_000L &&
+                val ariaConns = maxConnections.coerceIn(1, dev.vis.ark.browser.DownloadEngine.MAX_CONNECTIONS_CAP)
+                if (allowAria2c && ariaConns >= 2 && hasAria2cBinary && !isYouTube && option.sizeBytes >= 10_000_000L &&
                     option.audioConvertFormat.isBlank() && !isAdaptiveStream
                 ) {
                     val limitArg = if (speedLimitKbps > 0) " --max-download-limit=${speedLimitKbps}K" else ""
                     addOption("--downloader", "libaria2c.so")
                     addOption(
                         "--downloader-args",
-                        "aria2c:-x 4 -s 4 -k 1M --max-tries=2 --retry-wait=1 --timeout=15 --connect-timeout=10 --continue=true --auto-file-renaming=false --file-allocation=none$limitArg",
+                        "aria2c:-x $ariaConns -s $ariaConns -k 1M --max-tries=2 --retry-wait=1 --timeout=15 --connect-timeout=10 --continue=true --auto-file-renaming=false --file-allocation=none$limitArg",
                     )
                 }
             }

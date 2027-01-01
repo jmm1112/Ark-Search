@@ -18,7 +18,8 @@ import java.util.concurrent.Executors
  *  - Strict ETag / Last-Modified / Content-Length resume identity validation
  */
 object DownloadEngine {
-    const val MIN_SPLIT_BYTES = 2L * 1024 * 1024          // 2 MB minimum per chunk
+    const val MIN_SPLIT_BYTES = 2L * 1024 * 1024          // 2 MB minimum per chunk (Smart Auto)
+    const val EXPLICIT_MIN_SPLIT_BYTES = 512L * 1024L     // 512 KB floor when user picks an explicit 4x/8x/16x count
     const val MIN_WORK_STEAL_REMAINING = 4L * 1024 * 1024 // split only if remaining >= 4 MB
     const val DEFAULT_MAX_CONNECTIONS = 8
     const val MAX_CONNECTIONS_CAP = 16
@@ -253,10 +254,18 @@ object DownloadEngine {
         return minOf(cap, bySize, byMinChunk).coerceAtLeast(1)
     }
 
-    /** Resolves user preference (0 = Smart Auto up to 16, else explicit cap 1..16) for a given file size. */
+    /**
+     * Resolves user preference (0 = Smart Auto scaling by file size up to 16; explicit 1..16 = honor
+     * the chosen count directly, bounded only by [EXPLICIT_MIN_SPLIT_BYTES] per chunk).
+     */
     fun resolveConnections(prefValue: Int, totalBytes: Long): Int {
-        val cap = if (prefValue <= 0) MAX_CONNECTIONS_CAP else prefValue.coerceIn(1, MAX_CONNECTIONS_CAP)
-        return recommendedConnections(totalBytes = if (totalBytes > 0L) totalBytes else 128L * 1024 * 1024, maxConnections = cap)
+        val effectiveTotal = if (totalBytes > 0L) totalBytes else 128L * 1024 * 1024
+        if (prefValue <= 0) {
+            return recommendedConnections(totalBytes = effectiveTotal, maxConnections = MAX_CONNECTIONS_CAP)
+        }
+        val requested = prefValue.coerceIn(1, MAX_CONNECTIONS_CAP)
+        val byMinChunk = (effectiveTotal / EXPLICIT_MIN_SPLIT_BYTES).toInt().coerceAtLeast(1)
+        return minOf(requested, byMinChunk).coerceAtLeast(1)
     }
 
     /** Caps parallel HLS/DASH segment workers strictly to 8 to bound memory & CDN throttling. */

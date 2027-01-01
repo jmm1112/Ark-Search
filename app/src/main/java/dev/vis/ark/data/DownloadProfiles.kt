@@ -65,10 +65,41 @@ object DownloadProfiles {
         ),
     }
 
+    fun matches(
+        profile: Profile,
+        speedLimitKbps: Int,
+        maxConnections: Int,
+        maxConcurrent: Int,
+        wifiOnlyLarge: Boolean,
+        scheduleEnabled: Boolean,
+        startHour: Int,
+        endHour: Int,
+    ): Boolean {
+        val hoursMatch = !profile.scheduleEnabled || (startHour == profile.startHour && endHour == profile.endHour)
+        return speedLimitKbps == profile.speedLimitKbps &&
+            maxConnections == profile.maxConnections &&
+            maxConcurrent == profile.maxConcurrent &&
+            wifiOnlyLarge == profile.wifiOnlyLarge &&
+            scheduleEnabled == profile.scheduleEnabled &&
+            hoursMatch
+    }
+
     fun activeProfile(): Profile? {
         if (!Prefs.isReady) return null
         val id = Prefs.downloadProfile
-        return Profile.entries.firstOrNull { it.id == id }
+        val candidate = Profile.entries.firstOrNull { it.id == id } ?: return null
+        return candidate.takeIf {
+            matches(
+                profile = it,
+                speedLimitKbps = Prefs.downloadSpeedLimitKbps,
+                maxConnections = Prefs.downloadMaxConnections,
+                maxConcurrent = Prefs.downloadMaxConcurrent,
+                wifiOnlyLarge = Prefs.downloadWifiOnlyLarge,
+                scheduleEnabled = Prefs.downloadScheduleEnabled,
+                startHour = Prefs.downloadScheduleStartHour,
+                endHour = Prefs.downloadScheduleEndHour,
+            )
+        }
     }
 
     fun apply(ctx: Context, profile: Profile) {

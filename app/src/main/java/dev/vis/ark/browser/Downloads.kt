@@ -568,13 +568,14 @@ object Downloads {
         totalBytes: Long,
         append: Boolean,
         writtenBytes: Long,
+        minBytes: Long = SEGMENT_MIN_BYTES,
     ): Boolean =
         turboSettingEnabled &&
             !forceSingleStream &&
             resumable &&
             !isPrivate &&
             acceptRanges &&
-            totalBytes >= SEGMENT_MIN_BYTES &&
+            totalBytes >= minBytes &&
             !append &&
             writtenBytes == 0L
 
@@ -1256,7 +1257,9 @@ object Downloads {
             return
         }
 
-        val turboEnabled = !Prefs.isReady || Prefs.downloadTurbo
+        val rawMaxConns = if (Prefs.isReady) Prefs.downloadMaxConnections else 0
+        val turboEnabled = (!Prefs.isReady || Prefs.downloadTurbo) && rawMaxConns != 1
+        val turboMinBytes = if (rawMaxConns > 1) DownloadEngine.EXPLICIT_MIN_SPLIT_BYTES * 2 else SEGMENT_MIN_BYTES
         if (shouldUseTurboSegments(
                 turboSettingEnabled = turboEnabled,
                 forceSingleStream = d.forceSingleStream,
@@ -1266,6 +1269,7 @@ object Downloads {
                 totalBytes = d.total,
                 append = append,
                 writtenBytes = d.written,
+                minBytes = turboMinBytes,
             )
         ) {
             runCatching { body.close() }
@@ -3693,7 +3697,9 @@ object Downloads {
                     d.written = nextWritten
                     d.total = nextTotal
 
-                    val turboEnabled = !Prefs.isReady || Prefs.downloadTurbo
+                    val rawMaxConns = if (Prefs.isReady) Prefs.downloadMaxConnections else 0
+                    val turboEnabled = (!Prefs.isReady || Prefs.downloadTurbo) && rawMaxConns != 1
+                    val turboMinBytes = if (rawMaxConns > 1) DownloadEngine.EXPLICIT_MIN_SPLIT_BYTES * 2 else SEGMENT_MIN_BYTES
                     if (shouldUseTurboSegments(
                             turboSettingEnabled = turboEnabled,
                             forceSingleStream = d.forceSingleStream,
@@ -3703,6 +3709,7 @@ object Downloads {
                             totalBytes = d.total,
                             append = partial,
                             writtenBytes = d.written,
+                            minBytes = turboMinBytes,
                         )
                     ) {
                         runCatching { body.close() }
