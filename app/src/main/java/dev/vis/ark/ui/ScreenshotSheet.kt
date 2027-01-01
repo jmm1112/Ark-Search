@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.CropAspect
 import dev.vis.ark.browser.CropGeometry
@@ -63,7 +64,9 @@ import dev.vis.ark.browser.PageCapture
 import dev.vis.ark.browser.Tab
 import dev.vis.ark.player.ArkMediaViewer
 import dev.vis.ark.t
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoView
@@ -81,6 +84,7 @@ fun ScreenshotSheetContent(
 
     var mode by remember { mutableStateOf(PageCapture.Mode.VISIBLE) }
     var capturing by remember { mutableStateOf(false) }
+    var captureJob by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var captured by remember { mutableStateOf<PageCapture.CaptureResult?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -97,7 +101,10 @@ fun ScreenshotSheetContent(
     }
 
     DisposableEffect(Unit) {
-        onDispose { recycleCurrent() }
+        onDispose {
+            captureJob?.cancel()
+            recycleCurrent()
+        }
     }
 
     fun runCapture(targetMode: PageCapture.Mode) {
@@ -110,6 +117,7 @@ fun ScreenshotSheetContent(
             errorMsg = "Open a web page to take a screenshot.".t
             return
         }
+        captureJob?.cancel()
         recycleCurrent()
         errorMsg = null
         showCrop = false
@@ -117,21 +125,35 @@ fun ScreenshotSheetContent(
         cropAspect = CropAspect.FREE
         isDraggingCrop = false
         capturing = true
-        progress = 0.08f
-        scope.launch {
-            val res = PageCapture.capture(gv, tab, targetMode) { progress = it }
-            capturing = false
-            if (res == null) {
-                errorMsg = "Couldn't capture this page right now.".t
-            } else {
-                captured = res
+        progress = 0.06f
+        captureJob = scope.launch {
+            try {
+                val res = PageCapture.capture(ctx, gv, tab, targetMode) { progress = it }
+                if (res == null) {
+                    errorMsg = "Couldn't capture this page right now.".t
+                } else {
+                    captured = res
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                capturing = false
+                captureJob = null
             }
         }
     }
 
     // Automatically capture visible viewport when sheet opens (if allowed).
     LaunchedEffect(tab.id) {
-        if (!blocked && geckoView != null) {
+        val handoff = dev.vis.ark.browser.ScrollCaptureSession.takePendingEditResult()
+        if (handoff != null) {
+            val (res, autoCrop) = handoff
+            mode = if (res.fullPage) PageCapture.Mode.FULL_PAGE else PageCapture.Mode.VISIBLE
+            captured = res
+            showCrop = autoCrop
+            errorMsg = null
+            capturing = false
+        } else if (!blocked && geckoView != null) {
             runCapture(PageCapture.Mode.VISIBLE)
         }
     }
@@ -215,15 +237,16 @@ fun ScreenshotSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
+            val isFullMode = mode != PageCapture.Mode.VISIBLE
             val modes = listOf(
-                PageCapture.Mode.VISIBLE to "Visible screen".t,
-                PageCapture.Mode.FULL_PAGE to "Full page".t,
+                Triple(PageCapture.Mode.VISIBLE, "Visible screen".t, !isFullMode),
+                Triple(PageCapture.Mode.FULL_PAGE, "Full page".t, isFullMode),
             )
-            modes.forEachIndexed { idx, (m, label) ->
+            modes.forEachIndexed { idx, (m, label, checked) ->
                 ToggleButton(
-                    checked = mode == m,
+                    checked = checked,
                     onCheckedChange = {
-                        if (mode != m || captured == null) {
+                        if (!checked || captured == null) {
                             mode = m
                             runCapture(m)
                         }
@@ -236,7 +259,7 @@ fun ScreenshotSheetContent(
                         .heightIn(min = 48.dp)
                         .testTag(if (m == PageCapture.Mode.VISIBLE) "screenshot_mode_visible" else "screenshot_mode_full"),
                 ) {
-                    FitText(label)
+                    FitText(label, min = 10.sp, lines = 1)
                 }
             }
         }
@@ -267,14 +290,23 @@ fun ScreenshotSheetContent(
             ) {
                 Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (mode == PageCapture.Mode.FULL_PAGE) "Capturing full page…".t else "Capturing screen…".t,
+                        if (mode == PageCapture.Mode.VISIBLE) "Capturing screen…".t else "Capturing full page…".t,
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(12.dp))
                     LinearWavyProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = { captureJob?.cancel() },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("screenshot_capture_cancel"),
+                    ) {
+                        Text("Cancel".t, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         } else if (errorMsg != null) {
@@ -291,7 +323,7 @@ fun ScreenshotSheetContent(
                         onClick = { runCapture(mode) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text("Retry".t)
+                        Text("Retry".t, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -299,12 +331,15 @@ fun ScreenshotSheetContent(
             val res = captured!!
             val hasCropChanges = !cropRect.isFull || cropAspect != CropAspect.FREE
             val (cropW, cropH) = cropRect.toPixelSize(res.bitmap.width, res.bitmap.height)
+            val isTallCrop = showCrop && res.bitmap.height > res.bitmap.width * 1.6f
 
             // Preview / Interactive gallery crop editor container
             Surface(
                 shape = RoundedCornerShape(rd(22.dp)),
                 color = if (showCrop) Color(0xFF141416) else cs.surfaceContainerHighest.glassy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 380.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 200.dp, max = if (isTallCrop) 460.dp else 380.dp),
             ) {
                 if (showCrop) {
                     GalleryCropEditor(
@@ -340,7 +375,9 @@ fun ScreenshotSheetContent(
             ) {
                 val info = buildString {
                     append("${cropW}×${cropH}")
-                    if (res.fullPage && res.stitchedSlices > 1) {
+                    if (res.usedPdfFallback) {
+                        append(" · PDF")
+                    } else if (res.fullPage && res.stitchedSlices > 1) {
                         append(" · ")
                         append("%s screens".t(res.stitchedSlices))
                     }
@@ -427,12 +464,12 @@ fun ScreenshotSheetContent(
                     },
                     enabled = !saving,
                     shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("screenshot_share_button"),
                 ) {
-                    MIcon(Sym.Share, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    FitText("Share".t)
+                    MIcon(Sym.Share, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    FitText("Share".t, min = 9.sp, lines = 1)
                 }
                 FilledTonalButton(
                     onClick = {
@@ -463,12 +500,12 @@ fun ScreenshotSheetContent(
                     },
                     enabled = !saving,
                     shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("screenshot_open_button"),
                 ) {
-                    MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    FitText("Open".t)
+                    MIcon(Sym.OpenInNew, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    FitText("Open".t, min = 9.sp, lines = 1)
                 }
                 Button(
                     onClick = {
@@ -502,12 +539,12 @@ fun ScreenshotSheetContent(
                     },
                     enabled = !saving,
                     shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1.15f).heightIn(min = 48.dp).testTag("screenshot_save_button"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp).testTag("screenshot_save_button"),
                 ) {
-                    MIcon(Sym.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    FitText("Save".t)
+                    MIcon(Sym.Download, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    FitText("Save".t, min = 9.sp, lines = 1)
                 }
             }
         }

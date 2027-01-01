@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.vis.ark.player.PlayerIcons
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.browser.DownloadAiHelper
@@ -375,18 +377,20 @@ fun DownloadConfirmSheet(
         ) {
             OutlinedButton(
                 onClick = onCancel,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("download_prompt_cancel_button"),
             ) {
-                Text("Cancel".t)
+                FitText("Cancel".t, min = 9.sp, lines = 1)
             }
             Button(
                 onClick = { onConfirm(filename, waitForWifi) },
                 enabled = filename.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("download_prompt_confirm_button"),
             ) {
-                MIcon(if (waitForWifi && prompt.isMetered) Sym.Schedule else Sym.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (waitForWifi && prompt.isMetered) "Queue on Wi‑Fi".t else "Download".t)
+                MIcon(if (waitForWifi && prompt.isMetered) Sym.Schedule else Sym.Download, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                FitText(if (waitForWifi && prompt.isMetered) "Queue on Wi‑Fi".t else "Download".t, min = 9.sp, lines = 1)
             }
         }
     }

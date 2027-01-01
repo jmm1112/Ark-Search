@@ -1563,25 +1563,159 @@
         innerWidth: Math.round(window.innerWidth || (se ? se.clientWidth : 0) || 0),
         dpr,
       });
+    } else if (m.type === "capturePrepare") {
+      try {
+        if (!Array.isArray(window.__arkCapHidden)) window.__arkCapHidden = [];
+        // Restore any previous leftovers before hiding anew.
+        for (const rec of window.__arkCapHidden) {
+          try {
+            if (rec.vis) rec.el.style.setProperty("visibility", rec.vis, rec.visPrio || "");
+            else rec.el.style.removeProperty("visibility");
+            if (rec.tr) rec.el.style.setProperty("transition", rec.tr, rec.trPrio || "");
+            else rec.el.style.removeProperty("transition");
+          } catch (_) {}
+        }
+        window.__arkCapHidden = [];
+        const vw = window.innerWidth || 0;
+        const vh = window.innerHeight || 0;
+        const all = document.querySelectorAll("body *");
+        const maxScan = Math.min(all.length, 4000);
+        for (let i = 0; i < maxScan; i++) {
+          const el = all[i];
+          if (!el || el.nodeType !== 1) continue;
+          const cs = getComputedStyle(el);
+          if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+          if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          // Skip full-viewport backdrops/containers so the actual page content isn't hidden.
+          if (r.width >= vw * 0.92 && r.height >= vh * 0.92) continue;
+          window.__arkCapHidden.push({
+            el,
+            vis: el.style.getPropertyValue("visibility"),
+            visPrio: el.style.getPropertyPriority("visibility"),
+            tr: el.style.getPropertyValue("transition"),
+            trPrio: el.style.getPropertyPriority("transition"),
+          });
+          el.style.setProperty("transition", "none", "important");
+          el.style.setProperty("visibility", "hidden", "important");
+        }
+        port.postMessage({
+          type: "capturePrepareResult",
+          reqId: m.reqId || "",
+          hidden: window.__arkCapHidden.length,
+        });
+      } catch (_) {
+        port.postMessage({ type: "capturePrepareResult", reqId: m.reqId || "", hidden: 0 });
+      }
+    } else if (m.type === "captureRestore") {
+      let restored = 0;
+      try {
+        const list = Array.isArray(window.__arkCapHidden) ? window.__arkCapHidden : [];
+        for (const rec of list) {
+          try {
+            if (rec.vis) rec.el.style.setProperty("visibility", rec.vis, rec.visPrio || "");
+            else rec.el.style.removeProperty("visibility");
+            if (rec.tr) rec.el.style.setProperty("transition", rec.tr, rec.trPrio || "");
+            else rec.el.style.removeProperty("transition");
+            restored++;
+          } catch (_) {}
+        }
+        window.__arkCapHidden = [];
+      } catch (_) {}
+      port.postMessage({ type: "captureRestoreResult", reqId: m.reqId || "", restored });
     } else if (m.type === "scrollTo") {
       const y = Math.max(0, Math.round(Number(m.y) || 0));
+      const waitForAssets = !!m.waitForAssets;
+      const smooth = !!m.smooth;
       try {
-        window.scrollTo({ top: y, left: 0, behavior: "instant" });
+        window.scrollTo({ top: y, left: 0, behavior: smooth ? "smooth" : "instant" });
       } catch (_) {
         window.scrollTo(0, y);
       }
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const se = document.scrollingElement || document.documentElement || document.body;
-          port.postMessage({
-            type: "scrollToResult",
-            reqId: m.reqId || "",
-            scrollY: Math.round(window.scrollY || (se ? se.scrollTop : 0) || 0),
-            scrollHeight: Math.round((se ? se.scrollHeight : document.body.scrollHeight) || 0),
-            innerHeight: Math.round(window.innerHeight || (se ? se.clientHeight : 0) || 0),
-          });
+      const sendResult = () => {
+        const se = document.scrollingElement || document.documentElement || document.body;
+        port.postMessage({
+          type: "scrollToResult",
+          reqId: m.reqId || "",
+          scrollY: Math.round(window.scrollY || (se ? se.scrollTop : 0) || 0),
+          scrollHeight: Math.round((se ? se.scrollHeight : document.body.scrollHeight) || 0),
+          innerHeight: Math.round(window.innerHeight || (se ? se.clientHeight : 0) || 0),
+          innerWidth: Math.round(window.innerWidth || (se ? se.clientWidth : 0) || 0),
+          dpr: window.devicePixelRatio || 1,
         });
-      });
+      };
+      const waitAssetsAndSend = () => {
+        const capMs = (p, ms) => Promise.race([
+          p.catch(() => {}),
+          new Promise((res) => setTimeout(res, ms)),
+        ]);
+        const waitFonts = (document.fonts && document.fonts.ready)
+          ? capMs(document.fonts.ready, 400)
+          : Promise.resolve();
+        const waitImages = (async () => {
+          const vh = window.innerHeight || 0;
+          const imgs = Array.from(document.querySelectorAll("img"));
+          const pending = [];
+          for (const img of imgs) {
+            try {
+              const r = img.getBoundingClientRect();
+              if (r.bottom < -220 || r.top > vh + 220) continue;
+              if (img.loading === "lazy" && !img.complete) img.loading = "eager";
+              if (!img.complete) {
+                pending.push(new Promise((res) => {
+                  const done = () => {
+                    img.removeEventListener("load", done);
+                    img.removeEventListener("error", done);
+                    res();
+                  };
+                  img.addEventListener("load", done, { once: true });
+                  img.addEventListener("error", done, { once: true });
+                }));
+              } else if (typeof img.decode === "function") {
+                pending.push(img.decode().catch(() => {}));
+              }
+            } catch (_) {}
+          }
+          if (pending.length) await capMs(Promise.all(pending), 1200);
+        })();
+        Promise.all([waitFonts, waitImages]).then(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => setTimeout(sendResult, 90));
+          });
+        }).catch(() => {
+          requestAnimationFrame(() => requestAnimationFrame(sendResult));
+        });
+      };
+      const waitSmoothSettle = (cb) => {
+        const start = Date.now();
+        let lastPos = Math.round(window.scrollY || 0);
+        let stableTicks = 0;
+        const tick = () => {
+          const cur = Math.round(window.scrollY || 0);
+          const elapsed = Date.now() - start;
+          if (Math.abs(cur - y) <= 2 || elapsed >= 680) {
+            cb();
+            return;
+          }
+          if (Math.abs(cur - lastPos) <= 1) stableTicks++;
+          else stableTicks = 0;
+          lastPos = cur;
+          if (stableTicks >= 4 && elapsed >= 180) {
+            cb();
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      };
+      if (!waitForAssets && !smooth) {
+        requestAnimationFrame(() => requestAnimationFrame(sendResult));
+      } else if (smooth) {
+        waitSmoothSettle(waitForAssets ? waitAssetsAndSend : sendResult);
+      } else {
+        waitAssetsAndSend();
+      }
     } else if (m.type === "siteStorage") {
       const cookies = [];
       try {

@@ -17,7 +17,9 @@ import dev.vis.ark.data.Prefs
 import dev.vis.ark.data.SessionStore
 import dev.vis.ark.t
 import dev.vis.ark.ui.ArkLight
+import dev.vis.ark.ui.isAppDark
 import dev.vis.ark.ui.resolveArkColorScheme
+import dev.vis.ark.ui.resolvePrivateScheme
 import dev.vis.ark.ui.toCssHex
 import org.json.JSONArray
 import org.json.JSONObject
@@ -203,6 +205,9 @@ object Browser {
     private var scrollLast = 0
     private var scrollRun = 0
 
+    /** True while PageCapture is scrolling a tab so toolbar height stays locked during stitch capture. */
+    @Volatile var capturingPage = false
+
     fun showBar() { barHidden = false; scrollRun = 0 }
 
     /** Set when a tab's error page asks to edit its address; the UI opens the search sheet prefilled and clears it. */
@@ -210,6 +215,7 @@ object Browser {
 
     /** Scrolling down hides the bar, scrolling back up (or reaching the top) brings it back. */
     private fun onScroll(t: Tab, y: Int) {
+        if (capturingPage) return
         if (t.id != currentId) return
         if (scrollTab != t.id) { scrollTab = t.id; scrollLast = y; scrollRun = 0; return }
         val dy = y - scrollLast
@@ -1261,7 +1267,9 @@ object Browser {
                     return GeckoResult.deny()
                 }
                 val scheme = request.uri.substringBefore(':').lowercase()
-                if (scheme in internalSchemes) return GeckoResult.allow()
+                val isOwnArchiveUri = scheme == "content" && ::app.isInitialized &&
+                    runCatching { Uri.parse(request.uri).authority == "${app.packageName}.files" }.getOrDefault(false)
+                if (scheme in internalSchemes || isOwnArchiveUri) return GeckoResult.allow()
                 if (AgentRunner.shouldInterceptExternalScheme(t.id, request.uri)) {
                     return GeckoResult.deny()
                 }
@@ -1303,12 +1311,20 @@ object Browser {
                     error.code == WebRequestError.ERROR_NET_RESET || error.code == WebRequestError.ERROR_NET_INTERRUPT
                 if (transient && u.isNotBlank() && (t.autoRetried != u || now - t.autoRetriedAt > 30_000)) {
                     t.autoRetried = u; t.autoRetriedAt = now
+                    main.post {
+                        t.end(false)
+                        if (t.id == currentId) { scrollTab = -1L; showBar() }
+                    }
                     main.postDelayed({ if (t.session === session && session.isOpen) session.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }, 700)
-                    return GeckoResult.fromValue(retryPage(u).also { t.errorPage = it })
+                    return GeckoResult.fromValue(retryPage(u, t.private).also { t.errorPage = it })
                 }
                 t.failedUri = u; t.failedAt = now; t.editOffered = false
-                if (t.id == currentId) main.post { showBar() }
-                return GeckoResult.fromValue(errorPage(u, error).also { t.errorPage = it })
+                main.post {
+                    t.end(false)
+                    t.themeColor = null
+                    if (t.id == currentId) { scrollTab = -1L; showBar() }
+                }
+                return GeckoResult.fromValue(errorPage(u, error, t.private).also { t.errorPage = it })
             }
         }
 
@@ -1681,32 +1697,28 @@ object Browser {
             "--acc:${primary.toCssHex()};--on-acc:${onPrimary.toCssHex()};" +
             "--chip:${primaryContainer.toCssHex()};--on-chip:${onPrimaryContainer.toCssHex()}"
 
-    private fun errorThemeCss(): Pair<String, String> {
+    private fun errorThemeCss(privateTab: Boolean = false): Triple<String, String, String> {
         if (!::app.isInitialized || !Prefs.isReady) {
-            return "light" to ":root{${ArkLight.toErrorCssVars()}}"
+            return Triple("light", ":root{${ArkLight.toErrorCssVars()}}", ArkLight.background.toCssHex())
         }
-        val effectiveMode = if (Prefs.webTheme == 1 || Prefs.webTheme == 2) Prefs.webTheme else Prefs.themeMode
-        return when (effectiveMode) {
-            1 -> "light" to ":root{${resolveArkColorScheme(app, dark = false).toErrorCssVars()}}"
-            2 -> "dark" to ":root{${resolveArkColorScheme(app, dark = true).toErrorCssVars()}}"
-            else -> {
-                val lightVars = resolveArkColorScheme(app, dark = false).toErrorCssVars()
-                val darkVars = resolveArkColorScheme(app, dark = true).toErrorCssVars()
-                "light dark" to ":root{$lightVars}\n@media(prefers-color-scheme:dark){:root{$darkVars}}"
-            }
-        }
+        val dark = isAppDark(app)
+        val base = resolveArkColorScheme(app, dark = dark)
+        val scheme = if (privateTab) resolvePrivateScheme(base, Prefs.privateTheme) else base
+        val meta = if (dark || (privateTab && scheme !== base)) "dark" else "light"
+        return Triple(meta, ":root{${scheme.toErrorCssVars()}}", scheme.background.toCssHex())
     }
 
     /** Shown for the split second while Ark retries a failed load by itself. */
-    private fun retryPage(uri: String): String {
-        val (colorSchemeMeta, cssThemeRules) = errorThemeCss()
-        val html = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="$colorSchemeMeta">
+    private fun retryPage(uri: String, privateTab: Boolean = false): String {
+        val (colorSchemeMeta, cssThemeRules, bgHex) = errorThemeCss(privateTab)
+        val html = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="$colorSchemeMeta"><meta name="darkreader-lock"><meta name="theme-color" content="$bgHex">
 <style>$cssThemeRules
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--mut);font-family:system-ui,sans-serif;font-size:16px}</style></head><body>${"Connecting to %s…".t(hostLabel(uri)).replace("&", "&amp;").replace("<", "&lt;")}</body></html>"""
-        return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(), Base64.NO_WRAP)
+html,body{margin:0;padding:0;box-sizing:border-box;background:var(--bg);color:var(--mut)}
+body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 0 calc(env(safe-area-inset-bottom,0px) + 56px) 0;font-family:system-ui,sans-serif;font-size:16px}</style></head><body>${"Connecting to %s…".t(hostLabel(uri)).replace("&", "&amp;").replace("<", "&lt;")}</body></html>"""
+        return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
 
-    private fun errorPage(uri: String, error: WebRequestError): String {
+    private fun errorPage(uri: String, error: WebRequestError, privateTab: Boolean = false): String {
         val host = hostLabel(uri)
         val dohHint = if (Engine.dohUri() != null) " You're using Secure DNS (%s); if this keeps happening, try another provider in Settings.".t(Engine.dohName()) else ""
         val (title, desc) = when {
@@ -1727,7 +1739,7 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
         // their own, and no exception would open them. addCertException exists only on the page of a failed
         // certificate, and covers this certificate on this host until Ark is closed.
         val visitAnyway = error.code == WebRequestError.ERROR_SECURITY_BAD_CERT
-        val (colorSchemeMeta, cssThemeRules) = errorThemeCss()
+        val (colorSchemeMeta, cssThemeRules, bgHex) = errorThemeCss(privateTab)
         val html = buildErrorPageHtml(
             uri = uri,
             title = title,
@@ -1742,8 +1754,9 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
             visitAnyway = visitAnyway,
             visitWarning = "If you trust this site, you can visit it anyway. Others on the network could see or change what you send and receive.".t,
             visitLabel = "Visit anyway".t,
+            themeColorHex = bgHex,
         )
-        return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(), Base64.NO_WRAP)
+        return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
 }
 
@@ -1761,6 +1774,7 @@ internal fun buildErrorPageHtml(
     visitAnyway: Boolean = false,
     visitWarning: String = "",
     visitLabel: String = "",
+    themeColorHex: String = "",
 ): String {
     val esc = { s: String -> s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;") }
     val risk = if (visitAnyway) "<p>${esc(visitWarning)}</p>" else ""
@@ -1770,19 +1784,24 @@ internal fun buildErrorPageHtml(
     } else {
         ""
     }
-    return """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="${esc(colorSchemeMeta)}">
+    val themeColorMeta = if (themeColorHex.isNotBlank()) """<meta name="theme-color" content="${esc(themeColorHex)}">""" else ""
+    return """<!doctype html><html style="color-scheme:${esc(colorSchemeMeta)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="${esc(colorSchemeMeta)}"><meta name="darkreader-lock">$themeColorMeta
 <style>
 $cssThemeRules
-body{margin:0;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
-main{padding:32px;max-width:520px}
+*,*::before,*::after{box-sizing:inherit}
+html,body{margin:0;padding:0;box-sizing:border-box;background:var(--bg);color:var(--fg)}
+body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 0 calc(env(safe-area-inset-bottom,0px) + 56px) 0;font-family:system-ui,sans-serif}
+main{padding:32px;max-width:520px;width:100%}
 .blob{width:96px;height:96px;background:var(--chip);border-radius:42% 58% 63% 37%/40% 45% 55% 60%;display:flex;align-items:center;justify-content:center;margin-bottom:28px}
+.blob svg{display:block;width:54px;height:54px;overflow:visible}
+.blob svg path{stroke:var(--on-chip);fill:none;stroke-linecap:round}
 h1{font-size:34px;line-height:1.1;margin:0 0 14px;font-weight:800;letter-spacing:-.5px}
 p{color:var(--mut);font-size:17px;line-height:1.5}
 code{display:block;word-break:break-all;color:var(--mut);font-size:13px;margin:18px 0 28px;opacity:.8}
 a{display:inline-block;background:var(--acc);color:var(--on-acc);padding:16px 28px;border-radius:999px;text-decoration:none;font-weight:700;font-size:16px;margin:0 8px 10px 0}
 a.alt{background:var(--chip);color:var(--on-chip)}
 a.risk{display:table;background:none;color:var(--mut);padding:12px 4px;margin:6px 0 0;text-decoration:underline;text-underline-offset:4px}
-</style></head><body><main><div class="blob" aria-hidden="true"><svg viewBox="0 0 96 96" width="54" height="54" fill="none"><rect x="30" y="20" width="10" height="27" rx="5" fill="var(--on-chip)" opacity="0.88"/><rect x="56" y="20" width="10" height="27" rx="5" fill="var(--on-chip)" opacity="0.88"/><path d="M 27 66 Q 48 51 69 66" stroke="var(--on-chip)" stroke-width="8" stroke-linecap="round" opacity="0.88"/></svg></div><h1>${esc(title)}</h1><p>${esc(desc)}</p>$risk
+</style></head><body><main><div class="blob" aria-hidden="true"><svg viewBox="0 0 96 96" width="54" height="54" fill="none"><path d="M 35 25 L 35 42" stroke="var(--on-chip)" stroke-width="10" stroke-linecap="round" opacity="0.88"/><path d="M 61 25 L 61 42" stroke="var(--on-chip)" stroke-width="10" stroke-linecap="round" opacity="0.88"/><path d="M 27 66 Q 48 51 69 66" stroke="var(--on-chip)" stroke-width="8" stroke-linecap="round" opacity="0.88"/></svg></div><h1>${esc(title)}</h1><p>${esc(desc)}</p>$risk
 <code>${esc(uri)} · ${esc(errorLabel)}</code><a href="${esc(editUri)}" class="alt">${esc(editLabel)}</a><a href="${esc(retryUri)}">${esc(retryLabel)}</a>$visit</main></body></html>"""
 }
 

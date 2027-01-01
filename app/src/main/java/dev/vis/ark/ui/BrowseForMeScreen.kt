@@ -264,6 +264,9 @@ fun BrowseForMeScreen(
         job.turns.size,
         job.running.value,
         err,
+        cs.surface,
+        cs.primary,
+        cs.primaryContainer,
     ) {
         if (latestOnAutoSnapshot.value == null) return@LaunchedEffect
         kotlinx.coroutines.delay(260L)
@@ -289,13 +292,17 @@ fun BrowseForMeScreen(
         Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
     }
 
-    Box(Modifier.fillMaxSize().background(cs.surface).testTag("browse_for_me_screen")) {
+    val surfaceBg = cs.surface
+    Box(Modifier.fillMaxSize().background(surfaceBg).testTag("browse_for_me_screen")) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(cs.surface)
+                .background(surfaceBg)
                 .drawWithContent {
-                    captureLayer.record { this@drawWithContent.drawContent() }
+                    captureLayer.record {
+                        drawRect(surfaceBg)
+                        this@drawWithContent.drawContent()
+                    }
                     drawLayer(captureLayer)
                 }
                 .then(if (embeddedInTab) Modifier.glassSource() else Modifier),

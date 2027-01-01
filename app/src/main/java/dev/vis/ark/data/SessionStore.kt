@@ -171,13 +171,21 @@ object SessionStore {
      * Shrinks a full-size capture of a page to a preview and keeps it; [persist] also writes it to disk
      * (never for private tabs). Runs off the main thread, then calls [done] on it.
      */
-    fun storeThumb(id: Long, full: Bitmap, persist: Boolean, done: (ImageBitmap) -> Unit) {
+    fun storeThumb(
+        id: Long,
+        full: Bitmap,
+        persist: Boolean,
+        fallbackBg: Int = android.graphics.Color.WHITE,
+        done: (ImageBitmap) -> Unit,
+    ) {
         io.execute {
             val small = runCatching {
                 val w = 640.coerceAtMost(full.width).coerceAtLeast(1)
                 val h = (full.height.toLong() * w / full.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
                 Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { b ->
-                    Canvas(b).drawBitmap(full, null, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+                    val canvas = Canvas(b)
+                    if (full.hasAlpha()) canvas.drawColor(fallbackBg)
+                    canvas.drawBitmap(full, null, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
                 }
             }.getOrNull() ?: return@execute
             runCatching { full.recycle() }

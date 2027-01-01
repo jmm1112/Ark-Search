@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.vis.ark.browser.Browser
 import dev.vis.ark.data.Gestures
@@ -807,14 +808,14 @@ fun AddPinScreen(onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = onBack,
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                ) { Text("Cancel".t) }
+                ) { FitText("Cancel".t, min = 10.sp, lines = 1) }
                 Button(
                     onClick = { submit() },
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("add_pin_save_button"),
                 ) {
                     MIcon(Sym.PushPin, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pin".t)
+                    Spacer(Modifier.width(6.dp))
+                    FitText("Pin".t, min = 10.sp, lines = 1)
                 }
             }
         }

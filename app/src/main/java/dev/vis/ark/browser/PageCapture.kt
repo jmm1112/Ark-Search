@@ -5,15 +5,21 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import dev.vis.ark.data.Prefs
 import dev.vis.ark.t
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -22,30 +28,42 @@ import org.json.JSONObject
 import org.mozilla.geckoview.GeckoView
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.abs
 
 /**
- * Visible-screen and full-page scrolling screenshot capture using GeckoView's compositor
- * plus Ark's content-script scroll bridge. Saves cleanly through MediaStore (zero broad
- * storage permissions on Android 10+) with a safe FileProvider fallback on older devices.
+ * Visible-screen and full-page screenshot capture using GeckoView's compositor plus Ark's
+ * content-script scroll-and-wait bridge, with a crisp `saveAsPdf()` -> `PdfRenderer` fallback.
+ * Saves cleanly through MediaStore (zero broad storage permissions on Android 10+) with a safe
+ * FileProvider fallback on older devices.
  */
 object PageCapture {
-    enum class Mode { VISIBLE, FULL_PAGE }
+    enum class Mode { VISIBLE, FULL_PAGE, PDF_FULL_PAGE }
 
     data class CaptureResult(
         val bitmap: Bitmap,
         val fullPage: Boolean,
         val stitchedSlices: Int,
         val truncated: Boolean = false,
+        val usedPdfFallback: Boolean = false,
     )
 
     data class SavedScreenshot(
         val uri: Uri,
         val displayName: String,
         val savedToGallery: Boolean,
+    )
+
+    internal data class PdfPagePlan(
+        val widthsPx: IntArray,
+        val heightsPx: IntArray,
+        val outWidthPx: Int,
+        val outHeightPx: Int,
+        val truncated: Boolean,
     )
 
     /** Matches Ark's screenshot restriction policy. */
@@ -63,7 +81,7 @@ object PageCapture {
     }
 
     /** Captures a single frame from GeckoView safely with a timeout. */
-    suspend fun captureFrame(gv: GeckoView, timeoutMs: Long = 2_500L): Bitmap? =
+    suspend fun captureFrame(gv: GeckoView, timeoutMs: Long = 3_500L): Bitmap? =
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 var done = false
@@ -85,71 +103,172 @@ object PageCapture {
         }
 
     /**
-     * Captures either the visible viewport or stitches a full-page scrolling PNG.
-     * Caps height to keep memory bounded on infinite-scroll pages.
+     * Captures either:
+     * - [Mode.VISIBLE]: single visible viewport frame.
+     * - [Mode.FULL_PAGE]: upgraded scroll-wait-stitch capture with automatic `saveAsPdf()` ->
+     *   `PdfRenderer` fallback if the scroll bridge fails or stitching runs out of memory.
+     * - [Mode.PDF_FULL_PAGE]: direct vector-rendered full page via `saveAsPdf()` -> `PdfRenderer`.
      */
     suspend fun capture(
+        ctx: Context,
         gv: GeckoView,
         tab: Tab,
         mode: Mode,
-        maxSlices: Int = 14,
-        maxOutputHeightPx: Int = 14_000,
+        maxSlices: Int = 18,
+        maxOutputHeightPx: Int = 18_000,
         onProgress: (Float) -> Unit = {},
     ): CaptureResult? {
         if (isBlockedByPolicy()) return null
-        onProgress(0.08f)
-        if (mode == Mode.VISIBLE || tab.port == null) {
+        onProgress(0.06f)
+        if (mode == Mode.VISIBLE) {
             val frame = captureFrame(gv) ?: return null
             onProgress(1f)
             return CaptureResult(frame, fullPage = false, stitchedSlices = 1)
+        }
+        if (mode == Mode.PDF_FULL_PAGE) {
+            return capturePdfFallback(
+                ctx = ctx,
+                gv = gv,
+                tab = tab,
+                maxPages = 16,
+                maxOutputHeightPx = maxOutputHeightPx,
+                onProgress = onProgress,
+            )
         }
 
-        val metrics = tab.requestPort("scrollMetrics", timeoutMs = 2_500L)
-        if (metrics == null) {
-            val frame = captureFrame(gv) ?: return null
-            onProgress(1f)
-            return CaptureResult(frame, fullPage = false, stitchedSlices = 1)
-        }
+        // Option A: Upgraded Scroll-Wait-Stitch first.
+        val scrollResult = captureFullPageScroll(gv, tab, maxSlices, maxOutputHeightPx, onProgress)
+        if (scrollResult != null) return scrollResult
+
+        // Option B: Automatic fallback to saveAsPdf() -> PdfRenderer if scroll-stitch fails.
+        onProgress(0.18f)
+        return capturePdfFallback(
+            ctx = ctx,
+            gv = gv,
+            tab = tab,
+            maxPages = 16,
+            maxOutputHeightPx = maxOutputHeightPx,
+            onProgress = onProgress,
+        )
+    }
+
+    private suspend fun captureFullPageScroll(
+        gv: GeckoView,
+        tab: Tab,
+        maxSlices: Int,
+        maxOutputHeightPx: Int,
+        onProgress: (Float) -> Unit,
+    ): CaptureResult? {
+        if (tab.port == null) return null
+        val metrics = tab.requestPort("scrollMetrics", timeoutMs = 2_500L) ?: return null
 
         val origY = metrics.optInt("scrollY", 0)
-        val scrollHeight = metrics.optInt("scrollHeight", 0)
-        val innerHeight = metrics.optInt("innerHeight", 0).coerceAtLeast(1)
-        if (scrollHeight <= innerHeight + 24) {
+        val initialScrollHeight = metrics.optInt("scrollHeight", 0)
+        val initialInnerHeight = metrics.optInt("innerHeight", 0).coerceAtLeast(1)
+        if (initialScrollHeight <= initialInnerHeight + 24) {
             val frame = captureFrame(gv) ?: return null
             onProgress(1f)
             return CaptureResult(frame, fullPage = false, stitchedSlices = 1)
         }
 
-        val stepCss = (innerHeight * 0.88).toInt().coerceAtLeast(240)
-        val targetOffsets = ArrayList<Int>()
-        var y = 0
-        val maxY = (scrollHeight - innerHeight).coerceAtLeast(0)
-        while (y < maxY && targetOffsets.size < maxSlices - 1) {
-            targetOffsets += y
-            y += stepCss
-        }
-        targetOffsets += maxY
-        val truncated = y < maxY
-
         val slices = ArrayList<Pair<Int, Bitmap>>()
+        var fixedHidden = false
+        var truncated = false
+        var stableViewportCss = initialInnerHeight
+
+        Browser.capturingPage = true
+        withContext(Dispatchers.Main) { Browser.showBar() }
+        // Let any bar settle before capturing slice 0 so viewport height stays constant.
+        delay(80L)
+
         try {
+            var targetY = 0
             var lastY = -1
-            for ((idx, targetY) in targetOffsets.withIndex()) {
-                val moved = tab.requestPort("scrollTo", JSONObject().put("y", targetY), timeoutMs = 3_000L)
-                delay(140L)
+            var maxY = (initialScrollHeight - initialInnerHeight).coerceAtLeast(0)
+            var sliceIdx = 0
+
+            while (sliceIdx < maxSlices) {
+                val payload = JSONObject().put("y", targetY).put("waitForAssets", true)
+                val moved = tab.requestPort("scrollTo", payload, timeoutMs = 5_000L)
                 val actualY = moved?.optInt("scrollY", targetY) ?: targetY
-                if (actualY == lastY && slices.isNotEmpty()) continue
-                val bmp = captureFrame(gv) ?: continue
-                slices += actualY to bmp
+                val curScrollHeight = moved?.optInt("scrollHeight", initialScrollHeight) ?: initialScrollHeight
+                val curInnerHeight = (moved?.optInt("innerHeight", stableViewportCss) ?: stableViewportCss).coerceAtLeast(1)
+                if (sliceIdx == 0) {
+                    stableViewportCss = curInnerHeight
+                }
+                maxY = (curScrollHeight - curInnerHeight).coerceAtLeast(0)
+
+                if (sliceIdx > 0 && actualY == lastY) {
+                    break
+                }
+
+                // Wait briefly for compositor paint when first frame looks blank or stale.
+                var bmp = captureFrame(gv, timeoutMs = 4_000L)
+                if (bmp == null) {
+                    delay(200L)
+                    bmp = captureFrame(gv, timeoutMs = 4_000L)
+                }
+                if (bmp == null) continue
+
+                var committed = false
+                try {
+                    val prevBmp = slices.lastOrNull()?.second
+                    val looksBad = isLikelyBlankFrame(bmp) ||
+                        (prevBmp != null && actualY > lastY + 24 && framesLookIdentical(prevBmp, bmp))
+                    if (looksBad) {
+                        delay(260L)
+                        val retry = captureFrame(gv, timeoutMs = 4_000L)
+                        if (retry != null) {
+                            if (!bmp.isRecycled) bmp.recycle()
+                            bmp = retry
+                        }
+                    }
+
+                    slices += actualY to bmp
+                    committed = true
+                } finally {
+                    if (!committed && !bmp.isRecycled) bmp.recycle()
+                }
                 lastY = actualY
-                onProgress(((idx + 1).toFloat() / targetOffsets.size.coerceAtLeast(1)).coerceIn(0.1f, 0.88f))
+                sliceIdx++
+
+                val estTotal = (maxY.toFloat() / (curInnerHeight * 0.80f).coerceAtLeast(240f)).toInt().coerceAtLeast(1) + 1
+                val progressFrac = (actualY.toFloat() / maxY.coerceAtLeast(1).toFloat())
+                    .coerceIn(0f, 1f)
+                    .let { maxOf(it, sliceIdx.toFloat() / estTotal.coerceAtLeast(sliceIdx).toFloat()) }
+                onProgress(0.08f + progressFrac * 0.78f)
+
+                // Hide fixed/sticky bars right after capturing slice 0 so headers stay at the top only.
+                if (!fixedHidden && actualY < maxY - 2) {
+                    tab.requestPort("capturePrepare", timeoutMs = 2_000L)
+                    fixedHidden = true
+                }
+
+                if (actualY >= maxY - 2) break
+                val stepCss = (curInnerHeight * 0.80).toInt().coerceAtLeast(240)
+                val nextY = actualY + stepCss
+                targetY = if (nextY >= maxY) maxY else nextY
+                if (sliceIdx >= maxSlices) {
+                    truncated = actualY < maxY - 4
+                }
             }
         } catch (ce: CancellationException) {
             slices.forEach { if (!it.second.isRecycled) it.second.recycle() }
-            runCatching { tab.requestPort("scrollTo", JSONObject().put("y", origY), timeoutMs = 1_500L) }
             throw ce
         } finally {
-            runCatching { tab.requestPort("scrollTo", JSONObject().put("y", origY), timeoutMs = 1_500L) }
+            withContext(NonCancellable) {
+                if (fixedHidden) {
+                    runCatching { tab.requestPort("captureRestore", timeoutMs = 1_800L) }
+                }
+                runCatching {
+                    tab.requestPort(
+                        "scrollTo",
+                        JSONObject().put("y", origY).put("waitForAssets", false),
+                        timeoutMs = 1_800L,
+                    )
+                }
+                Browser.capturingPage = false
+            }
         }
 
         if (slices.isEmpty()) return null
@@ -158,17 +277,246 @@ object PageCapture {
             return CaptureResult(slices[0].second, fullPage = false, stitchedSlices = 1, truncated = truncated)
         }
 
-        val stitched = withContext(Dispatchers.Default) {
-            stitchSlices(slices, innerHeight, maxOutputHeightPx)
+        onProgress(0.90f)
+        var stitched: Bitmap? = null
+        try {
+            stitched = withContext(Dispatchers.Default) {
+                stitchSlices(slices, stableViewportCss, maxOutputHeightPx)
+            }
+        } catch (_: OutOfMemoryError) {
+            return null
+        } finally {
+            slices.forEach { (_, b) -> if (b !== stitched && !b.isRecycled) b.recycle() }
         }
-        slices.forEach { (_, b) -> if (b !== stitched && !b.isRecycled) b.recycle() }
+        val resultBmp = stitched ?: return null
         onProgress(1f)
         return CaptureResult(
-            bitmap = stitched,
+            bitmap = resultBmp,
             fullPage = true,
             stitchedSlices = slices.size,
             truncated = truncated,
+            usedPdfFallback = false,
         )
+    }
+
+    /**
+     * Option B: Uses GeckoView's native `saveAsPdf()` and Android's built-in `PdfRenderer`
+     * to render crisp, flicker-free full pages without scrolling or lazy-load blanking.
+     */
+    private suspend fun capturePdfFallback(
+        ctx: Context,
+        gv: GeckoView,
+        tab: Tab,
+        maxPages: Int,
+        maxOutputHeightPx: Int,
+        onProgress: (Float) -> Unit,
+    ): CaptureResult? {
+        val session = tab.session ?: return null
+        val pdfStream = withTimeoutOrNull(22_000L) {
+            suspendCancellableCoroutine<InputStream?> { cont ->
+                var done = false
+                fun finish(stream: InputStream?) {
+                    if (!done && cont.isActive) {
+                        done = true
+                        cont.resume(stream)
+                    } else if (stream != null) {
+                        runCatching { stream.close() }
+                    }
+                }
+                runCatching {
+                    session.saveAsPdf().accept(
+                        { stream: InputStream? -> finish(stream) },
+                        { finish(null) },
+                    )
+                }.onFailure { finish(null) }
+            }
+        } ?: return null
+
+        onProgress(0.35f)
+        val targetWidthPx = gv.width.coerceIn(720, 1280)
+
+        return withContext(Dispatchers.IO) {
+            val cacheDir = File(ctx.cacheDir, "pdf_capture").apply { mkdirs() }
+            // Prune any orphaned temp PDFs from interrupted processes.
+            val cutoff = System.currentTimeMillis() - 5 * 60 * 1000L
+            cacheDir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { runCatching { it.delete() } }
+
+            val tmpPdf = File.createTempFile("cap_", ".pdf", cacheDir)
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                pdfStream.use { input ->
+                    FileOutputStream(tmpPdf).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                if (tmpPdf.length() <= 0L) return@withContext null
+
+                pfd = ParcelFileDescriptor.open(tmpPdf, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                val totalPages = renderer.pageCount
+                if (totalPages <= 0) return@withContext null
+
+                val count = totalPages.coerceAtMost(maxPages)
+                val widthsPt = IntArray(count)
+                val heightsPt = IntArray(count)
+                for (i in 0 until count) {
+                    val page = renderer.openPage(i)
+                    try {
+                        widthsPt[i] = page.width.coerceAtLeast(1)
+                        heightsPt[i] = page.height.coerceAtLeast(1)
+                    } finally {
+                        page.close()
+                    }
+                }
+
+                val plan = computePdfRenderPlan(
+                    pageWidthsPt = widthsPt,
+                    pageHeightsPt = heightsPt,
+                    targetWidthPx = targetWidthPx,
+                    maxPages = maxPages,
+                    maxOutputHeightPx = maxOutputHeightPx,
+                    totalAvailablePages = totalPages,
+                )
+                if (plan.widthsPx.isEmpty() || plan.outHeightPx <= 0) return@withContext null
+
+                val out = Bitmap.createBitmap(plan.outWidthPx, plan.outHeightPx, Bitmap.Config.ARGB_8888)
+                var outCommitted = false
+                try {
+                    val canvas = Canvas(out)
+                    canvas.drawColor(Color.WHITE)
+                    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+                    var cursorY = 0
+
+                    for (i in plan.widthsPx.indices) {
+                        val pw = plan.widthsPx[i]
+                        val ph = plan.heightsPx[i]
+                        val pageBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+                        try {
+                            pageBmp.eraseColor(Color.WHITE)
+                            val page = renderer.openPage(i)
+                            try {
+                                page.render(pageBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            } finally {
+                                page.close()
+                            }
+                            canvas.drawBitmap(pageBmp, 0f, cursorY.toFloat(), paint)
+                        } finally {
+                            if (!pageBmp.isRecycled) pageBmp.recycle()
+                        }
+                        cursorY += ph
+                        onProgress(0.38f + ((i + 1).toFloat() / plan.widthsPx.size.coerceAtLeast(1)) * 0.58f)
+                    }
+
+                    onProgress(1f)
+                    outCommitted = true
+                    CaptureResult(
+                        bitmap = out,
+                        fullPage = true,
+                        stitchedSlices = plan.widthsPx.size,
+                        truncated = plan.truncated,
+                        usedPdfFallback = true,
+                    )
+                } finally {
+                    if (!outCommitted && !out.isRecycled) out.recycle()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: OutOfMemoryError) {
+                null
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { renderer?.close() }
+                runCatching { pfd?.close() }
+                runCatching { tmpPdf.delete() }
+            }
+        }
+    }
+
+    /** Computes page output dimensions capped by [maxPages] and [maxOutputHeightPx] with uniform scaling. */
+    internal fun computePdfRenderPlan(
+        pageWidthsPt: IntArray,
+        pageHeightsPt: IntArray,
+        targetWidthPx: Int,
+        maxPages: Int,
+        maxOutputHeightPx: Int,
+        totalAvailablePages: Int = pageWidthsPt.size,
+    ): PdfPagePlan {
+        val count = minOf(pageWidthsPt.size, pageHeightsPt.size, maxPages)
+        if (count <= 0) {
+            return PdfPagePlan(IntArray(0), IntArray(0), 0, 0, truncated = totalAvailablePages > 0)
+        }
+        val safeTargetW = targetWidthPx.coerceAtLeast(1)
+        val rawHeights = IntArray(count)
+        var rawTotalH = 0
+        for (i in 0 until count) {
+            val pw = pageWidthsPt[i].coerceAtLeast(1).toFloat()
+            val ph = pageHeightsPt[i].coerceAtLeast(1).toFloat()
+            val h = ((ph / pw) * safeTargetW).toInt().coerceAtLeast(1)
+            rawHeights[i] = h
+            rawTotalH += h
+        }
+        val scale = if (rawTotalH > maxOutputHeightPx && rawTotalH > 0) {
+            maxOutputHeightPx.toFloat() / rawTotalH.toFloat()
+        } else 1f
+        val outW = (safeTargetW * scale).toInt().coerceAtLeast(1)
+        val widths = IntArray(count) { outW }
+        val heights = IntArray(count) { i -> (rawHeights[i] * scale).toInt().coerceAtLeast(1) }
+        val totalH = heights.sum().coerceAtLeast(1)
+        return PdfPagePlan(
+            widthsPx = widths,
+            heightsPx = heights,
+            outWidthPx = outW,
+            outHeightPx = totalH,
+            truncated = totalAvailablePages > count,
+        )
+    }
+
+    /** Lightweight heuristic detecting solid/empty compositor frames before retrying once. */
+    private fun isLikelyBlankFrame(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return true
+        val first = bmp.getPixel(w / 2, h / 2)
+        val stepX = (w / 8).coerceAtLeast(1)
+        val stepY = (h / 10).coerceAtLeast(1)
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                val p = bmp.getPixel(x, y)
+                if (abs(Color.red(p) - Color.red(first)) > 6 ||
+                    abs(Color.green(p) - Color.green(first)) > 6 ||
+                    abs(Color.blue(p) - Color.blue(first)) > 6
+                ) {
+                    return false
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        return true
+    }
+
+    /** Lightweight check to catch stale compositor frames right after a large scroll jump. */
+    private fun framesLookIdentical(a: Bitmap, b: Bitmap): Boolean {
+        if (a.width != b.width || a.height != b.height) return false
+        val w = a.width
+        val h = a.height
+        if (w <= 0 || h <= 0) return false
+        val stepX = (w / 8).coerceAtLeast(1)
+        val stepY = (h / 10).coerceAtLeast(1)
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                if (a.getPixel(x, y) != b.getPixel(x, y)) return false
+                x += stepX
+            }
+            y += stepY
+        }
+        return true
     }
 
     /** Computes pixel offsets and scales down when total stitched height exceeds [maxOutputHeightPx]. */
@@ -217,9 +565,25 @@ object PageCapture {
         val outH = (expectedHeight * scale).toInt().coerceAtLeast(1)
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         if (scale != 1f) canvas.scale(scale, scale)
+
+        // Draw only newly revealed lower rows for overlapping slices so translucent pixels never double-blend.
+        var drawnBottom = 0
         for (i in sorted.indices) {
-            canvas.drawBitmap(sorted[i].second, 0f, offsetsPx[i].toFloat(), null)
+            val bmp = sorted[i].second
+            val top = offsetsPx[i]
+            val bottom = top + bmp.height
+            if (bottom <= drawnBottom) continue
+            val cropTop = (drawnBottom - top).coerceIn(0, bmp.height)
+            if (cropTop == 0) {
+                canvas.drawBitmap(bmp, 0f, top.toFloat(), paint)
+            } else {
+                val src = Rect(0, cropTop, bmp.width, bmp.height)
+                val dst = Rect(0, top + cropTop, bmp.width, bottom)
+                canvas.drawBitmap(bmp, src, dst, paint)
+            }
+            drawnBottom = maxOf(drawnBottom, bottom)
         }
         return out
     }

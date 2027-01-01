@@ -223,6 +223,17 @@ class NewFeaturesTest {
             maxOutputHeightPx = 2000,
         )
         assertEquals(0.5f, scaleDown, 0.001f)
+
+        val (midPageOffsets, midPageScale) = PageCapture.computeStitchPlan(
+            scrollYsCss = listOf(1200, 1980, 2760),
+            sliceHeightsPx = listOf(1000, 1000, 1000),
+            viewportCssHeight = 1000,
+            maxOutputHeightPx = 10_000,
+        )
+        assertEquals(1f, midPageScale, 0.001f)
+        assertEquals(0, midPageOffsets[0])
+        assertEquals(780, midPageOffsets[1])
+        assertEquals(1560, midPageOffsets[2])
     }
 
     @Test
@@ -234,5 +245,70 @@ class NewFeaturesTest {
         assertFalse("batch_playlist" in MenuLayout.GRID)
         assertEquals(MenuLayout.GRID.size, MenuLayout.GRID.distinct().size)
         assertEquals(0, MenuLayout.GRID.size % 4)
+    }
+
+    @Test
+    fun pageCapturePdfRenderPlanCapsPagesAndScalesUniformly() {
+        val noScale = PageCapture.computePdfRenderPlan(
+            pageWidthsPt = intArrayOf(612, 612),
+            pageHeightsPt = intArrayOf(792, 792),
+            targetWidthPx = 1000,
+            maxPages = 5,
+            maxOutputHeightPx = 10_000,
+            totalAvailablePages = 2,
+        )
+        assertFalse(noScale.truncated)
+        assertEquals(2, noScale.widthsPx.size)
+        assertEquals(1000, noScale.outWidthPx)
+        assertEquals(2588, noScale.outHeightPx)
+
+        val capped = PageCapture.computePdfRenderPlan(
+            pageWidthsPt = intArrayOf(500, 500, 500),
+            pageHeightsPt = intArrayOf(1000, 1000, 1000),
+            targetWidthPx = 1000,
+            maxPages = 2,
+            maxOutputHeightPx = 2000,
+            totalAvailablePages = 3,
+        )
+        assertTrue(capped.truncated)
+        assertEquals(2, capped.widthsPx.size)
+        assertEquals(500, capped.outWidthPx)
+        assertEquals(2000, capped.outHeightPx)
+    }
+
+    @Test
+    fun cropZoomPanClampingAndFocalAnchorStayExact() {
+        val zeroAt1x = dev.vis.ark.ui.clampCropPan(
+            pan = androidx.compose.ui.geometry.Offset(120f, -90f),
+            zoom = 1f,
+            baseW = 300f,
+            baseH = 600f,
+            viewportW = 360f,
+            viewportH = 420f,
+            edgeMarginPx = 14f,
+        )
+        assertEquals(0f, zeroAt1x.x, 0.001f)
+        assertEquals(0f, zeroAt1x.y, 0.001f)
+
+        val clamped = dev.vis.ark.ui.clampCropPan(
+            pan = androidx.compose.ui.geometry.Offset(999f, -999f),
+            zoom = 2f,
+            baseW = 300f,
+            baseH = 400f,
+            viewportW = 400f,
+            viewportH = 400f,
+            edgeMarginPx = 10f,
+        )
+        assertEquals(110f, clamped.x, 0.001f)
+        assertEquals(-210f, clamped.y, 0.001f)
+
+        val anchored = dev.vis.ark.ui.zoomCropAroundFocal(
+            pan = androidx.compose.ui.geometry.Offset.Zero,
+            oldZoom = 1f,
+            newZoom = 2f,
+            focalFromCenter = androidx.compose.ui.geometry.Offset(50f, -25f),
+        )
+        assertEquals(-50f, anchored.x, 0.001f)
+        assertEquals(25f, anchored.y, 0.001f)
     }
 }

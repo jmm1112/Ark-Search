@@ -95,6 +95,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -138,13 +139,13 @@ internal fun sectionSymbol(iconKey: String): String = when (iconKey.lowercase().
 @Composable
 internal fun editorialHighlightBg(): Color {
     val cs = MaterialTheme.colorScheme
-    return if (isAppDark()) cs.primaryContainer.copy(alpha = 0.72f) else cs.primary.copy(alpha = 0.16f)
+    return if (cs.surface.luminance() < 0.5f) cs.primaryContainer.copy(alpha = 0.72f) else cs.primary.copy(alpha = 0.16f)
 }
 
 @Composable
 internal fun editorialHighlightFg(): Color {
     val cs = MaterialTheme.colorScheme
-    return if (isAppDark()) cs.onPrimaryContainer else cs.onSurface
+    return if (cs.surface.luminance() < 0.5f) cs.onPrimaryContainer else cs.onSurface
 }
 
 /** Lightbox state carrying the photo list and starting slide index. */
@@ -572,7 +573,7 @@ fun EditorialTldrCard(
     }
     Surface(
         shape = RoundedCornerShape(rd(26.dp)),
-        color = cs.primaryContainer.copy(alpha = if (isAppDark()) 0.36f else 0.45f),
+        color = cs.primaryContainer.copy(alpha = if (cs.surface.luminance() < 0.5f) 0.36f else 0.45f),
         modifier = modifier.fillMaxWidth().testTag("editorial_tldr_card"),
     ) {
         SelectionContainer {
@@ -606,6 +607,8 @@ fun EditorialTldrCard(
     }
 }
 
+private val KEY_FACT_CITE_RE = Regex("""\s*\[\d{1,2}]""")
+
 /** Horizontal strip of crisp key-fact metric chips (e.g., Price, Release Date, Verdict, Score). */
 @Composable
 fun EditorialKeyFactsStrip(
@@ -619,6 +622,7 @@ fun EditorialKeyFactsStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(facts) { fact ->
+            val cleanValue = remember(fact.value) { fact.value.replace(KEY_FACT_CITE_RE, "").trim() }
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = cs.surfaceContainerHighest.glassy,
@@ -635,7 +639,7 @@ fun EditorialKeyFactsStrip(
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        fact.value,
+                        cleanValue,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,

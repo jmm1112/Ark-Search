@@ -278,15 +278,13 @@ object PageArchive {
         return entry
     }
 
-    fun openOffline(ctx: Context, entry: Entry) {
+    fun openOffline(ctx: Context, entry: Entry): Boolean {
         val file = fileOf(entry) ?: run {
             Browser.host?.snack("Archived file is missing".t)
-            return
+            return false
         }
-        val uri = runCatching {
-            FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
-        }.getOrElse { Uri.fromFile(file) }
-        Browser.newTab(uri.toString())
+        Browser.newTab(Uri.fromFile(file).toString())
+        return true
     }
 
     fun share(ctx: Context, entry: Entry) {

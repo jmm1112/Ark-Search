@@ -815,8 +815,9 @@ fun SavedScreen(
                             itemsIndexed(archives, key = { _, a -> "arch_${a.id}" }) { idx, entry ->
                                 Surface(
                                     onClick = {
-                                        PageArchive.openOffline(activity, entry)
-                                        onBack()
+                                        if (PageArchive.openOffline(activity, entry)) {
+                                            onBack()
+                                        }
                                     },
                                     shape = segmentShape(idx, archives.size),
                                     color = cs.surfaceContainerHigh.glassy,
@@ -1133,17 +1134,25 @@ private fun OfflineReaderScreen(
                             )
                         }
                         Row(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 32.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedButton(onClick = onOpenLive, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text("Open live page".t)
+                            OutlinedButton(
+                                onClick = onOpenLive,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                FitText("Open live page".t, min = 9.sp, lines = 1)
                             }
                             Button(
                                 onClick = { OfflineReader.prefetchLink(activity, item.url, item.title) },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) {
-                                Text("Save offline copy".t)
+                                FitText("Save offline copy".t, min = 9.sp, lines = 1)
                             }
                         }
                     }
@@ -1211,19 +1220,21 @@ private fun OfflineReaderScreen(
                             ) {
                                 FilledTonalButton(
                                     onClick = { onToggleRead(!item.read) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
-                                    MIcon(if (item.read) Sym.Undo else Sym.Check, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(if (item.read) "Mark as unread".t else "Mark as read".t)
+                                    MIcon(if (item.read) Sym.Undo else Sym.Check, null, Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    FitText(if (item.read) "Mark as unread".t else "Mark as read".t, min = 9.sp, lines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = onOpenLive,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
-                                    MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Open live page".t)
+                                    MIcon(Sym.OpenInNew, null, Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    FitText("Open live page".t, min = 9.sp, lines = 1)
                                 }
                             }
                         }
@@ -1379,7 +1390,7 @@ private fun EditBookmarkFullScreen(
                 OutlinedButton(
                     onClick = onBack,
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                ) { Text("Cancel".t) }
+                ) { FitText("Cancel".t, min = 10.sp, lines = 1) }
                 Button(
                     onClick = {
                         val trimmed = url.trim()
@@ -1398,7 +1409,7 @@ private fun EditBookmarkFullScreen(
                         )
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("edit_bookmark_save_button"),
-                ) { Text("Save".t) }
+                ) { FitText("Save".t, min = 10.sp, lines = 1) }
             }
             FilledTonalButton(
                 onClick = onDelete,

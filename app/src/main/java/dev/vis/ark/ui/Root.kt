@@ -594,8 +594,9 @@ fun ArkRoot(activity: MainActivity) {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ go() }, 160)
             shortcutScope.launch {
                 val bmp = runCatching { kotlinx.coroutines.withTimeoutOrNull(140L) { cap() } }.getOrNull()
+                val thumbBg = (if (t.private) resolvePrivateScheme(cs, Prefs.privateTheme) else cs).surface.toArgb()
                 if (bmp != null) {
-                    dev.vis.ark.data.SessionStore.storeThumb(t.id, bmp, persist = !t.private && !Prefs.forget) { t.thumbVersion++ }
+                    dev.vis.ark.data.SessionStore.storeThumb(t.id, bmp, persist = !t.private && !Prefs.forget, fallbackBg = thumbBg) { t.thumbVersion++ }
                 }
                 go()
             }
@@ -952,13 +953,12 @@ fun ArkRoot(activity: MainActivity) {
             MenuAction.LockTab -> { sheet = null; if (t != null) confirmLockTab = true }
             MenuAction.ExitClear -> { sheet = null; confirmExitClear = true }
             MenuAction.Screenshot -> {
+                sheet = null
                 if (Prefs.blockScreenshots) {
-                    sheet = null
                     Browser.host?.snack("Turn off Screenshot restriction in Privacy settings first".t)
                 } else if (t != null && !t.isShowingBrowseAi && t.url.startsWith("http")) {
-                    sheet = Sheet.Screenshot(t.id)
+                    dev.vis.ark.browser.ScrollCaptureSession.start(t, gecko)
                 } else {
-                    sheet = null
                     Browser.host?.snack("Open a web page to take a screenshot".t)
                 }
             }
@@ -998,12 +998,20 @@ fun ArkRoot(activity: MainActivity) {
         tabBrowseAiCanFlipToSearch = tab != null && tab.isShowingBrowseAi && tab.session != null,
         hasPrivateLock = privateTabLocked,
     )
-    BackHandler(enabled = handover || interceptBack) {
+    BackHandler(enabled = handover || interceptBack || dev.vis.ark.browser.ScrollCaptureSession.active) {
         val t = Browser.current
         if (handover) {
             when {
                 Browser.fullscreen -> t?.session?.exitFullScreen()
                 t != null && t.canBack -> t.session?.goBack()
+            }
+            return@BackHandler
+        }
+        if (dev.vis.ark.browser.ScrollCaptureSession.active) {
+            if (dev.vis.ark.browser.ScrollCaptureSession.autoScrolling) {
+                dev.vis.ark.browser.ScrollCaptureSession.stopAutoScroll()
+            } else {
+                dev.vis.ark.browser.ScrollCaptureSession.dismiss(restoreScroll = true)
             }
             return@BackHandler
         }
@@ -1367,7 +1375,8 @@ fun ArkRoot(activity: MainActivity) {
                                 }
                             },
                             onAutoSnapshot = { bmp ->
-                                dev.vis.ark.data.SessionStore.storeThumb(activeBrowseTab.id, bmp, persist = !activeBrowseTab.private && !Prefs.forget) {
+                                val thumbBg = (if (activeBrowseTab.private) resolvePrivateScheme(cs, Prefs.privateTheme) else cs).surface.toArgb()
+                                dev.vis.ark.data.SessionStore.storeThumb(activeBrowseTab.id, bmp, persist = !activeBrowseTab.private && !Prefs.forget, fallbackBg = thumbBg) {
                                     activeBrowseTab.thumbVersion++
                                 }
                             },
@@ -1769,7 +1778,15 @@ fun ArkRoot(activity: MainActivity) {
             voiceRequest == null &&
             sheet == null &&
             !Browser.fullscreen
-        val showPill = (showBrowsePill || showSearchToggle) && !agentDockVisible
+        LaunchedEffect(tab?.id, topScreen, switcher, privateTabLocked) {
+            if (dev.vis.ark.browser.ScrollCaptureSession.active) {
+                val changedTab = tab?.id != dev.vis.ark.browser.ScrollCaptureSession.tabId
+                if (changedTab || topScreen != Screen.None || switcher || privateTabLocked) {
+                    dev.vis.ark.browser.ScrollCaptureSession.dismiss(restoreScroll = !changedTab)
+                }
+            }
+        }
+        val showPill = (showBrowsePill || showSearchToggle) && !agentDockVisible && !dev.vis.ark.browser.ScrollCaptureSession.active
 
         var lastPillEngine by remember { mutableStateOf<dev.vis.ark.browser.Search.EngineDef?>(null) }
         var lastPillAi by remember { mutableStateOf(false) }
@@ -1799,6 +1816,15 @@ fun ArkRoot(activity: MainActivity) {
             targetValue = rememberedPillBottomDp,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
             label = "pillBottomPadding",
+        )
+
+        val scrollCapBottomDp = if (barShown) visibleBottomBarDp else 0.dp
+        ScrollCaptureOverlay(
+            geckoView = gecko,
+            bottomInsetDp = scrollCapBottomDp,
+            onOpenEditor = { targetTabId ->
+                sheet = Sheet.Screenshot(targetTabId)
+            },
         )
 
         AnimatedVisibility(

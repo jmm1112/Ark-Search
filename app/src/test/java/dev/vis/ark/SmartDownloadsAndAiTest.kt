@@ -205,18 +205,47 @@ class SmartDownloadsAndAiTest {
             errorLabel = "error 67",
             editLabel = "Edit address",
             retryLabel = "Try again",
-            colorSchemeMeta = "light dark",
-            cssThemeRules = ":root{--bg:#faf9fd;--fg:#1a1b20;--mut:#44464f;--acc:#3f6fd8;--on-acc:#ffffff;--chip:#dce2f9;--on-chip:#141b2c}",
+            colorSchemeMeta = "dark",
+            cssThemeRules = ":root{--bg:#18120f;--fg:#ede0da;--mut:#d7c2b9;--acc:#ffb68e;--on-acc:#542100;--chip:#ffb68e;--on-chip:#341100}",
+            themeColorHex = "#18120f",
         )
         assertFalse(html.contains("⚠"))
         assertFalse(html.contains("#8e3f63"))
         assertFalse(html.contains("#ffd8e6"))
-        assertTrue(html.contains("--acc:#3f6fd8"))
-        assertTrue(html.contains("--on-acc:#ffffff"))
-        assertTrue(html.contains("--on-chip:#141b2c"))
+        assertFalse(html.contains("<rect"))
+        assertTrue(html.contains("name=\"darkreader-lock\""))
+        assertTrue(html.contains("name=\"theme-color\" content=\"#18120f\""))
+        assertTrue(html.contains("box-sizing:border-box"))
+        assertTrue(html.contains("--acc:#ffb68e"))
+        assertTrue(html.contains("--on-acc:#542100"))
+        assertTrue(html.contains("--on-chip:#341100"))
         assertTrue(html.contains("<svg"))
-        assertTrue(html.contains("<rect"))
-        assertTrue(html.contains("<path"))
+        assertTrue(html.contains("M 35 25 L 35 42"))
+        assertTrue(html.contains("M 61 25 L 61 42"))
+        assertTrue(html.contains("M 27 66 Q 48 51 69 66"))
+    }
+
+    @Test
+    fun inlineRichTextCitationsUseHighContrastForegroundAndSeparateAdjacentChips() {
+        val accent = androidx.compose.ui.graphics.Color(0xFFFFB68E)
+        val highlightBg = androidx.compose.ui.graphics.Color(0xFFFFB68E).copy(alpha = 0.72f)
+        val highlightFg = androidx.compose.ui.graphics.Color(0xFF341100)
+        val annotated = dev.vis.ark.ui.inlineRichText(
+            text = "Portal [5][2] and Kendra [5] [3].",
+            accent = accent,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray,
+            highlightBg = highlightBg,
+            highlightFg = highlightFg,
+            onCitationClick = {},
+        )
+        assertEquals("Portal \u00A05\u00A0 \u00A02\u00A0 and Kendra \u00A05\u00A0 \u00A03\u00A0.", annotated.text)
+        val links = annotated.getLinkAnnotations(0, annotated.text.length)
+        assertEquals(4, links.size)
+        links.forEach { range ->
+            val link = range.item as androidx.compose.ui.text.LinkAnnotation.Clickable
+            assertEquals(highlightFg, link.styles?.style?.color)
+            assertEquals(highlightBg, link.styles?.style?.background)
+        }
     }
 
     @Test

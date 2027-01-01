@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -82,6 +81,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.vis.ark.MainActivity
 import dev.vis.ark.browser.AddonImport
@@ -392,51 +392,26 @@ private fun ExtensionsHomeScreen(
                             )
                         }
                         Spacer(Modifier.height(10.dp))
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val fontScale = density.fontScale
-                            val stack = maxWidth < 290.dp || fontScale >= 1.35f
-                            if (stack) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HeroSecondaryPill(
-                                        icon = Sym.FolderOpen,
-                                        label = "From file".t,
-                                        loading = importingFile,
-                                        enabled = busy == null && !importingFile,
-                                        modifier = Modifier.fillMaxWidth().testTag("addons_import_file_card"),
-                                        onClick = ::launchFilePicker,
-                                    )
-                                    HeroSecondaryPill(
-                                        icon = Sym.Link,
-                                        label = "From link".t,
-                                        loading = false,
-                                        enabled = busy == null && !importingFile,
-                                        modifier = Modifier.fillMaxWidth().testTag("addons_import_link_button"),
-                                        onClick = { showLinkDialog = true },
-                                    )
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    HeroSecondaryPill(
-                                        icon = Sym.FolderOpen,
-                                        label = "From file".t,
-                                        loading = importingFile,
-                                        enabled = busy == null && !importingFile,
-                                        modifier = Modifier.weight(1f).testTag("addons_import_file_card"),
-                                        onClick = ::launchFilePicker,
-                                    )
-                                    HeroSecondaryPill(
-                                        icon = Sym.Link,
-                                        label = "From link".t,
-                                        loading = false,
-                                        enabled = busy == null && !importingFile,
-                                        modifier = Modifier.weight(1f).testTag("addons_import_link_button"),
-                                        onClick = { showLinkDialog = true },
-                                    )
-                                }
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HeroSecondaryPill(
+                                icon = Sym.FolderOpen,
+                                label = "From file".t,
+                                loading = importingFile,
+                                enabled = busy == null && !importingFile,
+                                modifier = Modifier.weight(1f).testTag("addons_import_file_card"),
+                                onClick = ::launchFilePicker,
+                            )
+                            HeroSecondaryPill(
+                                icon = Sym.Link,
+                                label = "From link".t,
+                                loading = false,
+                                enabled = busy == null && !importingFile,
+                                modifier = Modifier.weight(1f).testTag("addons_import_link_button"),
+                                onClick = { showLinkDialog = true },
+                            )
                         }
                     }
                 }
@@ -875,7 +850,7 @@ private fun HeroSecondaryPill(
         modifier = modifier.heightIn(min = 48.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -884,14 +859,12 @@ private fun HeroSecondaryPill(
             } else {
                 MIcon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
             }
-            Spacer(Modifier.width(7.dp))
-            Text(
+            Spacer(Modifier.width(6.dp))
+            FitText(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = fg,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge.copy(color = fg),
+                min = 9.sp,
+                lines = 1,
             )
         }
     }

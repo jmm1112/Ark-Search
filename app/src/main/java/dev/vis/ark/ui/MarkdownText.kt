@@ -443,12 +443,13 @@ private fun AnnotatedString.Builder.appendInlineRange(
                 val numStr = if (closeBracket in (i + 2)..(i + 3)) text.substring(i + 1, closeBracket) else null
                 val citeNum = numStr?.toIntOrNull()
                 if (onCitationClick != null && citeNum != null && (closeBracket + 1 >= endLimit || text[closeBracket + 1] != '(')) {
+                    val citeFg = if (highlightFg != Color.Unspecified) highlightFg else accent
                     pushLink(
                         androidx.compose.ui.text.LinkAnnotation.Clickable(
                             tag = "cite_$citeNum",
                             styles = androidx.compose.ui.text.TextLinkStyles(
                                 SpanStyle(
-                                    color = accent,
+                                    color = citeFg,
                                     background = highlightBg,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
@@ -459,7 +460,20 @@ private fun AnnotatedString.Builder.appendInlineRange(
                     )
                     append("\u00A0$citeNum\u00A0")
                     pop()
-                    i = closeBracket + 1
+                    var next = closeBracket + 1
+                    var peek = next
+                    while (peek < endLimit && (text[peek] == ' ' || text[peek] == '\t')) peek++
+                    if (peek < endLimit && text[peek] == '[') {
+                        val nextClose = text.indexOf(']', peek + 1).takeIf { it in (peek + 2)..(peek + 3) && it < endLimit } ?: -1
+                        val nextIsCite = nextClose > peek &&
+                            text.substring(peek + 1, nextClose).toIntOrNull() != null &&
+                            (nextClose + 1 >= endLimit || text[nextClose + 1] != '(')
+                        if (nextIsCite) {
+                            append(" ")
+                            next = peek
+                        }
+                    }
+                    i = next
                 } else {
                     val mid = text.indexOf("](", i + 1).takeIf { it in (i + 1) until endLimit } ?: -1
                     val end = if (mid > i) text.indexOf(')', mid + 2).takeIf { it in (mid + 2) until endLimit } ?: -1 else -1
