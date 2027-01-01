@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.os.Build
 import android.util.Base64
 import android.util.LruCache
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,11 +41,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
@@ -359,6 +360,7 @@ fun MediaGrabberSheet(
                     },
                     shapes = if (idx == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
                     else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    colors = arkGlassToggleButtonColors(),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -398,11 +400,12 @@ fun MediaGrabberSheet(
             snapshot.images.isNotEmpty() ||
             snapshot.subtitles.isNotEmpty()
         if (snapshot.hasDrm) {
+            val hi = updateHighlightColors(cs)
             Spacer(Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = if (hasEligibleStreams) cs.tertiaryContainer else cs.errorContainer,
-                contentColor = if (hasEligibleStreams) cs.onTertiaryContainer else cs.onErrorContainer,
+                color = if (hasEligibleStreams) hi.cardBg else cs.errorContainer,
+                contentColor = if (hasEligibleStreams) hi.cardFg else cs.onErrorContainer,
                 modifier = Modifier.fillMaxWidth().testTag("media_grabber_drm_banner"),
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
@@ -410,7 +413,7 @@ fun MediaGrabberSheet(
                         Sym.Shield,
                         null,
                         Modifier.size(20.dp),
-                        tint = if (hasEligibleStreams) cs.onTertiaryContainer else cs.onErrorContainer,
+                        tint = if (hasEligibleStreams) hi.cardFg else cs.onErrorContainer,
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -549,10 +552,19 @@ fun MediaGrabberSheet(
         if (showEmptyCard || hasExtractorError) {
             Spacer(Modifier.height(10.dp))
             val errMsg = snapshot.error?.takeIf { it.isNotBlank() }
+            val isThemedError = errMsg != null
+            val hi = updateHighlightColors(cs)
+            val cardBg = if (isThemedError) hi.cardBg else cs.surfaceContainerHighest.glassy
+            val cardFg = if (isThemedError) hi.cardFg else cs.onSurface
+            val cardSubFg = if (isThemedError) hi.cardFg.copy(alpha = 0.85f) else cs.onSurfaceVariant
+            val rescanBg = if (isThemedError) hi.badgeBg else cs.primary
+            val rescanFg = if (isThemedError) hi.badgeFg else cs.onPrimary
+            val updateBorderColor = if (isThemedError) hi.cardFg.copy(alpha = 0.45f) else cs.outlineVariant
+            val updateContentColor = if (isThemedError) hi.cardFg else cs.onSurface
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = if (errMsg != null && snapshot.totalCount > 0) cs.tertiaryContainer else cs.surfaceContainerHighest.glassy,
-                contentColor = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurface,
+                color = cardBg,
+                contentColor = cardFg,
                 modifier = Modifier.fillMaxWidth().testTag(if (showEmptyCard) "media_grabber_empty_card" else "media_grabber_error_card"),
             ) {
                 Column(
@@ -563,6 +575,7 @@ fun MediaGrabberSheet(
                         errMsg ?: "No downloadable media found on this page".t,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        color = cardFg,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -572,21 +585,28 @@ fun MediaGrabberSheet(
                             "Tap Rescan after starting playback if the player loads streams lazily.".t
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                        color = cardSubFg,
                     )
                     Spacer(Modifier.height(10.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilledTonalButton(
+                        Button(
                             onClick = { rescanNonce++ },
                             enabled = !updatingExtractor,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = rescanBg,
+                                contentColor = rescanFg,
+                                disabledContainerColor = rescanBg.copy(alpha = 0.45f),
+                                disabledContentColor = rescanFg.copy(alpha = 0.6f),
+                            ),
                             modifier = Modifier.heightIn(min = 48.dp).testTag("media_grabber_empty_rescan"),
                         ) {
-                            MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                            MIcon(Sym.Refresh, null, Modifier.size(18.dp), tint = rescanFg)
                             Spacer(Modifier.width(6.dp))
-                            Text("Rescan".t)
+                            Text("Rescan".t, maxLines = 1)
                         }
                         if (Prefs.mediaYtdlpEnabled) {
                             OutlinedButton(
@@ -608,18 +628,25 @@ fun MediaGrabberSheet(
                                     }
                                 },
                                 enabled = !updatingExtractor,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, updateBorderColor),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = updateContentColor,
+                                    disabledContentColor = updateContentColor.copy(alpha = 0.6f),
+                                ),
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("media_grabber_update_extractor"),
                             ) {
                                 if (updatingExtractor) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
+                                        color = updateContentColor,
                                     )
                                 } else {
-                                    MIcon(Sym.Download, null, Modifier.size(18.dp))
+                                    MIcon(Sym.Download, null, Modifier.size(18.dp), tint = updateContentColor)
                                 }
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t)
+                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t, maxLines = 1)
                             }
                         }
                     }
@@ -629,7 +656,7 @@ fun MediaGrabberSheet(
                         Text(
                             "Extractor v$ver",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (errMsg != null && snapshot.totalCount > 0) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                            color = cardSubFg,
                         )
                     }
                 }
@@ -668,11 +695,12 @@ fun MediaGrabberSheet(
                     }
                 }
             } else if (activeChoice?.isPartialBuffer == true) {
+                val hi = updateHighlightColors(cs)
                 Spacer(Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = cs.tertiaryContainer,
-                    contentColor = cs.onTertiaryContainer,
+                    color = hi.cardBg,
+                    contentColor = hi.cardFg,
                     modifier = Modifier.fillMaxWidth().testTag("media_grabber_partial_notice"),
                 ) {
                     Column(Modifier.padding(12.dp)) {
@@ -1501,6 +1529,8 @@ private fun FullScreenImagePreviewDialog(
                 ) {
                     OutlinedButton(
                         onClick = onToggleSelect,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, if (isSelected) cs.primary else Color.White.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)

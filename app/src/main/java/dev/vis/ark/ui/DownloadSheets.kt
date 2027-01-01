@@ -2529,13 +2529,18 @@ fun BatchDownloadContent(
                             }
                             if (standalonePlaylist) {
                                 Spacer(Modifier.height(8.dp))
-                                FilledTonalButton(
+                                Button(
                                     onClick = { probeNonce++ },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.error,
+                                        contentColor = cs.onError,
+                                    ),
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                                    MIcon(Sym.Refresh, null, Modifier.size(18.dp), tint = cs.onError)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Retry".t)
+                                    Text("Retry".t, maxLines = 1)
                                 }
                             }
                         }
@@ -2597,14 +2602,21 @@ fun BatchDownloadContent(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        FilledTonalButton(
+                                        Button(
                                             onClick = { probeNonce++ },
                                             enabled = !updatingExtractor,
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = cs.error,
+                                                contentColor = cs.onError,
+                                                disabledContainerColor = cs.error.copy(alpha = 0.45f),
+                                                disabledContentColor = cs.onError.copy(alpha = 0.6f),
+                                            ),
                                             modifier = Modifier.heightIn(min = 48.dp).testTag("batch_retry_probe_button"),
                                         ) {
-                                            MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                                            MIcon(Sym.Refresh, null, Modifier.size(18.dp), tint = cs.onError)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Retry".t)
+                                            Text("Retry".t, maxLines = 1)
                                         }
                                         if (Prefs.mediaYtdlpEnabled) {
                                             OutlinedButton(
@@ -2625,15 +2637,25 @@ fun BatchDownloadContent(
                                                     }
                                                 },
                                                 enabled = !updatingExtractor,
+                                                shape = CircleShape,
+                                                border = BorderStroke(1.dp, cs.onErrorContainer.copy(alpha = 0.45f)),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = cs.onErrorContainer,
+                                                    disabledContentColor = cs.onErrorContainer.copy(alpha = 0.6f),
+                                                ),
                                                 modifier = Modifier.heightIn(min = 48.dp),
                                             ) {
                                                 if (updatingExtractor) {
-                                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = cs.onErrorContainer,
+                                                    )
                                                 } else {
-                                                    MIcon(Sym.Download, null, Modifier.size(18.dp))
+                                                    MIcon(Sym.Download, null, Modifier.size(18.dp), tint = cs.onErrorContainer)
                                                 }
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t)
+                                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t, maxLines = 1)
                                             }
                                         }
                                     }
