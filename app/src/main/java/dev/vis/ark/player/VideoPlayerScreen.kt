@@ -167,7 +167,9 @@ fun VideoPlayerScreen(
         scaleMode = PlayerPrefs.getScaleMode(ctx)
     }
     var landscapeLocked by rememberSaveable { mutableStateOf(false) }
+    var savedOrientationLandscape by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val currentIsLandscape by rememberUpdatedState(isLandscape)
     var controlsLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var hideNonce by remember { mutableIntStateOf(0) }
@@ -291,10 +293,20 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Lifecycle pause/resume handling (respects PiP, background-audio toggle, and landscape orientation lock)
+    // Lifecycle pause/resume handling (respects PiP, background-audio toggle, and saved player orientation)
     DisposableEffect(lifecycleOwner, bgAudioEnabled, inPip, landscapeLocked) {
+        var lastResumeMs = 0L
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
+                    if (!inPipNow && activity?.isInPictureInPictureMode != true) {
+                        val justResumed = lastResumeMs > 0L && (android.os.SystemClock.uptimeMillis() - lastResumeMs) < 350L
+                        if (!(justResumed && savedOrientationLandscape == true && !currentIsLandscape)) {
+                            savedOrientationLandscape = landscapeLocked || currentIsLandscape
+                        }
+                    }
+                }
                 Lifecycle.Event.ON_STOP -> {
                     ArkVideoHub.saveResumeNow(ctx)
                     val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
@@ -304,8 +316,15 @@ fun VideoPlayerScreen(
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
                     val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
-                    if (landscapeLocked && !inPipNow && activity?.isInPictureInPictureMode != true) {
-                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    if (!inPipNow && activity?.isInPictureInPictureMode != true) {
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            lastResumeMs = android.os.SystemClock.uptimeMillis()
+                        }
+                        if (landscapeLocked || savedOrientationLandscape == true) {
+                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else if (savedOrientationLandscape == false && currentIsLandscape) {
+                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
                     }
                 }
                 else -> Unit
@@ -381,6 +400,7 @@ fun VideoPlayerScreen(
     fun toggleRotate() {
         val enterLandscape = !isLandscape
         landscapeLocked = enterLandscape
+        savedOrientationLandscape = enterLandscape
         activity?.requestedOrientation = if (enterLandscape) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
@@ -394,6 +414,7 @@ fun VideoPlayerScreen(
             controlsVisible = true
         } else if (isLandscape) {
             landscapeLocked = false
+            savedOrientationLandscape = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             handleClose()
