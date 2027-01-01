@@ -844,14 +844,29 @@ object Browser {
         }
     }
 
+    internal fun desktopToggleLoadFlags(): Int =
+        GeckoSession.LOAD_FLAGS_BYPASS_CACHE or GeckoSession.LOAD_FLAGS_REPLACE_HISTORY
+
+    internal fun effectiveTabZoom(desktop: Boolean, hostZoom: Float): Float =
+        if (desktop) 1f else hostZoom
+
     fun setDesktop(t: Tab, on: Boolean) {
         t.desktop = on
+        t.zoom = effectiveTabZoom(on, Prefs.zoomFor(t.host))
         t.session?.settings?.apply {
             setUserAgentMode(if (on) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             setViewportMode(if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             setUserAgentOverride(Engine.userAgent(on))
         }
-        t.session?.reload()
+        val s = t.session ?: return
+        val u = t.url.trim()
+        if (u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)) {
+            // Bypass mobile/desktop cache and replace the current history entry so Gecko starts
+            // first-paint overview scaling fresh instead of restoring the mobile 1.0x zoom state.
+            s.load(GeckoSession.Loader().uri(u).flags(desktopToggleLoadFlags()))
+        } else {
+            s.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+        }
     }
 
     /** Re-applies the user agent to every open tab (after the Ark-in-user-agent setting changes). */
@@ -862,7 +877,7 @@ object Browser {
     fun setZoom(t: Tab, z: Float) {
         val v = (Math.round(z * 10f) / 10f).coerceIn(0.3f, 3f)
         t.zoom = v
-        Prefs.setZoom(t.host, v)
+        if (!t.desktop) Prefs.setZoom(t.host, v)
         t.send(JSONObject().put("type", "zoom").put("value", v.toDouble()))
     }
 
@@ -1247,7 +1262,7 @@ object Browser {
                     t.browseShowingAi = false
                 }
                 if (t.private) dev.vis.ark.net.Net.keepOffDisk(hostOf(url)) else Prefs.touch(Fire.siteOf(url))
-                if (hostChanged) { t.themeColor = null; t.iconUrl = null; t.manifest = null; t.zoom = Prefs.zoomFor(t.host) }
+                if (hostChanged) { t.themeColor = null; t.iconUrl = null; t.manifest = null; t.zoom = effectiveTabZoom(t.desktop, Prefs.zoomFor(t.host)) }
                 save()
             }
 
@@ -1490,8 +1505,9 @@ object Browser {
                 // Gecko can connect the new document before disconnecting the old one.
                 // Retire its pending reads now. The old port's later disconnect is ignored.
                 if (previous != null && previous !== port) t.failPendingRequests()
-                val z = Prefs.zoomFor(t.host)
+                val z = effectiveTabZoom(t.desktop, Prefs.zoomFor(t.host))
                 t.zoom = z
+                t.send(JSONObject().put("type", "desktop").put("on", t.desktop).put("desktopWidth", Engine.DESKTOP_VIEWPORT_WIDTH))
                 if (z != 1f) t.send(JSONObject().put("type", "zoom").put("value", z.toDouble()))
                 Restyler.connected(t)
                 AgentRunner.onTabPortConnected(t.id)

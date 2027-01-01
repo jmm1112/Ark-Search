@@ -239,6 +239,14 @@ object Engine {
         return if (Prefs.uaArk) "$base Ark/${dev.vis.ark.BuildConfig.VERSION_NAME}" else base
     }
 
+    internal const val DESKTOP_VIEWPORT_WIDTH = 1280
+    internal const val DESKTOP_MIN_ZOOM = "0.2"
+
+    internal fun desktopPrefEntries(): List<Pair<String, Any>> = listOf(
+        "browser.viewport.desktopWidth" to DESKTOP_VIEWPORT_WIDTH,
+        "apz.min_zoom" to DESKTOP_MIN_ZOOM,
+    )
+
     const val UBO_ID = "uBlock0@raymondhill.net"
     private const val UBO_AMO = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
     private const val DARK_AMO = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi"
@@ -896,6 +904,10 @@ object Engine {
         set("layout.css.grid-template-masonry-value.enabled", x)
         set("dom.viewTransitions.cross-document.enabled", x)
         set("dom.webmidi.enabled", x)
+
+        // Desktop site mode: render at a real desktop width (1280px instead of Gecko's 980px default)
+        // and allow zooming all the way out to 20% so full desktop pages fit cleanly on narrow screens.
+        list += desktopPrefEntries()
 
         // Keep Gecko's engine/CORS console errors (e.g. blocked third-party tracker beacons like play.google.com/log)
         // out of Android logcat unless Remote debugging is enabled.

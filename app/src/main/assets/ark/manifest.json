@@ -24,6 +24,16 @@
         "<all_urls>"
       ],
       "js": [
+        "desktop.js"
+      ],
+      "all_frames": false,
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
         "rest.js"
       ],
       "all_frames": true,

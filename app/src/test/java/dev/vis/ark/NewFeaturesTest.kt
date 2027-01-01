@@ -311,4 +311,18 @@ class NewFeaturesTest {
         assertEquals(-50f, anchored.x, 0.001f)
         assertEquals(25f, anchored.y, 0.001f)
     }
+
+    @Test
+    fun desktopModePrefsFlagsAndZoomAreConfiguredCorrectly() {
+        val prefs = dev.vis.ark.browser.Engine.desktopPrefEntries().toMap()
+        assertEquals(1280, prefs["browser.viewport.desktopWidth"])
+        assertEquals("0.2", prefs["apz.min_zoom"])
+
+        val expectedFlags = org.mozilla.geckoview.GeckoSession.LOAD_FLAGS_BYPASS_CACHE or
+            org.mozilla.geckoview.GeckoSession.LOAD_FLAGS_REPLACE_HISTORY
+        assertEquals(expectedFlags, dev.vis.ark.browser.Browser.desktopToggleLoadFlags())
+
+        assertEquals(1f, dev.vis.ark.browser.Browser.effectiveTabZoom(desktop = true, hostZoom = 1.4f), 0.0001f)
+        assertEquals(1.4f, dev.vis.ark.browser.Browser.effectiveTabZoom(desktop = false, hostZoom = 1.4f), 0.0001f)
+    }
 }

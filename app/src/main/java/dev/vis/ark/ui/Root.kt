@@ -1152,7 +1152,7 @@ fun ArkRoot(activity: MainActivity) {
                 LaunchedEffect(coverUp) {
                     if (coverUp) pull = 0f
                 }
-                LaunchedEffect(tab?.id, tab?.url) {
+                LaunchedEffect(tab?.id, tab?.url, tab?.desktop) {
                     pinchProgress = 0f
                     (gecko as? PullGeckoView)?.resetZoomEstimate()
                 }

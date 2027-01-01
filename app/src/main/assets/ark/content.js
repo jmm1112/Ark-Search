@@ -1487,10 +1487,46 @@
 
   let listening = null;
 
+  let desktopMode = /\bX11;\s*Linux\b/i.test(navigator.userAgent || "") && !/\bAndroid\b/i.test(navigator.userAgent || "");
+  let desktopTargetWidth = 1280;
+  let userZoom = 1;
+
+  const applyEffectiveZoom = () => {
+    if (userZoom && userZoom !== 1) {
+      document.documentElement.style.zoom = String(userZoom);
+      return;
+    }
+    if (desktopMode && /^https?:$/i.test(location.protocol) && document.documentElement) {
+      const vw = window.innerWidth || 0;
+      const sw = document.documentElement.scrollWidth || 0;
+      // Only apply a CSS fit fallback if Gecko kept a narrow mobile layout width (< 960px)
+      // or a fixed desktop wrapper overflows the desktop viewport significantly (> 12%).
+      if (vw > 0 && (vw < 960 || sw > vw * 1.12)) {
+        const targetW = Math.max(desktopTargetWidth, sw);
+        const fit = Math.max(0.25, Math.min(1, vw / targetW));
+        if (fit < 0.98) {
+          document.documentElement.style.zoom = String(Math.round(fit * 1000) / 1000);
+          return;
+        }
+      }
+    }
+    document.documentElement.style.zoom = "";
+  };
+
+  if (desktopMode) {
+    requestAnimationFrame(() => applyEffectiveZoom());
+    window.addEventListener("load", () => applyEffectiveZoom(), { once: true });
+  }
+
   port.onMessage.addListener((m) => {
     if (!m || !m.type) return;
     if (m.type === "zoom") {
-      document.documentElement.style.zoom = (m.value && m.value !== 1) ? String(m.value) : "";
+      userZoom = typeof m.value === "number" && m.value > 0 ? m.value : 1;
+      applyEffectiveZoom();
+    } else if (m.type === "desktop") {
+      desktopMode = !!m.on;
+      if (typeof m.desktopWidth === "number" && m.desktopWidth >= 800) desktopTargetWidth = m.desktopWidth;
+      applyEffectiveZoom();
     } else if (m.type === "ime") {
       imeRatio = typeof m.ratio === "number" ? m.ratio : 0;
       ensureFocusedInputVisible();
