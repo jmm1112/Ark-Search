@@ -331,7 +331,10 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         keywords = "auto hide scroll bar toolbar address",
         targetKey = "appearance_hide_bar", englishTitle = "Hide bar & toggle while scrolling",
         toggle = { Prefs.autoHideBar },
-        onToggle = { on, _ -> Prefs.autoHideBar = on },
+        onToggle = { on, _ ->
+            Prefs.autoHideBar = on
+            if (!on) Browser.showBar()
+        },
     ))
     add(SettingsSearchEntry(
         title = "Language".t, subtitle = "Appearance".t, category = SettingsCategory.APPEARANCE,
@@ -505,6 +508,25 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         toggle = { Prefs.agentShowSearchIcon },
         onToggle = { on, _ -> Prefs.agentShowSearchIcon = on },
     ))
+    add(SettingsSearchEntry(
+        title = "Allow in private tabs".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "agent private incognito tabs privacy logs",
+        targetKey = "ai_section_controls", englishTitle = "Allow in private tabs",
+        toggle = { Prefs.agentPrivateEnabled },
+        onToggle = { on, _ ->
+            Prefs.agentPrivateEnabled = on
+            if (!on && dev.vis.ark.browser.AgentRunner.isPrivateRun) {
+                dev.vis.ark.browser.AgentRunner.cancelAll()
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Read all pages before writing".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "ai sources full page details answer browse for me",
+        directScreen = Screen.Ai, englishTitle = "Read all pages before writing",
+        toggle = { Prefs.aiReadAllPages },
+        onToggle = { on, _ -> Prefs.aiReadAllPages = on },
+    ))
 
     // Privacy & security
     add(SettingsSearchEntry(
@@ -571,6 +593,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         keywords = "fire erase burn fireproof clear exit duckduckgo",
         targetKey = "priv_forget", englishTitle = "Forget everything when closed",
         status = { onOff(Prefs.forget) },
+    ))
+    add(SettingsSearchEntry(
+        title = "Ask to fireproof after signing in".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+        keywords = "fire fireproof sign in keep cookies login",
+        targetKey = "priv_forget", englishTitle = "Ask to fireproof after signing in",
+        toggle = { Prefs.fireAsk },
+        onToggle = { on, _ -> Prefs.fireAsk = on },
     ))
     add(SettingsSearchEntry(
         title = "App lock".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
@@ -746,6 +775,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         title = "History".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,
         keywords = "visited pages browsing history",
         directScreen = Screen.History, englishTitle = "History",
+    ))
+    add(SettingsSearchEntry(
+        title = "Search suggestions from history".t, subtitle = "History".t, category = SettingsCategory.DATA_SYNC,
+        keywords = "history suggestions search bar autocomplete visited sites",
+        directScreen = Screen.History, englishTitle = "Search suggestions from history",
+        toggle = { Prefs.historySuggestions },
+        onToggle = { on, _ -> Prefs.historySuggestions = on },
     ))
     add(SettingsSearchEntry(
         title = "Clear browsing data".t, subtitle = "Data & sync".t, category = SettingsCategory.DATA_SYNC,

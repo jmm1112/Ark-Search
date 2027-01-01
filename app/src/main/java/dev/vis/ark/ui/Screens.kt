@@ -458,7 +458,10 @@ fun SettingsScreen(
                                     count = 3,
                                     subtitle = "Bar and Ark search toggle slide away as you scroll down a page, back when you scroll up".t,
                                     modifier = Modifier.testTag("settings_hide_bar_toggle").settingsPulseHighlight("appearance_hide_bar"),
-                                ) { Prefs.autoHideBar = it }
+                                ) {
+                                    Prefs.autoHideBar = it
+                                    if (!it) Browser.showBar()
+                                }
                             }
                             item(key = "appearance_language") {
                                 ClickRow(

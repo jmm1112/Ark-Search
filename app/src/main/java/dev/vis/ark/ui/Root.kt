@@ -1095,13 +1095,18 @@ fun ArkRoot(activity: MainActivity) {
         if (under && !collapsible && tab?.atEnd == true) 1f else 0f,
         MaterialTheme.motionScheme.defaultEffectsSpec(), label = "pageLift",
     )
-    // A panel's page is cut off by Gecko where the bar begins, however far the bar has moved: only without a bar at
-    // all is the rest of it drawn. Its height stays what it was (100vh always was the whole screen).
+    // A panel's page (or any page once the bottom bar finishes hiding) gets the full viewport height without a
+    // reserved blank toolbar strip at the bottom.
     val whole = tab?.panelEnd == true
-    LaunchedEffect(gecko, under, whole, barPx.intValue) {
+    val barFullyHidden by remember(collapsible) {
+        androidx.compose.runtime.derivedStateOf { collapsible && hide.value >= 0.995f }
+    }
+    val releaseToolbar = whole || (barFullyHidden && lift.value < 0.01f)
+    LaunchedEffect(gecko, under, releaseToolbar, barPx.intValue) {
         val gv = gecko ?: return@LaunchedEffect
-        gv.setDynamicToolbarMaxHeight(if (under && !whole) barPx.intValue else 0)
-        if (!under || whole) { gv.setVerticalClipping(0); return@LaunchedEffect }
+        if (under && barPx.intValue > 0) Browser.suppressAutoHideBriefly(260L)
+        gv.setDynamicToolbarMaxHeight(if (under && !releaseToolbar) barPx.intValue else 0)
+        if (!under || releaseToolbar) { gv.setVerticalClipping(0); return@LaunchedEffect }
         snapshotFlow { (barPx.intValue * maxOf(hide.value, lift.value).coerceIn(0f, 1f)).roundToInt() }.collect { gv.setVerticalClipping(-it) }
     }
     LaunchedEffect(tab?.id, tab?.port, settledImeBottomPx.intValue, gecko, bottomSlotHeightPx, under, barPx.intValue) {

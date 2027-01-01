@@ -219,19 +219,23 @@ object WindowSecurityPolicy {
         )
         val window = activity.window
         if (window != null) {
-            if (decision.requireFlagSecure) {
-                window.setFlags(
-                    WindowManager.LayoutParams.FLAG_SECURE,
-                    WindowManager.LayoutParams.FLAG_SECURE,
-                )
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val prevFlagSecure = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            val flagChanged = prevFlagSecure != decision.requireFlagSecure
+            if (flagChanged) {
+                if (decision.requireFlagSecure) {
+                    window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                    )
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
             val decor = window.peekDecorView()
             if (decor != null) {
                 applyContentSensitivity(decor, decision.requireFlagSecure)
                 applySecureToSurfaceViews(decor, decision.requireFlagSecure)
-                if (decor.isAttachedToWindow) {
+                if (flagChanged && decor.isAttachedToWindow) {
                     runCatching { activity.windowManager.updateViewLayout(decor, window.attributes) }
                 }
             }

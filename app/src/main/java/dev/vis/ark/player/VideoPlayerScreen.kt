@@ -7,6 +7,7 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -163,7 +166,8 @@ fun VideoPlayerScreen(
         visibleControls = PlayerPrefs.getVisibleVideoControls(ctx)
         scaleMode = PlayerPrefs.getScaleMode(ctx)
     }
-    var isLandscape by remember { mutableStateOf(false) }
+    var landscapeLocked by rememberSaveable { mutableStateOf(false) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var controlsLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var hideNonce by remember { mutableIntStateOf(0) }
@@ -287,15 +291,24 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Lifecycle pause/resume handling (respects PiP and background-audio toggle)
-    DisposableEffect(lifecycleOwner, bgAudioEnabled, inPip) {
+    // Lifecycle pause/resume handling (respects PiP, background-audio toggle, and landscape orientation lock)
+    DisposableEffect(lifecycleOwner, bgAudioEnabled, inPip, landscapeLocked) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                ArkVideoHub.saveResumeNow(ctx)
-                val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
-                if (!bgAudioEnabled && !inPipNow && activity?.isInPictureInPictureMode != true) {
-                    ArkVideoHub.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    ArkVideoHub.saveResumeNow(ctx)
+                    val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
+                    if (!bgAudioEnabled && !inPipNow && activity?.isInPictureInPictureMode != true) {
+                        ArkVideoHub.pause()
+                    }
                 }
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    val inPipNow = (activity as? MainActivity)?.let { MainActivity.inPip } ?: inPip
+                    if (landscapeLocked && !inPipNow && activity?.isInPictureInPictureMode != true) {
+                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -366,8 +379,9 @@ fun VideoPlayerScreen(
     }
 
     fun toggleRotate() {
-        isLandscape = !isLandscape
-        activity?.requestedOrientation = if (isLandscape) {
+        val enterLandscape = !isLandscape
+        landscapeLocked = enterLandscape
+        activity?.requestedOrientation = if (enterLandscape) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -379,7 +393,7 @@ fun VideoPlayerScreen(
         if (controlsLocked) {
             controlsVisible = true
         } else if (isLandscape) {
-            isLandscape = false
+            landscapeLocked = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             handleClose()

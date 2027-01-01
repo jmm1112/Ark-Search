@@ -541,4 +541,29 @@ class SettingsHubTest {
         assertEquals(SettingsCategory.PRIVACY_SECURITY, proxyEntry?.category)
         assertEquals(Screen.Proxy, proxyEntry?.directScreen)
     }
+
+    @Test
+    fun newlyLinkedSettingsSearchEntriesResolveCorrectly() {
+        val index = buildSettingsSearchIndex()
+
+        val privateAgent = filterSettingsSearch(index, "allow in private tabs")
+            .firstOrNull { it.englishTitle == "Allow in private tabs" }
+        assertEquals(SettingsCategory.AI, privateAgent?.category)
+        assertEquals("ai_section_controls", privateAgent?.targetKey)
+
+        val readAll = filterSettingsSearch(index, "read all pages")
+            .firstOrNull { it.englishTitle == "Read all pages before writing" }
+        assertEquals(SettingsCategory.AI, readAll?.category)
+        assertEquals(Screen.Ai, readAll?.directScreen)
+
+        val fireAsk = filterSettingsSearch(index, "ask to fireproof")
+            .firstOrNull { it.englishTitle == "Ask to fireproof after signing in" }
+        assertEquals(SettingsCategory.PRIVACY_SECURITY, fireAsk?.category)
+        assertEquals("priv_forget", fireAsk?.targetKey)
+
+        val historySuggestions = filterSettingsSearch(index, "search suggestions from history")
+            .firstOrNull { it.englishTitle == "Search suggestions from history" }
+        assertEquals(SettingsCategory.DATA_SYNC, historySuggestions?.category)
+        assertEquals(Screen.History, historySuggestions?.directScreen)
+    }
 }

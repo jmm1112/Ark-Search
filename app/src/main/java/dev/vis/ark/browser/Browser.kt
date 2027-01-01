@@ -207,6 +207,13 @@ object Browser {
 
     /** True while PageCapture is scrolling a tab so toolbar height stays locked during stitch capture. */
     @Volatile var capturingPage = false
+    @Volatile private var suppressScrollUntilMs = 0L
+
+    /** Briefly ignores scroll-driven auto-hide changes after dynamic toolbar height transitions to prevent bounce. */
+    fun suppressAutoHideBriefly(ms: Long = 260L) {
+        suppressScrollUntilMs = android.os.SystemClock.uptimeMillis() + ms
+        scrollRun = 0
+    }
 
     fun showBar() { barHidden = false; scrollRun = 0 }
 
@@ -218,6 +225,11 @@ object Browser {
         if (capturingPage) return
         if (t.id != currentId) return
         if (scrollTab != t.id) { scrollTab = t.id; scrollLast = y; scrollRun = 0; return }
+        if (android.os.SystemClock.uptimeMillis() < suppressScrollUntilMs) {
+            scrollLast = y
+            scrollRun = 0
+            return
+        }
         val dy = y - scrollLast
         scrollLast = y
         if (dy == 0) return
@@ -1065,7 +1077,7 @@ object Browser {
         main.removeCallbacks(backgroundSleeper)
         // The page in front lost its process while Ark was away: bring it back now.
         current?.let { t -> if (t.session == null && !t.isShowingBrowseAi) { whenOpen(t, ensureSession(t)); viewEpoch++ } }
-        dimmed?.let { s -> if (s.isOpen && current?.session === s) { s.setActive(true); viewEpoch++ } }
+        dimmed?.let { s -> if (s.isOpen && current?.session === s) s.setActive(true) }
         dimmed = null
         main.removeCallbacks(sleeper)
         main.postDelayed(sleeper, MINUTE)

@@ -1050,7 +1050,11 @@ fun BlankHome(
         val activity = c as? android.app.Activity
         val before = activity?.requestedOrientation
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
+        onDispose {
+            if (activity != null && before != null && activity.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
+                activity.requestedOrientation = before
+            }
+        }
     }
     val dark = isAppDark()
     val cs = MaterialTheme.colorScheme
