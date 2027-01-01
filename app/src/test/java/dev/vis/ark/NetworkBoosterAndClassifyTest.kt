@@ -166,5 +166,25 @@ class NetworkBoosterAndClassifyTest {
         assertEquals("0 B/s", NetworkBooster.formatRateShort(0L))
         assertEquals("512 KB/s", NetworkBooster.formatRateShort(512L * 1024L))
         assertEquals("2.5 MB/s", NetworkBooster.formatRateShort((2.5 * 1024 * 1024).toLong()))
+        assertEquals("1.25 GB/s", NetworkBooster.formatRateShort((1.25 * 1024 * 1024 * 1024).toLong()))
+
+        assertEquals("0.00" to "MB/s", NetworkBooster.formatRateMbOrGb(0L))
+        assertEquals("5.50" to "MB/s", NetworkBooster.formatRateMbOrGb((5.5 * 1024 * 1024).toLong()))
+        assertEquals("1.50" to "GB/s", NetworkBooster.formatRateMbOrGb((1.5 * 1024 * 1024 * 1024).toLong()))
+
+        val agg = NetworkBooster.aggregateLiveSpeeds(
+            listOf(
+                listOf(
+                    NetworkBooster.LinkSpeed(NetworkBooster.LinkKind.WIFI, 2_000_000L),
+                    NetworkBooster.LinkSpeed(NetworkBooster.LinkKind.CELLULAR, 1_000_000L),
+                ),
+                listOf(
+                    NetworkBooster.LinkSpeed(NetworkBooster.LinkKind.WIFI, 3_000_000L),
+                ),
+            ),
+        )
+        assertEquals(5_000_000L, agg[NetworkBooster.LinkKind.WIFI])
+        assertEquals(1_000_000L, agg[NetworkBooster.LinkKind.CELLULAR])
+        assertEquals(null, agg[NetworkBooster.LinkKind.ETHERNET])
     }
 }

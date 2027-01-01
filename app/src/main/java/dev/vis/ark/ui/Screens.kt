@@ -2938,6 +2938,14 @@ fun DownloadsScreen(
                 }
             }
 
+            item(key = "network_speed_hero") {
+                DownloadsNetworkHeroCard(
+                    activeDownloads = active,
+                    onClick = onOpenDownloadSettings,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                )
+            }
+
             if (visibleActive.isNotEmpty()) {
                 item(key = "active_header") {
                     SectionLabel("In progress".t, Modifier.testTag("downloads_in_progress_header"))
@@ -3026,6 +3034,8 @@ fun DownloadsScreen(
                                                     "${linkSpeed.kind.label.t} ${dev.vis.ark.net.NetworkBooster.formatRateShort(linkSpeed.bytesPerSec)}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                                 )
                                             }
@@ -3463,5 +3473,274 @@ private fun DownloadSavedRow(
         }
     }
 }
+
+@Composable
+private fun DownloadsNetworkHeroCard(
+    activeDownloads: List<Downloads.Active>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        dev.vis.ark.net.NetworkBooster.init(ctx)
+    }
+
+    val linkKindsSnap = dev.vis.ark.net.NetworkBooster.activeLinkKindsSnapshot
+    val splitSpeedsMap = dev.vis.ark.net.NetworkBooster.liveSplitSpeeds
+    val boostedTotals = dev.vis.ark.net.NetworkBooster.aggregateLiveSpeeds(splitSpeedsMap.values)
+
+    val unboostedRate = activeDownloads
+        .filter { it.state == Downloads.State.Running && it.id !in splitSpeedsMap }
+        .sumOf { it.rate.coerceAtLeast(0L) }
+    val primaryKind = dev.vis.ark.net.NetworkBooster.primaryLinkKind()
+
+    val wifiBps = (boostedTotals[dev.vis.ark.net.NetworkBooster.LinkKind.WIFI] ?: 0L) +
+        if (primaryKind == dev.vis.ark.net.NetworkBooster.LinkKind.WIFI) unboostedRate else 0L
+    val mobileBps = (boostedTotals[dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR] ?: 0L) +
+        if (primaryKind == dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR) unboostedRate else 0L
+    val ethernetBps = (boostedTotals[dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET] ?: 0L) +
+        if (primaryKind == dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET) unboostedRate else 0L
+
+    // Show status pills conditionally: ONLY networks currently connected or actively transferring
+    val activeKinds = buildList {
+        if (linkKindsSnap[dev.vis.ark.net.NetworkBooster.LinkKind.WIFI] == true || wifiBps > 0L) {
+            add(dev.vis.ark.net.NetworkBooster.LinkKind.WIFI)
+        }
+        if (linkKindsSnap[dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR] == true || mobileBps > 0L) {
+            add(dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR)
+        }
+        if (linkKindsSnap[dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET] == true || ethernetBps > 0L) {
+            add(dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET)
+        }
+    }
+
+    val (wifiVal, wifiUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(wifiBps)
+    val (mobileVal, mobileUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(mobileBps)
+    val (ethVal, ethUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(ethernetBps)
+    val boosterEnabled = Prefs.netBoostEnabled
+
+    val inGlass = LocalInGlass.current
+    val heroGradient = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(
+            cs.primaryContainer.copy(alpha = if (inGlass) 0.42f else 0.85f),
+            cs.tertiaryContainer.copy(alpha = if (inGlass) 0.28f else 0.55f),
+            cs.surfaceContainerHigh.glassy,
+        ),
+    )
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(rd(28.dp)),
+        color = cs.surfaceContainerHigh.glassy,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("downloads_network_hero_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(heroGradient)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = cs.surface.copy(alpha = 0.68f).glassy,
+                        contentColor = if (boosterEnabled) cs.primary else cs.onSurfaceVariant,
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            MIcon(
+                                if (boosterEnabled) Sym.Bolt else Sym.Public,
+                                null,
+                                Modifier.size(18.dp),
+                                tint = if (boosterEnabled) cs.primary else cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    FitText(
+                        text = if (boosterEnabled) "Network booster".t else "Live speed".t,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        ),
+                        min = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MIcon(
+                        Sym.Settings,
+                        "Download settings".t,
+                        Modifier.size(18.dp),
+                        tint = cs.onSurfaceVariant,
+                    )
+                }
+                if (activeKinds.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        activeKinds.forEach { kind ->
+                            val transferring = when (kind) {
+                                dev.vis.ark.net.NetworkBooster.LinkKind.WIFI -> wifiBps > 0L
+                                dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR -> mobileBps > 0L
+                                dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET -> ethernetBps > 0L
+                                else -> false
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (transferring) cs.primary else cs.surface.copy(alpha = 0.72f).glassy,
+                                contentColor = if (transferring) cs.onPrimary else cs.onSurface,
+                                modifier = Modifier.testTag("downloads_hero_pill_${kind.id}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (transferring) cs.onPrimary else cs.primary),
+                                    )
+                                    Text(
+                                        kind.label.t,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                NetworkSpeedMetricTile(
+                    label = "Wi‑Fi".t,
+                    value = wifiVal,
+                    unit = wifiUnit,
+                    active = wifiBps > 0L,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("downloads_hero_speed_wifi"),
+                )
+                NetworkSpeedMetricTile(
+                    label = "Mobile".t,
+                    value = mobileVal,
+                    unit = mobileUnit,
+                    active = mobileBps > 0L,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("downloads_hero_speed_mobile"),
+                )
+            }
+
+            if (ethernetBps > 0L || dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET in activeKinds) {
+                Surface(
+                    shape = CircleShape,
+                    color = cs.surface.copy(alpha = 0.6f).glassy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("downloads_hero_speed_ethernet"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        FitText(
+                            text = "Ethernet".t,
+                            style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant),
+                            min = 10.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "$ethVal $ethUnit",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (ethernetBps > 0L) cs.primary else cs.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkSpeedMetricTile(
+    label: String,
+    value: String,
+    unit: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(rd(20.dp)),
+        color = cs.surface.copy(alpha = if (active) 0.82f else 0.56f).glassy,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            FitText(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant),
+                min = 10.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FitText(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) cs.primary else cs.onSurface,
+                    ),
+                    min = 13.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+        }
+    }
+}
+
 
 

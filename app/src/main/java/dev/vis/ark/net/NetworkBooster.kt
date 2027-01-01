@@ -155,13 +155,41 @@ object NetworkBooster {
 
     fun isIpLockError(httpCode: Int?): Boolean = httpCode in setOf(401, 403, 416, 429)
 
+    private const val BYTES_PER_GB = 1024L * 1024L * 1024L
+    private const val BYTES_PER_MB = 1024L * 1024L
+
     fun formatRateShort(bytesPerSec: Long): String {
         val b = bytesPerSec.coerceAtLeast(0L)
         return when {
-            b >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", b / (1024.0 * 1024.0))
+            b >= BYTES_PER_GB -> String.format(Locale.US, "%.2f GB/s", b / BYTES_PER_GB.toDouble())
+            b >= BYTES_PER_MB -> String.format(Locale.US, "%.1f MB/s", b / BYTES_PER_MB.toDouble())
             b >= 1024L -> String.format(Locale.US, "%.0f KB/s", b / 1024.0)
             else -> "${b} B/s"
         }
+    }
+
+    /** Formats a transfer speed strictly in MB/s or GB/s as (value, unit) for large hero readouts. */
+    fun formatRateMbOrGb(bytesPerSec: Long): Pair<String, String> {
+        val b = bytesPerSec.coerceAtLeast(0L)
+        return if (b >= BYTES_PER_GB) {
+            String.format(Locale.US, "%.2f", b / BYTES_PER_GB.toDouble()) to "GB/s"
+        } else {
+            String.format(Locale.US, "%.2f", b / BYTES_PER_MB.toDouble()) to "MB/s"
+        }
+    }
+
+    /** Aggregates per-link live speeds across all active boosted downloads. */
+    fun aggregateLiveSpeeds(entries: Collection<List<LinkSpeed>>): Map<LinkKind, Long> {
+        if (entries.isEmpty()) return emptyMap()
+        val totals = HashMap<LinkKind, Long>()
+        for (list in entries) {
+            for (s in list) {
+                if (s.bytesPerSec > 0L) {
+                    totals[s.kind] = (totals[s.kind] ?: 0L) + s.bytesPerSec
+                }
+            }
+        }
+        return totals
     }
 
     // ------------------------------------------------------------------ Live Android Multi-Network State
@@ -251,6 +279,17 @@ object NetworkBooster {
             if (k in present) activeLinkKindsSnapshot[k] = true
             else activeLinkKindsSnapshot.remove(k)
         }
+    }
+
+    /** Returns the currently active primary network kind (for attributing non-boosted single-link download rates). */
+    fun primaryLinkKind(): LinkKind? {
+        val cm = appContext?.getSystemService(ConnectivityManager::class.java)
+        val activeNet = cm?.activeNetwork
+        if (activeNet != null) {
+            availableNetworks[activeNet.toString()]?.kind?.let { return it }
+        }
+        return listOf(LinkKind.WIFI, LinkKind.ETHERNET, LinkKind.CELLULAR)
+            .firstOrNull { activeLinkKindsSnapshot[it] == true }
     }
 
     fun isEnabled(): Boolean = Prefs.isReady && Prefs.netBoostEnabled

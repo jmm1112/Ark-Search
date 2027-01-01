@@ -977,7 +977,6 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
             val netBoostEligibility = remember(netBoostEnabled, netBoostCapMb, netBoostBatteryGuard, netBoostUsedBytes) {
                 dev.vis.ark.net.NetworkBooster.eligibilityNow(ctx, isPrivate = false)
             }
-            val netBoostLinks = dev.vis.ark.net.NetworkBooster.activeLinkKindsSnapshot
             val usedLabel = remember(netBoostUsedBytes) {
                 android.text.format.Formatter.formatShortFileSize(ctx, netBoostUsedBytes)
             }
@@ -1026,33 +1025,6 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp),
                         ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                            ) {
-                                listOf(
-                                    dev.vis.ark.net.NetworkBooster.LinkKind.WIFI,
-                                    dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR,
-                                    dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET,
-                                ).forEach { kind ->
-                                    val available = netBoostLinks[kind] == true
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (available) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
-                                        contentColor = if (available) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                                    ) {
-                                        Text(
-                                            kind.label.t,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
-                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
