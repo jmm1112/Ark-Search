@@ -716,50 +716,30 @@ fun LoginEditorScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Ark hero header card
+                    // Ark gradient glass hero header card matching Card and Address editors
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(rd(24.dp)),
-                            color = cs.surfaceContainerHighest.glassy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
+                        val previewTitle = if (login != null) {
+                            login.host
+                        } else {
+                            origin?.let { android.net.Uri.parse(it).host }?.takeIf { it.isNotBlank() }
+                                ?: "Save a new login".t
+                        }
+                        val heroSubtitle = if (login != null) {
+                            user.trim().ifBlank { login.username.ifBlank { "(no username)".t } }
+                        } else {
+                            user.trim().ifBlank { "Stored encrypted on this device".t }
+                        }
+                        VaultEditorHeroCard(
+                            iconContent = {
                                 if (login != null) {
                                     Favicon(Net.faviconFor(login.host), login.host, 46.dp)
                                 } else {
-                                    Box(
-                                        Modifier
-                                            .size(46.dp)
-                                            .clip(MaterialShapes.Cookie6Sided.toShape())
-                                            .background(cs.primaryContainer),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        MIcon(Sym.Lock, null, tint = cs.onPrimaryContainer)
-                                    }
+                                    MIcon(Sym.Lock, null, tint = cs.onPrimaryContainer)
                                 }
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        if (login == null) "Save a new login".t else login.host,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        if (login == null) "Stored encrypted on this device".t
-                                        else login.username.ifBlank { "(no username)".t },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
+                            },
+                            title = previewTitle,
+                            subtitle = heroSubtitle,
+                        )
                     }
 
                     // Grouped fields card

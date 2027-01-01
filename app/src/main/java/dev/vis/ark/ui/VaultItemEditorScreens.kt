@@ -415,7 +415,7 @@ private fun AddressFieldGroupCard(
 }
 
 @Composable
-private fun VaultEditorHeroCard(
+internal fun VaultEditorHeroCard(
     iconContent: @Composable () -> Unit,
     title: String,
     subtitle: String,
