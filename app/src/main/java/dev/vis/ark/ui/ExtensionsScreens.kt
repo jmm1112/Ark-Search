@@ -115,6 +115,12 @@ fun ExtensionsScreen(
     isActive: Boolean = true,
 ) {
     var selectedExtensionId by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    var filter by rememberSaveable { mutableStateOf(AddonFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Addons.Found>?>(null) }
+    var searchError by remember { mutableStateOf(false) }
+    var lastSearchedQuery by remember { mutableStateOf<String?>(null) }
     val motion = MaterialTheme.motionScheme
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -144,6 +150,19 @@ fun ExtensionsScreen(
             )
         } else {
             ExtensionsHomeScreen(
+                listState = listState,
+                filter = filter,
+                onFilterChange = { filter = it },
+                query = query,
+                onQueryChange = { query = it },
+                found = found,
+                searchError = searchError,
+                lastSearchedQuery = lastSearchedQuery,
+                onSearchResult = { q, list, err ->
+                    lastSearchedQuery = q
+                    found = list
+                    searchError = err
+                },
                 onBack = onBack,
                 onOpenTab = onOpenTab,
                 onOpenDetail = {
@@ -159,6 +178,15 @@ fun ExtensionsScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ExtensionsHomeScreen(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    filter: AddonFilter,
+    onFilterChange: (AddonFilter) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    found: List<Addons.Found>?,
+    searchError: Boolean,
+    lastSearchedQuery: String?,
+    onSearchResult: (String, List<Addons.Found>?, Boolean) -> Unit,
     onBack: () -> Unit,
     onOpenTab: () -> Unit,
     onOpenDetail: (WebExtension) -> Unit,
@@ -169,17 +197,12 @@ private fun ExtensionsHomeScreen(
     var busy by remember { mutableStateOf<String?>(null) }
     var importingFile by remember { mutableStateOf(false) }
     var showLinkDialog by remember { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf(AddonFilter.ALL) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var found by remember { mutableStateOf<List<Addons.Found>?>(null) }
-    var searchError by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var dragItemIndex by remember { mutableIntStateOf(-1) }
     val itemHeights = remember { mutableStateMapOf<String, Float>() }
     val haptics = LocalHapticFeedback.current
-    val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
@@ -209,9 +232,11 @@ private fun ExtensionsHomeScreen(
 
     LaunchedEffect(Unit) { Engine.refreshExtensions() }
     LaunchedEffect(query) {
+        if (lastSearchedQuery == query && (found != null || searchError)) return@LaunchedEffect
         delay(if (query.isBlank()) 0 else 400)
-        searchError = false
-        found = runCatching { Addons.search(query) }.onFailure { searchError = true }.getOrNull()
+        var err = false
+        val result = runCatching { Addons.search(query) }.onFailure { err = true }.getOrNull()
+        onSearchResult(query, result, err)
     }
     LaunchedEffect(searchFocused, imeVisible, query, found, searchError) {
         if (searchFocused && imeVisible) {
@@ -291,8 +316,9 @@ private fun ExtensionsHomeScreen(
                     refreshing = true
                     Engine.refreshExtensions()
                     scope.launch {
-                        searchError = false
-                        found = runCatching { Addons.search(query) }.onFailure { searchError = true }.getOrNull()
+                        var err = false
+                        val result = runCatching { Addons.search(query) }.onFailure { err = true }.getOrNull()
+                        onSearchResult(query, result, err)
                         refreshing = false
                     }
                 },
@@ -446,19 +472,19 @@ private fun ExtensionsHomeScreen(
                             count = allExtensions.size,
                             selected = filter == AddonFilter.ALL,
                             testTag = "addons_filter_all",
-                        ) { filter = AddonFilter.ALL }
+                        ) { onFilterChange(AddonFilter.ALL) }
                         AddonFilterChip(
                             label = "On".t,
                             count = onCount,
                             selected = filter == AddonFilter.ON,
                             testTag = "addons_filter_on",
-                        ) { filter = AddonFilter.ON }
+                        ) { onFilterChange(AddonFilter.ON) }
                         AddonFilterChip(
                             label = "Off".t,
                             count = offCount,
                             selected = filter == AddonFilter.OFF,
                             testTag = "addons_filter_off",
-                        ) { filter = AddonFilter.OFF }
+                        ) { onFilterChange(AddonFilter.OFF) }
                     }
                 }
 
@@ -666,7 +692,7 @@ private fun ExtensionsHomeScreen(
                             .padding(top = 12.dp)
                             .testTag("extensions_userscripts_hint"),
                     ) {
-                        query = "Violentmonkey"
+                        onQueryChange("Violentmonkey")
                         scope.launch { runCatching { listState.animateScrollToItem(searchFieldIndex) } }
                     }
                 }
@@ -677,14 +703,14 @@ private fun ExtensionsHomeScreen(
             item(key = "addons_search_field") {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = onQueryChange,
                     placeholder = { Text("Search addons.mozilla.org".t, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     shape = CircleShape,
                     leadingIcon = { MIcon(Sym.Search, null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton({ query = "" }) { MIcon(Sym.Close, "Clear".t) }
+                            IconButton({ onQueryChange("") }) { MIcon(Sym.Close, "Clear".t) }
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

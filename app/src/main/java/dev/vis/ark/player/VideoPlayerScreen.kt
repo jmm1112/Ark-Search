@@ -125,6 +125,7 @@ fun VideoPlayerScreen(
     request: MediaViewerRequest,
     inPip: Boolean,
     onClose: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
@@ -196,6 +197,7 @@ fun VideoPlayerScreen(
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showOnlineSubtitleDialog by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
+    var optionsCustomizePage by remember(showOptionsSheet) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val deleteScope = rememberCoroutineScope()
 
@@ -409,15 +411,24 @@ fun VideoPlayerScreen(
         hideNonce++
     }
 
-    BackHandler(enabled = !showOptionsSheet) {
-        if (controlsLocked) {
-            controlsVisible = true
-        } else if (isLandscape) {
-            landscapeLocked = false
-            savedOrientationLandscape = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            handleClose()
+    BackHandler(enabled = isActive && !inPip) {
+        when {
+            showOptionsSheet && optionsCustomizePage -> optionsCustomizePage = false
+            showOptionsSheet -> {
+                showOptionsSheet = false
+                hideNonce++
+            }
+            controlsLocked -> {
+                controlsVisible = true
+                hideNonce++
+                showHud(null, "Unlock controls".t)
+            }
+            isLandscape -> {
+                landscapeLocked = false
+                savedOrientationLandscape = false
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            else -> handleClose()
         }
     }
 
@@ -1130,6 +1141,8 @@ fun VideoPlayerScreen(
             if (!inPip) {
                 VideoOptionsDrawer(
                     visible = showOptionsSheet,
+                    customizePage = optionsCustomizePage,
+                    onCustomizePageChange = { optionsCustomizePage = it },
                     item = currentItem,
                     videoWidth = videoWidth,
                     videoHeight = videoHeight,

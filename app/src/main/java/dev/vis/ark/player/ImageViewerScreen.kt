@@ -96,6 +96,7 @@ import kotlin.math.abs
 fun ImageViewerScreen(
     request: MediaViewerRequest,
     onClose: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -130,7 +131,7 @@ fun ImageViewerScreen(
         exifInfo = currentItem?.let { ArkMediaViewer.extractImageExif(ctx, it.uri) }
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler(enabled = isActive, onBack = onClose)
 
     val dark = isAppDark()
     val viewerBg = if (dark && Prefs.oled) Color.Black else cs.background

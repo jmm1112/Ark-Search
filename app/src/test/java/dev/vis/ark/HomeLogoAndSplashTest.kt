@@ -100,6 +100,28 @@ class HomeLogoAndSplashTest {
                 hasOpenTabs = true,
             ),
         )
+        // Media viewer (Video, Audio, Photo) is open
+        assertFalse(
+            MainActivity.shouldMarkBackExit(
+                isChangingConfigurations = false,
+                keepActive = false,
+                leftViaUserHint = false,
+                screenInteractive = true,
+                hasOpenTabs = false,
+                hasMediaViewer = true,
+            ),
+        )
+        // Overlay screen (Downloads, Local Media, Settings, etc.) is open
+        assertFalse(
+            MainActivity.shouldMarkBackExit(
+                isChangingConfigurations = false,
+                keepActive = false,
+                leftViaUserHint = false,
+                screenInteractive = true,
+                hasOpenTabs = false,
+                hasOverlayScreen = true,
+            ),
+        )
     }
 
     @Test

@@ -3,7 +3,6 @@
 package dev.vis.ark.player
 
 import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -579,6 +578,8 @@ private data class DrawerTileSpec(
 @Composable
 internal fun VideoOptionsDrawer(
     visible: Boolean,
+    customizePage: Boolean,
+    onCustomizePageChange: (Boolean) -> Unit,
     item: PlayerItem,
     videoWidth: Int,
     videoHeight: Int,
@@ -614,13 +615,6 @@ internal fun VideoOptionsDrawer(
 ) {
     val cs = MaterialTheme.colorScheme
     val dark = isAppDark()
-    var customizePage by remember(visible) { mutableStateOf(false) }
-
-    if (visible) {
-        BackHandler {
-            if (customizePage) customizePage = false else onDismiss()
-        }
-    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -867,7 +861,7 @@ internal fun VideoOptionsDrawer(
                                         shape = segmentShape(0, footerCount),
                                     )
                                     Surface(
-                                        onClick = { customizePage = true },
+                                        onClick = { onCustomizePageChange(true) },
                                         shape = segmentShape(1, footerCount),
                                         color = cs.surfaceContainerHighest.glassy,
                                         modifier = Modifier
@@ -949,7 +943,7 @@ internal fun VideoOptionsDrawer(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     IconButton(
-                                        onClick = { customizePage = false },
+                                        onClick = { onCustomizePageChange(false) },
                                         modifier = Modifier.testTag("video_customize_back_button"),
                                     ) {
                                         MIcon(Sym.ArrowBack, "Back".t, tint = cs.onSurface)

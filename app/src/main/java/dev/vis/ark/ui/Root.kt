@@ -137,7 +137,9 @@ internal fun shouldRootInterceptBack(
     sdkInt: Int,
     tabBrowseAiCanFlipToSearch: Boolean = false,
     hasPrivateLock: Boolean = false,
-): Boolean = hasSheet ||
+    hasMediaViewer: Boolean = false,
+): Boolean = hasMediaViewer ||
+    hasSheet ||
     hasOverlayScreen ||
     inSwitcher ||
     hasPrivateLock ||
@@ -526,7 +528,15 @@ fun ArkRoot(activity: MainActivity) {
     // Fresh launch or launcher re-open / no tabs: open straight into search like Arc when Auto-open keyboard is enabled.
     // Never interferes with external links/intents, custom homepages, or switching back while tabs are open.
     LaunchedEffect(MainActivity.autoSearchTrigger) {
-        if (MainActivity.autoSearchTrigger > 0 && Prefs.autoOpenKeyboard && Browser.tabs.isEmpty() && sheet == null && homepageUrl() == null && !MainActivity.launchedWithLink) {
+        if (MainActivity.autoSearchTrigger > 0 &&
+            Prefs.autoOpenKeyboard &&
+            Browser.tabs.isEmpty() &&
+            sheet == null &&
+            homepageUrl() == null &&
+            !MainActivity.launchedWithLink &&
+            dev.vis.ark.player.ArkMediaViewer.current == null &&
+            topScreen == Screen.None
+        ) {
             sheet = Sheet.Search()
         }
         MainActivity.freshLaunch = false
@@ -997,6 +1007,7 @@ fun ArkRoot(activity: MainActivity) {
         sdkInt = android.os.Build.VERSION.SDK_INT,
         tabBrowseAiCanFlipToSearch = tab != null && tab.isShowingBrowseAi && tab.session != null,
         hasPrivateLock = privateTabLocked,
+        hasMediaViewer = mediaViewer != null,
     )
     BackHandler(enabled = handover || interceptBack || dev.vis.ark.browser.ScrollCaptureSession.active) {
         val t = Browser.current
@@ -1016,6 +1027,7 @@ fun ArkRoot(activity: MainActivity) {
             return@BackHandler
         }
         when {
+            mediaViewer != null -> dev.vis.ark.player.ArkMediaViewer.close()
             voiceRequest != null -> voiceRequest = null
             sheet != null -> sheet = null
             topScreen != Screen.None -> {
@@ -1051,7 +1063,13 @@ fun ArkRoot(activity: MainActivity) {
     // Resizing SurfaceView during keyboard open/close exposes blank gaps and forces out-of-process buffer
     // reallocations that visibly flicker; instead, FindBar/LoginBar ride in a sibling imePadding overlay
     // and content.js gently scrolls/lifts any obscured bottom-most webpage input.
-    val hasOverlayOrSwitcher = switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || voiceRequest != null || addonPanel != null
+    val hasOverlayOrSwitcher = mediaViewer != null || switcher || privateTabLocked || topScreen != Screen.None || showingBrowseAiTab || voiceRequest != null || addonPanel != null
+    SideEffect {
+        MainActivity.hasOverlayScreenOpen = topScreen != Screen.None || switcher || privateTabLocked || voiceRequest != null || addonPanel != null
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { MainActivity.hasOverlayScreenOpen = false }
+    }
     val imeActiveState = remember { mutableStateOf(false) }
     var suppressRootImeUntilHidden by remember { mutableStateOf(false) }
     LaunchedEffect(sheet != null || hasOverlayOrSwitcher, imeActiveState.value) {
@@ -1615,7 +1633,7 @@ fun ArkRoot(activity: MainActivity) {
                             startPrivate = s.private,
                             newTab = s.newTab,
                             openId = s.openId,
-                            isVisible = sheet is Sheet.Search,
+                            isVisible = sheet is Sheet.Search && mediaViewer == null,
                             startAgent = s.startAgent,
                             onDone = { sheet = null },
                             onBrowse = { q, priv ->

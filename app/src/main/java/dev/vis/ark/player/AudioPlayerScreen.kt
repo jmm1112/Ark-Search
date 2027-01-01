@@ -98,6 +98,7 @@ import dev.vis.ark.ui.isAppDark
 fun AudioPlayerScreen(
     request: MediaViewerRequest,
     onCollapse: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -168,7 +169,7 @@ fun AudioPlayerScreen(
         0f
     }
 
-    BackHandler(onBack = onCollapse)
+    BackHandler(enabled = isActive, onBack = onCollapse)
 
     val screenBg = if (dark && Prefs.oled) Color.Black else cs.background
     val playerGlass = glassOn()

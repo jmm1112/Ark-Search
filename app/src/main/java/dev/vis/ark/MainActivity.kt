@@ -79,14 +79,30 @@ class MainActivity : ComponentActivity(), Host {
         var exitedViaBack = false
         /** Deferred auto-search request when resuming into App Lock screen; fired after successful unlock. */
         var pendingAutoSearchOnUnlock = false
+        /** True while an in-app full-screen overlay (Downloads, Local Media, Settings, switcher, etc.) is active. */
+        @Volatile var hasOverlayScreenOpen = false
+
+        internal fun shouldTriggerAutoSearch(
+            hasOpenTabs: Boolean,
+            hasMediaViewer: Boolean,
+            hasOverlayScreen: Boolean,
+        ): Boolean = !hasOpenTabs && !hasMediaViewer && !hasOverlayScreen
 
         fun triggerAutoSearchIfEligible() {
-            if (dev.vis.ark.browser.Browser.tabs.isEmpty()) {
+            val hasMediaViewer = dev.vis.ark.player.ArkMediaViewer.current != null
+            if (shouldTriggerAutoSearch(
+                    hasOpenTabs = dev.vis.ark.browser.Browser.tabs.isNotEmpty(),
+                    hasMediaViewer = hasMediaViewer,
+                    hasOverlayScreen = hasOverlayScreenOpen,
+                )
+            ) {
                 if (locked) {
                     pendingAutoSearchOnUnlock = true
                 } else {
                     autoSearchTrigger++
                 }
+            } else {
+                pendingAutoSearchOnUnlock = false
             }
         }
 
@@ -96,7 +112,15 @@ class MainActivity : ComponentActivity(), Host {
             leftViaUserHint: Boolean,
             screenInteractive: Boolean,
             hasOpenTabs: Boolean,
-        ): Boolean = !isChangingConfigurations && !keepActive && !leftViaUserHint && screenInteractive && !hasOpenTabs
+            hasMediaViewer: Boolean = false,
+            hasOverlayScreen: Boolean = false,
+        ): Boolean = !isChangingConfigurations &&
+            !keepActive &&
+            !leftViaUserHint &&
+            screenInteractive &&
+            !hasOpenTabs &&
+            !hasMediaViewer &&
+            !hasOverlayScreen
 
         private val LINK_ACTIONS = setOf(Intent.ACTION_VIEW, Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH, Intent.ACTION_SEND, Intent.ACTION_PROCESS_TEXT)
         private val SEARCH_OR_SHORTCUT_ACTIONS = setOf(Intent.ACTION_ASSIST, ACTION_NEW_TAB, ACTION_NEW_PRIVATE, ACTION_WEB_NOTIFICATION, ACTION_DOWNLOADS, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_AUDIO_PLAYER, ACTION_OPEN_VIDEO_PLAYER, dev.vis.ark.update.Updater.ACTION_SHOW, dev.vis.ark.update.Updater.ACTION_DOWNLOAD_FROM_NOTIFY)
@@ -568,6 +592,8 @@ class MainActivity : ComponentActivity(), Host {
                     leftViaUserHint = leftViaUserHint,
                     screenInteractive = screenInteractive,
                     hasOpenTabs = Browser.tabs.isNotEmpty(),
+                    hasMediaViewer = dev.vis.ark.player.ArkMediaViewer.current != null,
+                    hasOverlayScreen = hasOverlayScreenOpen,
                 )
             ) {
                 exitedViaBack = true

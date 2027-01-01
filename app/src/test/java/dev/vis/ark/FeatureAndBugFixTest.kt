@@ -403,10 +403,25 @@ class FeatureAndBugFixTest {
         MainActivity.triggerAutoSearchIfEligible()
         assertEquals(1, MainActivity.autoSearchTrigger) // unchanged
 
+        // 4. If an overlay screen (Downloads, Local Media, etc.) is open, auto-search must not fire
+        dev.vis.ark.browser.Browser.tabs.clear()
+        MainActivity.hasOverlayScreenOpen = true
+        MainActivity.pendingAutoSearchOnUnlock = true
+        MainActivity.triggerAutoSearchIfEligible()
+        assertEquals(1, MainActivity.autoSearchTrigger)
+        assertFalse(MainActivity.pendingAutoSearchOnUnlock)
+
+        // 5. Pure policy guard blocks auto-search while a media viewer or overlay is open
+        assertTrue(MainActivity.shouldTriggerAutoSearch(hasOpenTabs = false, hasMediaViewer = false, hasOverlayScreen = false))
+        assertFalse(MainActivity.shouldTriggerAutoSearch(hasOpenTabs = false, hasMediaViewer = true, hasOverlayScreen = false))
+        assertFalse(MainActivity.shouldTriggerAutoSearch(hasOpenTabs = false, hasMediaViewer = false, hasOverlayScreen = true))
+
         // Cleanup
         dev.vis.ark.browser.Browser.tabs.clear()
+        MainActivity.hasOverlayScreenOpen = false
         MainActivity.autoSearchTrigger = 0
         MainActivity.exitedViaBack = false
+        MainActivity.pendingAutoSearchOnUnlock = false
     }
 
     // ------------------------------------------------------------------ 13. Pre-release Data-Preservation & Correctness Fixes

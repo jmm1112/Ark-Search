@@ -918,6 +918,24 @@ class AppSecurityAndSettingsTest {
                 sdkInt = 35,
             ),
         )
+        // Open media viewer (Video, Audio, Photo) must always be intercepted even with no tabs or overlay underneath.
+        assertTrue(
+            dev.vis.ark.ui.shouldRootInterceptBack(
+                hasSheet = false,
+                hasOverlayScreen = false,
+                inSwitcher = false,
+                isFinding = false,
+                isFullscreen = false,
+                hasTab = false,
+                tabPicking = false,
+                tabReader = false,
+                tabOfferEditFailed = false,
+                tabCanBack = false,
+                tabHasParentInTabs = false,
+                sdkInt = 35,
+                hasMediaViewer = true,
+            ),
+        )
     }
 
     @Test
