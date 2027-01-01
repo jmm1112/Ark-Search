@@ -2542,19 +2542,20 @@ fun DownloadsScreen(
         BackHandler { selectedIds.clear() }
     }
 
-    val categoryCounts = remember(allItems.size, allItems.hashCode()) {
+    val itemsSnapshot = allItems.toList()
+    val categoryCounts = remember(itemsSnapshot) {
         val counts = HashMap<Downloads.Category, Int>()
-        counts[Downloads.Category.All] = allItems.size
-        allItems.forEach { item ->
+        counts[Downloads.Category.All] = itemsSnapshot.size
+        itemsSnapshot.forEach { item ->
             val cat = Downloads.classify(item.name, item.mime)
             counts[cat] = (counts[cat] ?: 0) + 1
         }
         counts
     }
 
-    val filteredItems = remember(allItems.size, allItems.hashCode(), searchQuery, selectedCategory, sortBy) {
+    val filteredItems = remember(itemsSnapshot, searchQuery, selectedCategory, sortBy) {
         val q = searchQuery.trim()
-        allItems
+        itemsSnapshot
             .filter { item ->
                 (selectedCategory == Downloads.Category.All || Downloads.classify(item.name, item.mime) == selectedCategory) &&
                     (q.isEmpty() || item.name.contains(q, ignoreCase = true) || item.source.contains(q, ignoreCase = true))
@@ -2988,9 +2989,11 @@ fun DownloadsScreen(
                                 IconButton(onClick = { Downloads.discard(activity, d) }) { MIcon(Sym.Close, "Cancel and delete".t) }
                             }
                             val showSegmentsBadge = d.segments > 1 && (d.state == Downloads.State.Running || d.state == Downloads.State.Paused || d.state == Downloads.State.Failed || d.state == Downloads.State.WaitingNetwork)
+                            val splitSpeeds = if (d.state == Downloads.State.Running) dev.vis.ark.net.NetworkBooster.liveSplitSpeeds[d.id].orEmpty() else emptyList()
+                            val showSplitBadges = splitSpeeds.size > 1
                             val showPriorityBadge = d.priority > 0 && d.state != Downloads.State.Running
                             val showSpeedBadge = d.speedLimitKbps > 0
-                            if (showSegmentsBadge || showPriorityBadge || showSpeedBadge) {
+                            if (showSegmentsBadge || showSplitBadges || showPriorityBadge || showSpeedBadge) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3010,6 +3013,22 @@ fun DownloadsScreen(
                                                 maxLines = 1,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             )
+                                        }
+                                    }
+                                    if (showSplitBadges) {
+                                        splitSpeeds.forEach { linkSpeed ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = cs.secondaryContainer,
+                                                contentColor = cs.onSecondaryContainer,
+                                            ) {
+                                                Text(
+                                                    "${linkSpeed.kind.label.t} ${dev.vis.ark.net.NetworkBooster.formatRateShort(linkSpeed.bytesPerSec)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         }
                                     }
                                     if (showPriorityBadge) {

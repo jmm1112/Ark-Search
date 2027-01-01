@@ -32,6 +32,7 @@ class ArkApp : Application() {
         HistoryStore.init(this)
         dev.vis.ark.data.AiHistoryStore.init(this)
         Net.init(this)
+        dev.vis.ark.net.NetworkBooster.init(this)
         runCatching { Engine.init(this) }
         dev.vis.ark.sync.LocalSync.init(this)
         registerScreenOffReceiver()

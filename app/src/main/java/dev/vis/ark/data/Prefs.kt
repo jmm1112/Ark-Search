@@ -305,6 +305,13 @@ object Prefs {
     var downloadLastPromptedClip by Pref("downloadLastPromptedClip", "")  // device-local last prompted clipboard URL
     var downloadShowLocalMediaIcon by Pref("downloadShowLocalMediaIcon", false) // show Local media shortcut icon in Downloads top bar
     var downloadShowLinkPlaylistIcon by Pref("downloadShowLinkPlaylistIcon", false) // show Link & playlist shortcut icon in Downloads top bar
+    var netBoostEnabled by Pref("netBoostEnabled", false)                // opt-in multi-network booster (Wi-Fi + Mobile + Ethernet)
+    var netBoostCapMb by Pref("netBoostCapMb", 500)                      // daily mobile data boost cap: 250, 500, 1024, 0 = Unlimited
+    var netBoostBatteryGuard by Pref("netBoostBatteryGuard", true)       // pause boosting below 15% unplugged or when device is warm
+    var netBoostPauseInPrivate by Pref("netBoostPauseInPrivate", true)   // avoid dual-IP routing for private tabs/downloads
+    var netBoostSmartRace by Pref("netBoostSmartRace", true)             // Happy-Eyeballs racing & dead-Wi-Fi failover for Ark requests
+    var netBoostDailyDate by Pref("netBoostDailyDate", "")               // device-local YYYY-MM-DD for mobile cap accounting
+    var netBoostDailyUsedBytes by Pref("netBoostDailyUsedBytes", 0L)     // device-local daily boosted mobile bytes
     var mediaSnifferEnabled by Pref("mediaSnifferEnabled", true)         // passive background video/audio/image detection per tab
     var mediaYtdlpEnabled by Pref("mediaYtdlpEnabled", true)             // bundled yt-dlp extractor for streaming & obfuscated sites
     var mediaYtdlpNightly by Pref("mediaYtdlpNightly", true)             // true = nightly update channel, false = stable
@@ -377,7 +384,7 @@ object Prefs {
         "syncSettingsKeyTimestamps", "syncDomainRuleMeta", "syncSiteLookMeta", "syncZoomMeta", "syncHiddenMeta", "syncAddonsState",
         "syncPersistedState", "syncEmail", "syncLoginMigrationEmail", "pinsDirty", "savedDirty",
         "lastBackupAt", "lastBackupChanges", "backupReminderDismissedAt", "themeRestartPending",
-        "fireTouched", "webapps", "splashStyle",
+        "fireTouched", "webapps", "splashStyle", "netBoostDailyDate", "netBoostDailyUsedBytes",
     )
 
     internal fun isNonPortableKey(key: String): Boolean =

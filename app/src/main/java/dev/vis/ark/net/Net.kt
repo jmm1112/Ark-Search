@@ -31,14 +31,13 @@ object Net {
     private const val UA = "ArkBrowser/1.0 (Android; open-source personal browser)"
 
     suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 10000
-        c.setRequestProperty("User-Agent", UA)
-        c.setRequestProperty("Accept", "application/json")
-        try {
-            if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
-            c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
+        NetworkBooster.getRacing(
+            url = url,
+            userAgent = UA,
+            accept = "application/json",
+            connectTimeoutMs = 8000,
+            readTimeoutMs = 10000,
+        )
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

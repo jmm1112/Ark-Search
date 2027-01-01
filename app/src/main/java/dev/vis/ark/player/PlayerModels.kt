@@ -122,13 +122,18 @@ object PlayerUtils {
     fun classifyViewerKind(name: String, mime: String): MediaViewerKind? {
         val m = mime.substringBefore(';').trim().lowercase()
         val ext = name.substringAfterLast('.', "").trim().lowercase()
-        if (m.startsWith("video/")) return MediaViewerKind.VIDEO
-        if (m.startsWith("audio/")) return MediaViewerKind.AUDIO
-        if (m.startsWith("image/") && m != "image/svg+xml") return MediaViewerKind.IMAGE
+        if (ext == "svg" || ext == "ico") return null
+        // Check explicit file extensions first so a mislabeled MIME (e.g. video/mp4 on .png) never
+        // places images inside Videos or opens them in the Video Player.
+        when (ext) {
+            in IMAGE_EXTS -> return MediaViewerKind.IMAGE
+            in AUDIO_EXTS -> return MediaViewerKind.AUDIO
+            in VIDEO_EXTS -> return MediaViewerKind.VIDEO
+        }
         return when {
-            ext in VIDEO_EXTS -> MediaViewerKind.VIDEO
-            ext in AUDIO_EXTS -> MediaViewerKind.AUDIO
-            ext in IMAGE_EXTS -> MediaViewerKind.IMAGE
+            m.startsWith("image/") && m != "image/svg+xml" && m != "image/x-icon" -> MediaViewerKind.IMAGE
+            m.startsWith("audio/") -> MediaViewerKind.AUDIO
+            m.startsWith("video/") -> MediaViewerKind.VIDEO
             else -> null
         }
     }

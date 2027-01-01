@@ -798,9 +798,12 @@ object MediaAnalyzer {
                         )
                     }
                 }
-                mime.startsWith("image/") || lowPath.endsWith(".jpg") || lowPath.endsWith(".jpeg") ||
-                    lowPath.endsWith(".png") || lowPath.endsWith(".webp") || lowPath.endsWith(".gif") || lowPath.endsWith(".avif") -> {
-                    val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "jpg")
+                mime.startsWith("image/") ||
+                    evt.dispositionName.substringAfterLast('.', "").lowercase(Locale.ROOT) in SHARED_IMAGE_EXTS ||
+                    lowPath.substringAfterLast('.', "").lowercase(Locale.ROOT) in SHARED_IMAGE_EXTS ||
+                    Regex("[?&](format|fm|ext)=(png|jpg|jpeg|webp|gif|avif)(&|$)", RegexOption.IGNORE_CASE).containsMatchIn(u) -> {
+                    val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "png")
+                    val safeMime = if (mime.startsWith("image/")) mime else inferMimeFromName("img.$ext")
                     images += MediaOption(
                         id = "net_i_${u.hashCode()}",
                         url = u,
@@ -809,7 +812,7 @@ object MediaAnalyzer {
                         title = guessTitleFromUrl(u, "image"),
                         qualityLabel = ext.uppercase(Locale.ROOT),
                         ext = ext,
-                        mime = mime.ifBlank { inferMimeFromName("img.$ext") },
+                        mime = safeMime,
                         sizeBytes = evt.sizeBytes,
                         hasVideo = false,
                         hasAudio = false,
@@ -818,11 +821,18 @@ object MediaAnalyzer {
                     )
                 }
                 else -> {
-                    // Direct video (.mp4, .webm, .mkv, .mov) — skip adaptive byte-range chunks (e.g. YouTube videoplayback)
-                    if (!isAdaptiveChunkUrl(u) && u.startsWith("http")) {
+                    val dispExt = evt.dispositionName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val pathExt = lowPath.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val isExplicitVideo = mime.startsWith("video/") ||
+                        pathExt in SHARED_VIDEO_EXTS ||
+                        dispExt in SHARED_VIDEO_EXTS ||
+                        u.contains("mime=video", true)
+                    // Only accept genuine video streams/files; never dump unknown or image responses into Videos.
+                    if (isExplicitVideo && !isAdaptiveChunkUrl(u) && u.startsWith("http")) {
                         val ext = extFromUrlOrMime(evt.dispositionName.ifBlank { u }, mime, "mp4")
                         val inferredH = YtdlpEngine.inferHeightFromHint(evt.dispositionName.ifBlank { u })
                         val dispTitle = evt.dispositionName.substringBeforeLast('.').takeIf { it.isNotBlank() }
+                        val safeMime = if (mime.startsWith("video/")) mime else inferMimeFromName("v.$ext")
                         videos += MediaOption(
                             id = "net_v_${u.hashCode()}",
                             url = u,
@@ -832,7 +842,7 @@ object MediaAnalyzer {
                             qualityLabel = if (inferredH > 0) "${inferredH}p" else "${ext.uppercase(Locale.ROOT)} · Original",
                             qualityHeight = inferredH,
                             ext = ext,
-                            mime = mime.ifBlank { inferMimeFromName("v.$ext") },
+                            mime = safeMime,
                             sizeBytes = evt.sizeBytes,
                             durationSec = domDurationSec,
                             height = inferredH,

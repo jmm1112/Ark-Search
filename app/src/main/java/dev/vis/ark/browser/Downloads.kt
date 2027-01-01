@@ -311,11 +311,14 @@ object Downloads {
         val arr = runCatching { JSONArray(Prefs.getString("downloads") ?: "[]") }.getOrDefault(JSONArray())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val itemName = o.getString("name")
+            val rawMime = o.optString("mime")
+            val fixedMime = resolveOpenMimeType(itemName, rawMime)
             items += Item(
                 o.getLong("id"),
-                o.getString("name"),
+                itemName,
                 o.getString("uri"),
-                o.optString("mime"),
+                if (fixedMime == "*/*") rawMime else fixedMime,
                 o.optLong("size"),
                 o.optLong("time"),
                 o.optString("source"),
@@ -347,11 +350,14 @@ object Downloads {
                 savedChunkManifest != null -> savedChunkManifest.totalWritten
                 else -> o.optLong("written").takeIf { it > 0L && (o.optBoolean("hasChunks", false) || o.optInt("segmentsTotal", 0) > 0) } ?: 0L
             }
+            val dName = o.getString("name")
+            val dRawMime = o.optString("mime")
+            val dFixedMime = resolveOpenMimeType(dName, dRawMime)
             val d = Active(
                 id = restoredId,
-                name = o.getString("name"),
+                name = dName,
                 url = o.getString("url"),
-                mime = o.optString("mime"),
+                mime = if (dFixedMime == "*/*") dRawMime else dFixedMime,
                 private = false,
                 referrer = o.optString("referrer").ifBlank { null },
                 total = restoredTotal,
@@ -473,27 +479,30 @@ object Downloads {
     // ------------------------------------------------------------------ Pure classification, safety & naming helpers
 
     fun classify(name: String, mime: String): Category {
-        val ext = name.substringAfterLast('.', "").lowercase()
+        val ext = name.substringAfterLast('.', "").trim().lowercase()
         val m = mime.substringBefore(';').trim().lowercase()
         return when {
+            ext == "epub" || m == "application/epub+zip" -> Category.Documents
+            ext in dev.vis.ark.media.SHARED_IMAGE_EXTS -> Category.Images
+            ext in dev.vis.ark.media.SHARED_VIDEO_EXTS -> Category.Videos
+            ext in dev.vis.ark.media.SHARED_AUDIO_EXTS -> Category.Audio
             ext in setOf("apk", "apks", "xapk", "aab", "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "exe", "msi", "dmg", "sh", "bin", "run", "jar") ||
                 m.contains("android.package-archive") ||
                 m.contains("zip") ||
                 m.contains("compressed") ||
                 m.contains("archive") ||
                 m.contains("x-tar") -> Category.PackagesAndArchives
-            m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "gif", "webp", "svg", "avif", "bmp", "heic", "heif", "ico") -> Category.Images
-            m.startsWith("video/") || ext in setOf("mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v") -> Category.Videos
-            m.startsWith("audio/") || ext in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "weba") -> Category.Audio
-            ext in setOf("pdf", "doc", "docx", "txt", "md", "markdown", "csv", "tsv", "xls", "xlsx", "ppt", "pptx", "rtf", "odt", "epub", "html", "htm", "json", "xml", "log", "yaml", "yml") ||
+            m.startsWith("image/") -> Category.Images
+            m.startsWith("video/") -> Category.Videos
+            m.startsWith("audio/") -> Category.Audio
+            ext in setOf("pdf", "doc", "docx", "txt", "md", "markdown", "csv", "tsv", "xls", "xlsx", "ppt", "pptx", "rtf", "odt", "html", "htm", "json", "xml", "log", "yaml", "yml", "srt", "vtt", "ass") ||
                 m.startsWith("text/") ||
                 m == "application/pdf" ||
                 m.contains("document") ||
                 m.contains("spreadsheet") ||
                 m.contains("presentation") ||
                 m == "application/json" ||
-                m == "application/xml" ||
-                m == "application/epub+zip" -> Category.Documents
+                m == "application/xml" -> Category.Documents
             else -> Category.Other
         }
     }
@@ -2096,6 +2105,18 @@ object Downloads {
         fun isStopped() = d.cancel || d.runGen != myGen
 
         thread(name = "dl-turbo-${d.id}") {
+            val boostSessionAcquired = dev.vis.ark.net.NetworkBooster.acquireSession(ctx, d.id, d.private)
+            val boostCookieHeader = if (boostSessionAcquired && d.url.startsWith("http")) {
+                runCatching {
+                    kotlinx.coroutines.runBlocking {
+                        dev.vis.ark.media.MediaRegistry.exportCookies(d.url, d.private).second
+                    }
+                }.getOrDefault("")
+            } else {
+                ""
+            }
+            val useGeckoOnly = AtomicBoolean(false)
+            try {
             val savedSoFar = existingManifest?.totalWritten ?: 0L
             if (!DownloadEngine.checkDiskSpace(ctx.cacheDir, (d.total - savedSoFar).coerceAtLeast(0L))) {
                 main.post {
@@ -2221,6 +2242,132 @@ object Downloads {
                     val curStart = chunk.start + chunkWritten
                     if (curStart > endNow) return
                     val expectedRange = curStart..endNow
+                    val boostedLink = if (boostSessionAcquired && !useGeckoOnly.get() &&
+                        dev.vis.ark.net.NetworkBooster.availableLinks(ctx, d.private, d.id).size > 1
+                    ) {
+                        dev.vis.ark.net.NetworkBooster.pickLinkForDownload(ctx, d.id, d.private)
+                    } else null
+                    if (boostedLink != null) {
+                        var conn: java.net.HttpURLConnection? = null
+                        var bytesThisTry = 0L
+                        try {
+                            conn = dev.vis.ark.net.NetworkBooster.openConnectionOn(d.url, boostedLink).apply {
+                                connectTimeout = 15_000
+                                readTimeout = 30_000
+                                instanceFollowRedirects = true
+                                setRequestProperty("Range", "bytes=${expectedRange.first}-${expectedRange.last}")
+                                setRequestProperty("Accept-Encoding", "identity")
+                                setRequestProperty("Connection", "keep-alive")
+                                setRequestProperty("User-Agent", "ArkBrowser/1.0 (Android)")
+                                val ref = d.referrer
+                                if (!ref.isNullOrBlank() && ref.startsWith("http")) {
+                                    setRequestProperty("Referer", ref)
+                                }
+                                if (boostCookieHeader.isNotBlank()) {
+                                    setRequestProperty("Cookie", boostCookieHeader)
+                                }
+                                DownloadEngine.sanitizedIfRangeHeader(d.etag, d.lastModified)?.let {
+                                    setRequestProperty("If-Range", it)
+                                }
+                            }
+                            DownloadEngine.registry.registerConnection(d.id, conn)
+                            val code = conn.responseCode
+                            if (isStopped() || failed.get()) return
+                            if (dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
+                                if (!boostedLink.isPrimary) {
+                                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                } else {
+                                    useGeckoOnly.set(true)
+                                }
+                                continue
+                            }
+                            val validHttp = isValidSegmentResponse(
+                                statusCode = code,
+                                contentRangeHeader = conn.getHeaderField("Content-Range"),
+                                contentLengthHeader = conn.getHeaderField("Content-Length"),
+                                expectedRange = expectedRange,
+                                expectedTotal = d.total,
+                            )
+                            if (!validHttp) {
+                                if (!boostedLink.isPrimary) {
+                                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                                } else {
+                                    useGeckoOnly.set(true)
+                                }
+                                continue
+                            }
+                            val inp = conn.inputStream
+                            DownloadEngine.registry.registerCloseable(d.id, inp)
+                            var lastSaveAt = System.currentTimeMillis()
+                            try {
+                                FileOutputStream(partFile, chunkWritten > 0L).use { out ->
+                                    inp.use { input ->
+                                        val buf = ByteArray(64 * 1024)
+                                        while (!isStopped() && !failed.get()) {
+                                            val liveEnd = currentChunkEnd(chunk.index)
+                                            val maxRemaining = (liveEnd - (chunk.start + chunkWritten) + 1L).coerceAtLeast(0L)
+                                            if (maxRemaining <= 0L) break
+                                            val toRead = minOf(buf.size.toLong(), maxRemaining).toInt()
+                                            val n = input.read(buf, 0, toRead)
+                                            if (n < 0) break
+                                            if (n > 0) {
+                                                DownloadEngine.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                                d.speedLimiter.acquire(n) { isStopped() || failed.get() }
+                                            }
+                                            if (isStopped() || failed.get()) break
+                                            out.write(buf, 0, n)
+                                            chunkWritten += n.toLong()
+                                            bytesThisTry += n.toLong()
+                                            totalWritten.addAndGet(n.toLong())
+                                            dev.vis.ark.net.NetworkBooster.recordLinkBytes(d.id, boostedLink, n.toLong())
+                                            updateChunkWritten(chunk.index, chunkWritten)
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastSaveAt > 1_200L) {
+                                                lastSaveAt = now
+                                                out.flush()
+                                                saveManifest()
+                                            }
+                                        }
+                                        out.flush()
+                                    }
+                                }
+                            } finally {
+                                DownloadEngine.registry.unregisterCloseable(d.id, inp)
+                            }
+                            if (d.runGen != myGen) return
+                            val finalEnd = currentChunkEnd(chunk.index)
+                            val maxLen = (finalEnd - chunk.start + 1L).coerceAtLeast(0L)
+                            if (chunkWritten > maxLen) {
+                                val diff = chunkWritten - maxLen
+                                chunkWritten = maxLen
+                                totalWritten.addAndGet(-diff)
+                                runCatching {
+                                    java.io.RandomAccessFile(partFile, "rw").use { raf -> raf.setLength(maxLen) }
+                                }
+                            }
+                            updateChunkWritten(chunk.index, chunkWritten)
+                            saveManifest()
+                            if (isStopped() || failed.get() || chunkWritten >= maxLen) return
+                            if (bytesThisTry > 0L) attempts = 0
+                            continue
+                        } catch (_: Exception) {
+                            updateChunkWritten(chunk.index, chunkWritten)
+                            saveManifest()
+                            if (isStopped() || failed.get()) return
+                            if (!boostedLink.isPrimary) {
+                                dev.vis.ark.net.NetworkBooster.markLinkIpLocked(d.id, boostedLink.kind)
+                            } else if (bytesThisTry == 0L) {
+                                useGeckoOnly.set(true)
+                            }
+                            continue
+                        } finally {
+                            conn?.let { c ->
+                                DownloadEngine.registry.unregisterConnection(d.id, c)
+                                runCatching { c.disconnect() }
+                            }
+                            dev.vis.ark.net.NetworkBooster.finishLinkAttempt(d.id, boostedLink)
+                        }
+                    }
                     val (resp, fetchErr) = awaitGeckoResponse(
                         timeoutMs = 30_000L,
                         cancelled = { isStopped() || failed.get() },
@@ -2609,6 +2756,11 @@ object Downloads {
                         DownloadService.sync(ctx)
                         pumpQueue(ctx)
                     }
+                }
+            }
+            } finally {
+                if (boostSessionAcquired) {
+                    dev.vis.ark.net.NetworkBooster.releaseSession(d.id)
                 }
             }
         }
@@ -3807,16 +3959,26 @@ object Downloads {
         val normalized = rawMime.substringBefore(';').trim().lowercase()
         // Always treat .apk as an Android package even if a CDN labelled it octet-stream or zip.
         if (ext == "apk") return "application/vnd.android.package-archive"
+        val extMime = if (ext.isNotEmpty()) {
+            KNOWN_EXTENSION_MIMES[ext] ?: mimeForExtension(ext)?.takeIf { it.isNotBlank() }?.lowercase()
+        } else {
+            null
+        }
+        // Override conflicting MIME prefixes (e.g. a .png file mislabeled video/mp4 or .epub mislabeled zip).
+        if (extMime != null) {
+            val rawPrefix = normalized.substringBefore('/')
+            val isConflict = (ext in dev.vis.ark.media.SHARED_IMAGE_EXTS && rawPrefix != "image") ||
+                (ext in dev.vis.ark.media.SHARED_VIDEO_EXTS && rawPrefix != "video") ||
+                (ext in dev.vis.ark.media.SHARED_AUDIO_EXTS && rawPrefix != "audio") ||
+                (ext == "epub" && normalized != "application/epub+zip")
+            if (isConflict) return extMime
+        }
         val isGeneric = normalized.isEmpty() ||
             normalized == "application/octet-stream" ||
             normalized == "binary/octet-stream" ||
             normalized == "*/*"
         if (!isGeneric) return normalized
-        if (ext.isNotEmpty()) {
-            KNOWN_EXTENSION_MIMES[ext]?.let { return it }
-            mimeForExtension(ext)?.takeIf { it.isNotBlank() }?.let { return it.lowercase() }
-        }
-        return "*/*"
+        return extMime ?: "*/*"
     }
 
     /** Returns true when [url] is an HTTP(S) link that can be handed off to an external download app. */

@@ -946,6 +946,50 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
+        title = "Network booster".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "network booster wifi mobile data cellular ethernet multi network combine speed boost",
+        directScreen = Screen.DownloadSettings, englishTitle = "Network booster",
+        toggle = { Prefs.netBoostEnabled },
+        onToggle = { on, ctx ->
+            Prefs.netBoostEnabled = on
+            if (on) dev.vis.ark.net.NetworkBooster.init(ctx)
+        },
+        status = {
+            if (Prefs.netBoostEnabled) {
+                dev.vis.ark.net.NetworkBooster.DataCap.fromMb(Prefs.netBoostCapMb.toLong()).label.t
+            } else {
+                ""
+            }
+        },
+    ))
+    add(SettingsSearchEntry(
+        title = "Mobile data cap".t, subtitle = "Network booster".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "network booster mobile data cap limit 250 500 1gb unlimited daily",
+        directScreen = Screen.DownloadSettings, englishTitle = "Mobile data cap",
+        status = { dev.vis.ark.net.NetworkBooster.DataCap.fromMb(Prefs.netBoostCapMb.toLong()).label.t },
+    ))
+    add(SettingsSearchEntry(
+        title = "Smart request racing".t, subtitle = "Network booster".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "network booster happy eyeballs race dead wifi failover suggestions weather",
+        directScreen = Screen.DownloadSettings, englishTitle = "Smart request racing",
+        toggle = { Prefs.netBoostSmartRace },
+        onToggle = { on, _ -> Prefs.netBoostSmartRace = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Pause in private mode".t, subtitle = "Network booster".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "network booster private incognito ip privacy pause",
+        directScreen = Screen.DownloadSettings, englishTitle = "Pause in private mode",
+        toggle = { Prefs.netBoostPauseInPrivate },
+        onToggle = { on, _ -> Prefs.netBoostPauseInPrivate = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Battery & thermal guard".t, subtitle = "Network booster".t, category = SettingsCategory.DOWNLOADS,
+        keywords = "network booster battery 15 thermal heat warm guard pause",
+        directScreen = Screen.DownloadSettings, englishTitle = "Battery & thermal guard",
+        toggle = { Prefs.netBoostBatteryGuard },
+        onToggle = { on, _ -> Prefs.netBoostBatteryGuard = on },
+    ))
+    add(SettingsSearchEntry(
         title = "Auto-retry failed on schedule".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
         keywords = "downloads retry failed schedule automatic overnight",
         directScreen = Screen.DownloadSettings, englishTitle = "Auto-retry failed on schedule",

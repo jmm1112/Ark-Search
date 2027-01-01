@@ -493,6 +493,7 @@ object MediaDownloadRunner {
             val tempDir = File(ctx.cacheDir, "media_dl_${d.id}").apply {
                 mkdirs()
             }
+            val boostSessionAcquired = dev.vis.ark.net.NetworkBooster.acquireSession(ctx, d.id, d.private)
             try {
                 if (isStaleOrCancelled() || !isActive) {
                     if (d.runGen == myGen && d.cancel) handleCancelled(ctx, d, myGen)
@@ -815,6 +816,9 @@ object MediaDownloadRunner {
                     }
                 }
             } finally {
+                if (boostSessionAcquired) {
+                    dev.vis.ark.net.NetworkBooster.releaseSession(d.id)
+                }
                 coroutineContext[Job]?.let { curJob ->
                     activeCoroutines.remove(d.id, curJob)
                     DownloadEngine.registry.unregisterJob(d.id, curJob)
@@ -1201,7 +1205,9 @@ object MediaDownloadRunner {
         cancelled: () -> Boolean = { false },
     ): ByteArray {
         if (cancelled()) throw IOException("Cancelled")
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val isPrivate = Downloads.active[downloadId]?.private == true
+        val chosenLink = dev.vis.ark.net.NetworkBooster.pickLinkForDownloadOrNull(downloadId, isPrivate)
+        val conn = dev.vis.ark.net.NetworkBooster.openConnectionOn(url, chosenLink).apply {
             connectTimeout = 15_000
             readTimeout = 25_000
             instanceFollowRedirects = true
@@ -1212,6 +1218,9 @@ object MediaDownloadRunner {
         return try {
             if (cancelled()) throw IOException("Cancelled")
             val code = conn.responseCode
+            if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
+                dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+            }
             if (code !in 200..299) throw IOException("HTTP $code")
             val inp = conn.inputStream
             DownloadEngine.registry.registerCloseable(downloadId, inp)
@@ -1225,6 +1234,7 @@ object MediaDownloadRunner {
                         if (n > 0) {
                             DownloadEngine.speedLimiter.acquire(n) { cancelled() }
                             Downloads.active[downloadId]?.speedLimiter?.acquire(n) { cancelled() }
+                            chosenLink?.let { dev.vis.ark.net.NetworkBooster.recordLinkBytes(downloadId, it, n.toLong()) }
                         }
                         if (cancelled()) break
                         out.write(buf, 0, n)
@@ -1238,6 +1248,7 @@ object MediaDownloadRunner {
         } finally {
             DownloadEngine.registry.unregisterConnection(downloadId, conn)
             runCatching { conn.disconnect() }
+            dev.vis.ark.net.NetworkBooster.finishLinkAttempt(downloadId, chosenLink)
         }
     }
 
@@ -1333,7 +1344,13 @@ object MediaDownloadRunner {
         extraHeaders: Map<String, String> = emptyMap(),
     ): HttpProbeMeta {
         fun tryProbe(method: String, withRangeZero: Boolean, sendRefAndOrigin: Boolean): HttpProbeMeta? = runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val isPrivate = Downloads.active[downloadId]?.private == true
+            val probeLink = dev.vis.ark.net.NetworkBooster.pickLinkForDownloadOrNull(downloadId, isPrivate)
+            val conn = try {
+                dev.vis.ark.net.NetworkBooster.openConnectionOn(url, probeLink)
+            } finally {
+                dev.vis.ark.net.NetworkBooster.finishLinkAttempt(downloadId, probeLink)
+            }.apply {
                 requestMethod = method
                 connectTimeout = 5_000
                 readTimeout = 5_000
@@ -1568,7 +1585,9 @@ object MediaDownloadRunner {
                                     }
                                     if (reqStart < 0L || reqEnd < reqStart) break
 
-                                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                                    val isPrivate = Downloads.active[downloadId]?.private == true
+                                    val chosenLink = dev.vis.ark.net.NetworkBooster.pickLinkForDownloadOrNull(downloadId, isPrivate)
+                                    val conn = dev.vis.ark.net.NetworkBooster.openConnectionOn(url, chosenLink).apply {
                                         connectTimeout = 15_000
                                         readTimeout = 30_000
                                         instanceFollowRedirects = true
@@ -1592,6 +1611,10 @@ object MediaDownloadRunner {
                                     try {
                                         if (cancelled() || rangeRejected.get()) break
                                         val code = conn.responseCode
+                                        if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
+                                            dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+                                            continue
+                                        }
                                         if ((code == 403 || code == 401) && sendRefAndOrigin && (referer.isNotBlank() || origin.isNotBlank())) {
                                             sendRefAndOrigin = false
                                             continue
@@ -1637,6 +1660,7 @@ object MediaDownloadRunner {
                                                     while (bb.hasRemaining()) {
                                                         pos += ch.write(bb, pos)
                                                     }
+                                                    chosenLink?.let { dev.vis.ark.net.NetworkBooster.recordLinkBytes(downloadId, it, toWrite.toLong()) }
                                                     val wNow = totalWritten.addAndGet(toWrite.toLong())
                                                     val uiNow = System.currentTimeMillis()
                                                     if (uiNow - lastUiMs.get() >= 150L || wNow >= totalBytes) {
@@ -1668,6 +1692,7 @@ object MediaDownloadRunner {
                                     } finally {
                                         DownloadEngine.registry.unregisterConnection(downloadId, conn)
                                         runCatching { conn.disconnect() }
+                                        dev.vis.ark.net.NetworkBooster.finishLinkAttempt(downloadId, chosenLink)
                                     }
                                 }
                             } finally {
@@ -1732,7 +1757,8 @@ object MediaDownloadRunner {
 
         while (!cancelled()) {
             val resuming = writtenTotal > 0L
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val chosenLink = dev.vis.ark.net.NetworkBooster.pickLinkForDownloadOrNull(downloadId, privateTab)
+            val conn = dev.vis.ark.net.NetworkBooster.openConnectionOn(url, chosenLink).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
@@ -1758,6 +1784,10 @@ object MediaDownloadRunner {
             try {
                 if (cancelled()) break
                 val code = conn.responseCode
+                if (chosenLink != null && !chosenLink.isPrimary && dev.vis.ark.net.NetworkBooster.isIpLockError(code)) {
+                    dev.vis.ark.net.NetworkBooster.markLinkIpLocked(downloadId, chosenLink.kind)
+                    continue
+                }
                 if ((code == 403 || code == 401) && sendRefAndOrigin && (referer.isNotBlank() || origin.isNotBlank())) {
                     sendRefAndOrigin = false
                     continue
@@ -1834,6 +1864,7 @@ object MediaDownloadRunner {
                                 if (n > 0) {
                                     DownloadEngine.speedLimiter.acquire(n) { cancelled() }
                                     Downloads.active[downloadId]?.speedLimiter?.acquire(n) { cancelled() }
+                                    chosenLink?.let { dev.vis.ark.net.NetworkBooster.recordLinkBytes(downloadId, it, n.toLong()) }
                                 }
                                 if (cancelled()) break
                                 out.write(buf, 0, n)
@@ -1858,6 +1889,7 @@ object MediaDownloadRunner {
             } finally {
                 DownloadEngine.registry.unregisterConnection(downloadId, conn)
                 runCatching { conn.disconnect() }
+                dev.vis.ark.net.NetworkBooster.finishLinkAttempt(downloadId, chosenLink)
             }
         }
         return maxOf(expectedTotal, writtenTotal)

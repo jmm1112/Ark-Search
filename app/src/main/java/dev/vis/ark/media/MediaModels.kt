@@ -20,44 +20,74 @@ enum class MediaCollection {
     }
 }
 
+val SHARED_VIDEO_EXTS = setOf("mp4", "m4v", "webm", "mkv", "mov", "avi", "3gp", "flv", "ts", "mts", "m3u8", "mpd", "ogv", "wmv")
+val SHARED_AUDIO_EXTS = setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "weba", "wma", "mka", "amr", "mid", "midi", "aiff")
+val SHARED_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "heic", "heif", "svg", "ico", "tiff", "tif")
+
 fun collectionFor(kind: MediaKind?, mime: String?, name: String): MediaCollection {
+    val ext = name.substringAfterLast('.', "").trim().lowercase(Locale.ROOT)
+    // Extension-first for explicit known media extensions so a wrong server MIME (e.g. video/mp4 on a .png)
+    // never drops images into Movies/Videos.
+    when (ext) {
+        in SHARED_IMAGE_EXTS -> return MediaCollection.PICTURES
+        in SHARED_AUDIO_EXTS -> return MediaCollection.MUSIC
+        in SHARED_VIDEO_EXTS -> return MediaCollection.MOVIES
+        "srt", "vtt", "ass" -> return MediaCollection.DOWNLOADS
+    }
     if (kind == MediaKind.VIDEO) return MediaCollection.MOVIES
     if (kind == MediaKind.AUDIO) return MediaCollection.MUSIC
     if (kind == MediaKind.IMAGE) return MediaCollection.PICTURES
     if (kind == MediaKind.SUBTITLE) return MediaCollection.DOWNLOADS
 
     val m = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
-    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return when {
-        m.startsWith("video/") || ext in setOf("mp4", "m4v", "webm", "mkv", "mov", "avi", "flv", "ts") ->
-            MediaCollection.MOVIES
-        m.startsWith("audio/") || ext in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") ->
-            MediaCollection.MUSIC
-        m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "heic") ->
-            MediaCollection.PICTURES
+        m.startsWith("image/") -> MediaCollection.PICTURES
+        m.startsWith("audio/") -> MediaCollection.MUSIC
+        m.startsWith("video/") -> MediaCollection.MOVIES
         else -> MediaCollection.DOWNLOADS
     }
 }
 
 fun inferMimeFromName(name: String, fallback: String = "application/octet-stream"): String {
-    return when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+    return when (name.substringAfterLast('.', "").trim().lowercase(Locale.ROOT)) {
         "mp4", "m4v" -> "video/mp4"
         "webm" -> "video/webm"
         "mkv" -> "video/x-matroska"
         "mov" -> "video/quicktime"
+        "avi" -> "video/x-msvideo"
+        "3gp" -> "video/3gpp"
+        "flv" -> "video/x-flv"
+        "ts", "mts" -> "video/mp2t"
+        "ogv" -> "video/ogg"
+        "wmv" -> "video/x-ms-wmv"
         "mp3" -> "audio/mpeg"
         "m4a", "aac" -> "audio/mp4"
         "opus" -> "audio/opus"
         "ogg" -> "audio/ogg"
         "flac" -> "audio/flac"
         "wav" -> "audio/wav"
+        "weba" -> "audio/webm"
+        "wma" -> "audio/x-ms-wma"
+        "mka" -> "audio/x-matroska"
+        "amr" -> "audio/amr"
+        "mid", "midi" -> "audio/midi"
+        "aiff" -> "audio/aiff"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
         "gif" -> "image/gif"
         "avif" -> "image/avif"
+        "bmp" -> "image/bmp"
+        "heic" -> "image/heic"
+        "heif" -> "image/heif"
+        "svg" -> "image/svg+xml"
+        "ico" -> "image/x-icon"
+        "tiff", "tif" -> "image/tiff"
         "vtt" -> "text/vtt"
         "srt" -> "application/x-subrip"
+        "ass" -> "text/x-ssa"
+        "pdf" -> "application/pdf"
+        "epub" -> "application/epub+zip"
         else -> fallback.ifBlank { "application/octet-stream" }
     }
 }

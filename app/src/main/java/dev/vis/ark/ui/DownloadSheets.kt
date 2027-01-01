@@ -965,6 +965,224 @@ internal fun DownloadSettingsContent(modifier: Modifier = Modifier) {
                 }
             }
 
+            SectionLabel("Network booster".t)
+            val netBoostEnabled = Prefs.netBoostEnabled
+            val netBoostCapMb = Prefs.netBoostCapMb
+            val netBoostBatteryGuard = Prefs.netBoostBatteryGuard
+            val netBoostPauseInPrivate = Prefs.netBoostPauseInPrivate
+            val netBoostSmartRace = Prefs.netBoostSmartRace
+            var netBoostUsedBytes by remember(netBoostEnabled, netBoostCapMb) {
+                mutableStateOf(dev.vis.ark.net.NetworkBooster.dailyMobileUsedBytes())
+            }
+            val netBoostEligibility = remember(netBoostEnabled, netBoostCapMb, netBoostBatteryGuard, netBoostUsedBytes) {
+                dev.vis.ark.net.NetworkBooster.eligibilityNow(ctx, isPrivate = false)
+            }
+            val netBoostLinks = dev.vis.ark.net.NetworkBooster.activeLinkKindsSnapshot
+            val usedLabel = remember(netBoostUsedBytes) {
+                android.text.format.Formatter.formatShortFileSize(ctx, netBoostUsedBytes)
+            }
+            val capOptions = remember { dev.vis.ark.net.NetworkBooster.DataCap.entries }
+            Surface(
+                shape = segmentShape(0, 1),
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            ) {
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = netBoostEnabled, role = Role.Switch) { on ->
+                                Prefs.netBoostEnabled = on
+                                if (on) dev.vis.ark.net.NetworkBooster.init(ctx)
+                                netBoostUsedBytes = dev.vis.ark.net.NetworkBooster.dailyMobileUsedBytes()
+                            }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("download_setting_net_boost_enabled"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Network booster".t, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                when {
+                                    !netBoostEnabled -> "Combine Wi‑Fi, mobile data and Ethernet for downloads".t
+                                    !netBoostEligibility.allowed -> "Paused · %s".t(netBoostEligibility.reason.t)
+                                    else -> "Active · %s mobile today".t(usedLabel)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when {
+                                    netBoostEnabled && netBoostEligibility.allowed -> cs.primary
+                                    netBoostEnabled && !netBoostEligibility.allowed -> cs.error
+                                    else -> cs.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = netBoostEnabled, onCheckedChange = null)
+                    }
+                    AnimatedVisibility(visible = netBoostEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                            ) {
+                                listOf(
+                                    dev.vis.ark.net.NetworkBooster.LinkKind.WIFI,
+                                    dev.vis.ark.net.NetworkBooster.LinkKind.CELLULAR,
+                                    dev.vis.ark.net.NetworkBooster.LinkKind.ETHERNET,
+                                ).forEach { kind ->
+                                    val available = netBoostLinks[kind] == true
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (available) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
+                                        contentColor = if (available) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                    ) {
+                                        Text(
+                                            kind.label.t,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mobile data cap".t, style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                                    Text(
+                                        "%s used today".t(usedLabel),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                                ArkPillChip(
+                                    selected = false,
+                                    label = "Reset".t,
+                                    onClick = {
+                                        dev.vis.ark.net.NetworkBooster.resetDailyMobileUsage()
+                                        netBoostUsedBytes = 0L
+                                        Browser.host?.snack("Mobile boost usage reset".t)
+                                    },
+                                    containerColor = cs.surfaceContainerHigh.glassy,
+                                    modifier = Modifier.testTag("download_net_boost_reset_usage"),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                            ) {
+                                capOptions.forEachIndexed { i, cap ->
+                                    ToggleButton(
+                                        checked = netBoostCapMb.toLong() == cap.mb,
+                                        onCheckedChange = {
+                                            Prefs.netBoostCapMb = cap.mb.toInt()
+                                        },
+                                        colors = arkGlassToggleButtonColors(),
+                                        shapes = when (i) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            capOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("download_net_boost_cap_${cap.id}"),
+                                    ) {
+                                        FitText(cap.label.t)
+                                    }
+                                }
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .toggleable(value = netBoostSmartRace, role = Role.Switch) {
+                                        Prefs.netBoostSmartRace = it
+                                    }
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    .testTag("download_setting_net_boost_smart_race"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Smart request racing".t, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Race slow or dead Wi‑Fi requests for faster search and feeds".t,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Switch(checked = netBoostSmartRace, onCheckedChange = null)
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .toggleable(value = netBoostPauseInPrivate, role = Role.Switch) {
+                                        Prefs.netBoostPauseInPrivate = it
+                                    }
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    .testTag("download_setting_net_boost_private_pause"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Pause in private mode".t, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Avoid routing private downloads over two IPs".t,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Switch(checked = netBoostPauseInPrivate, onCheckedChange = null)
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .toggleable(value = netBoostBatteryGuard, role = Role.Switch) {
+                                        Prefs.netBoostBatteryGuard = it
+                                    }
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    .testTag("download_setting_net_boost_battery_guard"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Battery & thermal guard".t, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Pause below 15% unplugged or when device is warm".t,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Switch(checked = netBoostBatteryGuard, onCheckedChange = null)
+                            }
+                            Text(
+                                "Note: Regular web pages still load through GeckoView's single active connection.".t,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             SectionLabel("Power & schedule".t)
             ToggleRow(
                 title = "Wait for charger (25 MB+)".t,
