@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity(), Host {
         const val ACTION_DOWNLOADS = "jm.ark.search.DOWNLOADS"
         const val ACTION_OPEN_DOWNLOAD = "jm.ark.search.OPEN_DOWNLOAD"
         const val EXTRA_DOWNLOAD_ID = "download_id"
+        const val EXTRA_RESUME_DOWNLOAD_ID = "resume_download_id"
         const val ACTION_NEW_TAB = "jm.ark.search.NEW_TAB"
         const val ACTION_NEW_PRIVATE = "jm.ark.search.NEW_PRIVATE"
         const val EXTRA_RESTART_SNACK = "jm.ark.search.extra.RESTART_SNACK"
@@ -817,7 +818,15 @@ class MainActivity : ComponentActivity(), Host {
             Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.let { Browser.open(it, inNewTab = true) }
             Intent.ACTION_ASSIST -> pendingSearch = ""
             ACTION_WEB_NOTIFICATION -> Notifier.click(i.getStringExtra("tag"))
-            ACTION_DOWNLOADS -> pendingDownloads = true
+            ACTION_DOWNLOADS -> {
+                pendingDownloads = true
+                val resumeId = i.getLongExtra(EXTRA_RESUME_DOWNLOAD_ID, -1L)
+                if (resumeId >= 0L) {
+                    dev.vis.ark.data.Prefs.init(this)
+                    dev.vis.ark.browser.Downloads.ensureLoaded(this)
+                    dev.vis.ark.browser.Downloads.retry(this, resumeId)
+                }
+            }
             ACTION_OPEN_DOWNLOAD -> {
                 val id = i.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
                 if (id < 0L || !dev.vis.ark.browser.Downloads.openFromNotification(this, id)) {

@@ -1844,7 +1844,7 @@ fun ArkRoot(activity: MainActivity) {
                 }
             }
         }
-        val showPill = (showBrowsePill || showSearchToggle) && !agentDockVisible && !dev.vis.ark.browser.ScrollCaptureSession.active
+        val showPill = (showBrowsePill || showSearchToggle) && !agentDockVisible && !dev.vis.ark.browser.ScrollCaptureSession.active && previewRequest == null
 
         var lastPillEngine by remember { mutableStateOf<dev.vis.ark.browser.Search.EngineDef?>(null) }
         var lastPillAi by remember { mutableStateOf(false) }

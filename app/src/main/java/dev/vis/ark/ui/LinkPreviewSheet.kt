@@ -2,6 +2,7 @@
 
 package dev.vis.ark.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.vis.ark.browser.Browser
+import dev.vis.ark.browser.Downloads
 import dev.vis.ark.browser.Engine
 import dev.vis.ark.browser.Tab
 import dev.vis.ark.data.Prefs
@@ -60,6 +62,7 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebResponse
 
 private val PREVIEW_INTERNAL_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript")
 
@@ -125,6 +128,7 @@ private fun LinkPreviewBody(
     var isSecure by remember(request.url, request.private) { mutableStateOf(request.url.startsWith("https://", ignoreCase = true)) }
     var securityInfo by remember(request.url, request.private) { mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null) }
     var promoted by remember(request.url, request.private) { mutableStateOf(false) }
+    var canGoBack by remember(request.url, request.private) { mutableStateOf(false) }
     var viewRef by remember(request.url, request.private) { mutableStateOf<PullGeckoView?>(null) }
 
     val session = remember(request.url, request.private) {
@@ -161,6 +165,10 @@ private fun LinkPreviewBody(
                 }
             }
 
+            override fun onCanGoBack(s: GeckoSession, canBack: Boolean) {
+                canGoBack = canBack
+            }
+
             override fun onLoadRequest(
                 s: GeckoSession,
                 req: GeckoSession.NavigationDelegate.LoadRequest,
@@ -170,6 +178,19 @@ private fun LinkPreviewBody(
                 val opened = Browser.host?.openExternal(req.uri) == true
                 if (!opened) Browser.host?.snack("No app can open this link".t)
                 return GeckoResult.deny()
+            }
+
+            override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                val target = uri.trim()
+                if (target.isEmpty() || target.equals("about:blank", ignoreCase = true)) return null
+                val scheme = target.substringBefore(':').lowercase()
+                if (scheme in PREVIEW_INTERNAL_SCHEMES) {
+                    s.loadUri(target)
+                } else {
+                    val opened = Browser.host?.openExternal(target) == true
+                    if (!opened) Browser.host?.snack("No app can open this link".t)
+                }
+                return null
             }
         }
         session.permissionDelegate = object : GeckoSession.PermissionDelegate {
@@ -213,6 +234,16 @@ private fun LinkPreviewBody(
             override fun onTitleChange(s: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) currentTitle = title
             }
+
+            override fun onExternalResponse(s: GeckoSession, response: WebResponse) {
+                val type = response.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value ?: ""
+                if (type.contains("x-xpinstall") || response.uri.substringBefore('?').endsWith(".xpi")) {
+                    runCatching { response.body?.close() }
+                    Engine.install(response.uri) { e -> if (e == null) Browser.host?.snack("Add-on added".t) }
+                    return
+                }
+                Downloads.requestSave(Browser.app, response, request.private, currentUrl)
+            }
         }
         onDispose {
             runCatching { viewRef?.releaseSession() }
@@ -228,6 +259,10 @@ private fun LinkPreviewBody(
             .ifBlank { currentUrl }
     }
     val subtitle = if (request.private) "%s · %s".t("Private".t, host) else host
+
+    BackHandler(enabled = canGoBack) {
+        session.goBack()
+    }
 
     val headerDragModifier = Modifier.draggable(
         state = rememberDraggableState { d ->
@@ -263,16 +298,25 @@ private fun LinkPreviewBody(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = if (canGoBack) 4.dp else 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (canGoBack) 4.dp else 6.dp),
                 ) {
-                    MIcon(
-                        if (request.private) Sym.VisibilityOff else if (isSecure) Sym.Lock else Sym.LockOpen,
-                        null,
-                        Modifier.size(18.dp),
-                        tint = if (request.private) cs.tertiary else if (isSecure) cs.primary else cs.error,
-                    )
+                    if (canGoBack) {
+                        IconButton(
+                            onClick = { session.goBack() },
+                            modifier = Modifier.testTag("link_preview_back_button"),
+                        ) {
+                            MIcon(Sym.ArrowBack, "Back".t, Modifier.size(20.dp))
+                        }
+                    } else {
+                        MIcon(
+                            if (request.private) Sym.VisibilityOff else if (isSecure) Sym.Lock else Sym.LockOpen,
+                            null,
+                            Modifier.size(18.dp),
+                            tint = if (request.private) cs.tertiary else if (isSecure) cs.primary else cs.error,
+                        )
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(
                             currentTitle.ifBlank { host },
@@ -287,6 +331,16 @@ private fun LinkPreviewBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    IconButton(
+                        onClick = {
+                            loading = true
+                            progress = 0
+                            session.reload()
+                        },
+                        modifier = Modifier.testTag("link_preview_refresh_button"),
+                    ) {
+                        MIcon(Sym.Refresh, "Reload".t, Modifier.size(20.dp))
                     }
                     FilledTonalButton(
                         onClick = {
@@ -312,12 +366,6 @@ private fun LinkPreviewBody(
                         MIcon(Sym.OpenInNew, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Open".t, maxLines = 1, softWrap = false)
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("link_preview_close_button"),
-                    ) {
-                        MIcon(Sym.Close, "Close".t)
                     }
                 }
             }

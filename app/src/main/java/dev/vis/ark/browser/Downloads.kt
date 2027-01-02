@@ -389,6 +389,9 @@ object Downloads {
                 finish(ctxSnap, d, notify = false)
             } else {
                 active[d.id] = d
+                if (ctxSnap != null && (d.state == State.Paused || d.state == State.Failed)) {
+                    Notifier.correct(ctxSnap, d)
+                }
             }
         }
     }
@@ -1996,7 +1999,10 @@ object Downloads {
             persistActive()
             effCtx?.let { c ->
                 pausedIds.forEach { id ->
-                    if (active[id]?.state == State.Paused) Notifier.cancel(c, id)
+                    val d = active[id]
+                    if (d != null && d.state == State.Paused) {
+                        if (d.private) Notifier.cancel(c, id) else Notifier.resting(c, d)
+                    }
                 }
                 DownloadService.sync(c)
             }
@@ -2023,7 +2029,10 @@ object Downloads {
                 d.statusDetail = "Paused — background time limit".t
             }
             persistActive()
-            pausedIds.forEach { id -> Notifier.cancel(app, id) }
+            pausedIds.forEach { id ->
+                val d = active[id]
+                if (d != null && !d.private) Notifier.resting(app, d) else Notifier.cancel(app, id)
+            }
             DownloadTileService.requestUpdate(app)
             DownloadConstraintJobService.sync(app)
         }
@@ -3429,7 +3438,11 @@ object Downloads {
             }
             persistActive()
             appContext?.let { ctx ->
-                Notifier.cancel(ctx, d.id)
+                if (d.state == State.Paused && !d.private) {
+                    Notifier.resting(ctx, d)
+                } else {
+                    Notifier.cancel(ctx, d.id)
+                }
                 DownloadService.sync(ctx)
             }
         }
@@ -3582,6 +3595,7 @@ object Downloads {
         if (forceSingleStream) d.forceSingleStream = true
         d.savePartialRecording = false
         if (d.state == State.Running) return
+        Notifier.cancel(app, d.id)
 
         val hasMediaJob = dev.vis.ark.media.MediaDownloadRunner.canResume(app, d.id)
         if (!d.resumable && !hasMediaJob) return
@@ -4265,10 +4279,11 @@ object Notifier : WebNotificationDelegate {
 
     private fun nm() = ctx.getSystemService(NotificationManager::class.java)
 
-    private fun downloadsPending(requestCode: Int): PendingIntent {
+    private fun downloadsPending(requestCode: Int, resumeId: Long = -1L): PendingIntent {
         val open = Intent(ctx, MainActivity::class.java)
             .setAction(MainActivity.ACTION_DOWNLOADS)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (resumeId >= 0L) open.putExtra(MainActivity.EXTRA_RESUME_DOWNLOAD_ID, resumeId)
         return PendingIntent.getActivity(ctx, requestCode, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -4389,6 +4404,7 @@ object Notifier : WebNotificationDelegate {
             val contentLine = Downloads.formatNotificationDetail(pct, sizeText, tail)
             val builder = NotificationCompat.Builder(ctx, DL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setContentTitle(d.name)
                 .apply { if (contentLine.isNotEmpty()) setContentText(contentLine) }
                 .setContentIntent(downloadsPending(DownloadService.NOTIFICATION_ID))
@@ -4422,6 +4438,7 @@ object Notifier : WebNotificationDelegate {
         val indeterminate = running.isEmpty() || overallPercent == null
         return NotificationCompat.Builder(ctx, DL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentTitle(title)
             .apply { if (contentLine.isNotEmpty()) setContentText(contentLine) }
             .setContentIntent(downloadsPending(DownloadService.NOTIFICATION_ID))
@@ -4449,6 +4466,7 @@ object Notifier : WebNotificationDelegate {
         val sizeText = d?.takeIf { it.total > 0L || it.written > 0L }?.let { Downloads.sizeProgressText(ctx, it.written, it.total) }.orEmpty()
         val contentLine = Downloads.formatNotificationDetail(pct, sizeText, detail)
         val b = NotificationCompat.Builder(ctx, DL).setSmallIcon(android.R.drawable.stat_sys_download)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentTitle(name).setOnlyAlertOnce(true).setOngoing(true)
             .setContentIntent(downloadsPending(nid))
             .setGroup(ACTIVE_GROUP)
@@ -4460,6 +4478,49 @@ object Notifier : WebNotificationDelegate {
         }
         b.addAction(0, "Cancel".t, DownloadActionReceiver.cancelPending(ctx, id))
         nm().notify(nid, b.build())
+    }
+
+    /** Keeps a paused or stopped download visible with its progress, plus process-safe Resume/Retry and Cancel. */
+    fun resting(c: Context, d: Downloads.Active) {
+        ensureChannels(c); if (!allowed() || d.private) return
+        val nid = Downloads.notificationId(d.id)
+        val failed = d.state == Downloads.State.Failed
+        val sizeText = if (d.total > 0L || d.written > 0L) {
+            Downloads.sizeProgressText(ctx, d.written, d.total)
+        } else {
+            Downloads.formatBytes(ctx, 0L)
+        }
+        val contentLine = if (!failed && d.statusDetail.isNotBlank()) {
+            "${d.statusDetail} · $sizeText"
+        } else {
+            (if (failed) "Stopped · %s" else "Paused · %s").t(sizeText)
+        }
+        val b = NotificationCompat.Builder(ctx, DL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentTitle(d.name)
+            .setContentText(contentLine)
+            .setOnlyAlertOnce(true)
+            .setOngoing(false)
+            .setContentIntent(downloadsPending(nid))
+        if (d.total > 0L) {
+            b.setProgress(100, d.percent ?: 0, false)
+        }
+        if (d.resumable) {
+            val actionLabel = (if (failed) "Retry" else "Resume").t
+            // Route through MainActivity so resuming still works cleanly if Android killed Ark in the background.
+            b.addAction(0, actionLabel, downloadsPending(nid + 6_000, resumeId = d.id))
+        }
+        b.addAction(0, "Cancel".t, DownloadActionReceiver.cancelPending(ctx, d.id))
+        nm().notify(nid, b.build())
+    }
+
+    /** Flips a stale active notification left behind when Android killed Ark mid-download to its resting state. */
+    fun correct(c: Context, d: Downloads.Active) {
+        ensureChannels(c)
+        val nid = Downloads.notificationId(d.id)
+        val isStillActive = runCatching { nm().activeNotifications.any { it.id == nid } }.getOrDefault(false)
+        if (isStillActive) resting(c, d)
     }
 
     fun done(c: Context, id: Long, item: Downloads.Item) {

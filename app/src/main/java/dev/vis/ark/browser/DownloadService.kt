@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import dev.vis.ark.data.Prefs
 
 /**
@@ -24,6 +25,28 @@ class DownloadService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private val wakeLock by lazy {
+        runCatching {
+            getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ark:download")
+                ?.apply { setReferenceCounted(false) }
+        }.getOrNull()
+    }
+
+    private fun acquireWakeLock() {
+        val wl = wakeLock ?: return
+        if (!wl.isHeld) {
+            runCatching { wl.acquire(MAX_WAKELOCK_MS) }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val wl = wakeLock ?: return
+        if (wl.isHeld) {
+            runCatching { wl.release() }
+        }
+    }
 
     private val powerReceiver = object : android.content.BroadcastReceiver() {
         private var lastCheckMs = 0L
@@ -133,6 +156,7 @@ class DownloadService : Service() {
         val count = Downloads.runningOrQueuedCount()
         if (count <= 0) {
             stopScheduleTimer()
+            releaseWakeLock()
             serviceRunning = false
             if (foregroundActive) stopForegroundCompat()
             stopSelf()
@@ -141,8 +165,10 @@ class DownloadService : Service() {
         serviceRunning = foregroundActive
         if (!foregroundActive) {
             stopScheduleTimer()
+            releaseWakeLock()
             stopSelf()
         } else {
+            acquireWakeLock()
             updateScheduleTimer(count)
         }
         return START_NOT_STICKY
@@ -150,6 +176,7 @@ class DownloadService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         stopScheduleTimer()
+        releaseWakeLock()
         startPending = false
         serviceRunning = false
         Downloads.pauseForServiceTimeout(applicationContext)
@@ -159,6 +186,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         stopScheduleTimer()
+        releaseWakeLock()
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false
@@ -175,6 +203,7 @@ class DownloadService : Service() {
 
     companion object {
         const val NOTIFICATION_ID = 20_999
+        private const val MAX_WAKELOCK_MS = 6 * 3_600_000L
         private const val SCHEDULE_CHECK_INTERVAL_MS = 60_000L
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 

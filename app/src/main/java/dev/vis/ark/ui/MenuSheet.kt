@@ -458,7 +458,7 @@ internal fun QuickTilePickerScreen(
                 SectionLabel("Active slots".t)
                 Surface(
                     shape = RoundedCornerShape(rd(24.dp)),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -491,7 +491,7 @@ internal fun QuickTilePickerScreen(
                                         onClick = { onSelectSlot?.invoke(tileSlot) },
                                         enabled = onSelectSlot != null,
                                         shape = tileShape,
-                                        color = if (isEditing) cs.primaryContainer else cs.surfaceContainerHighest,
+                                        color = if (isEditing) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                                         contentColor = if (isEditing) cs.onPrimaryContainer else cs.onSurface,
                                         modifier = Modifier
                                             .weight(1f)
@@ -535,7 +535,7 @@ internal fun QuickTilePickerScreen(
                 val toggleShape = RoundedCornerShape(rd(24.dp))
                 Surface(
                     shape = toggleShape,
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(toggleShape)
@@ -582,7 +582,7 @@ internal fun QuickTilePickerScreen(
                 val shape = segmentShape(idx, options.size)
                 Surface(
                     shape = shape,
-                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                     contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -622,7 +622,7 @@ internal fun QuickTilePickerScreen(
                             Spacer(Modifier.width(8.dp))
                             Surface(
                                 shape = CircleShape,
-                                color = cs.surfaceContainerHigh,
+                                color = cs.surfaceContainerHigh.glassy,
                             ) {
                                 Text(
                                     "In use".t,

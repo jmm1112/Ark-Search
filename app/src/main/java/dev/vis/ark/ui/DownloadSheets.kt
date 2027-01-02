@@ -2485,11 +2485,11 @@ fun BatchDownloadContent(
                         if (loadingPlaylist) {
                             LoadingIndicator(Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Loading playlist…".t)
+                            Text("Loading playlist…".t, maxLines = 1, softWrap = false)
                         } else {
                             MIcon(Sym.Refresh, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Load playlist".t)
+                            Text("Load playlist".t, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -2497,8 +2497,8 @@ fun BatchDownloadContent(
                 if (loadingPlaylist && entries.isEmpty() && standalonePlaylist) {
                     Spacer(Modifier.height(12.dp))
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = cs.surfaceContainerHigh,
+                        shape = RoundedCornerShape(rd(22.dp)),
+                        color = cs.surfaceContainerHigh.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -2540,7 +2540,7 @@ fun BatchDownloadContent(
                                 ) {
                                     MIcon(Sym.Refresh, null, Modifier.size(18.dp), tint = cs.onError)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Retry".t, maxLines = 1)
+                                    Text("Retry".t, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -2553,8 +2553,8 @@ fun BatchDownloadContent(
                         probingSingle -> {
                             Spacer(Modifier.height(12.dp))
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = cs.surfaceContainerHigh,
+                                shape = RoundedCornerShape(rd(22.dp)),
+                                color = cs.surfaceContainerHigh.glassy,
                                 modifier = Modifier.fillMaxWidth().testTag("batch_probing_card"),
                             ) {
                                 Column(Modifier.padding(16.dp)) {
@@ -2616,7 +2616,7 @@ fun BatchDownloadContent(
                                         ) {
                                             MIcon(Sym.Refresh, null, Modifier.size(18.dp), tint = cs.onError)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Retry".t, maxLines = 1)
+                                            Text("Retry".t, maxLines = 1, softWrap = false)
                                         }
                                         if (Prefs.mediaYtdlpEnabled) {
                                             OutlinedButton(
@@ -2655,19 +2655,18 @@ fun BatchDownloadContent(
                                                     MIcon(Sym.Download, null, Modifier.size(18.dp), tint = cs.onErrorContainer)
                                                 }
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t, maxLines = 1)
+                                                Text(if (updatingExtractor) "Updating…".t else "Update extractor".t, maxLines = 1, softWrap = false)
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                        singleProbe != null -> {
-                            val probe = singleProbe!!
+                        else -> singleProbe?.let { probe ->
                             Spacer(Modifier.height(12.dp))
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = cs.surfaceContainerHigh,
+                                shape = RoundedCornerShape(rd(22.dp)),
+                                color = cs.surfaceContainerHigh.glassy,
                                 modifier = Modifier.fillMaxWidth().testTag("batch_probed_summary_card"),
                             ) {
                                 Row(
@@ -2733,7 +2732,7 @@ fun BatchDownloadContent(
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("batch_select_all_button"),
                         ) {
-                            Text(if (selectedUrls.size == entries.size) "Clear".t else "Select all".t)
+                            Text(if (selectedUrls.size == entries.size) "Clear".t else "Select all".t, maxLines = 1, softWrap = false)
                         }
                     }
                     entries.take(50).forEachIndexed { idx, entry ->
@@ -2743,7 +2742,7 @@ fun BatchDownloadContent(
                                 if (checked) selectedUrls.remove(entry.url) else selectedUrls.add(entry.url)
                             },
                             shape = segmentShape(idx, minOf(entries.size, 50)),
-                            color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest,
+                            color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                             contentColor = if (checked) cs.onPrimaryContainer else cs.onSurface,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         ) {
@@ -2804,8 +2803,8 @@ fun BatchDownloadContent(
                 Surface(
                     onClick = { if (pickerEnabled) showFormatPopup = true },
                     enabled = pickerEnabled,
-                    shape = RoundedCornerShape(24.dp),
-                    color = cs.surfaceContainerHigh,
+                    shape = RoundedCornerShape(rd(24.dp)),
+                    color = cs.surfaceContainerHigh.glassy,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2880,7 +2879,7 @@ fun BatchDownloadContent(
                 if (showH264Toggle) {
                     Surface(
                         shape = segmentShape(0, toggleCount),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
                         Row(
@@ -2899,7 +2898,7 @@ fun BatchDownloadContent(
                 }
                 Surface(
                     shape = segmentShape(if (showH264Toggle) 1 else 0, toggleCount),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -2931,7 +2930,7 @@ fun BatchDownloadContent(
                 OutlinedButton(
                     onClick = onDone,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Cancel".t) }
+                ) { Text("Cancel".t, maxLines = 1, softWrap = false) }
                 Button(
                     onClick = {
                         if (activeDynamic != null) {

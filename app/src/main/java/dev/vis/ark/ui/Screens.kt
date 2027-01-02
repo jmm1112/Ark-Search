@@ -320,7 +320,7 @@ fun SettingsScreen(
                             Surface(
                                 onClick = { onOpen(Screen.Profiles) },
                                 shape = RoundedCornerShape(rd(32.dp)),
-                                color = cs.surfaceContainerHigh,
+                                color = cs.surfaceContainerHigh.glassy,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("settings_profiles_card"),
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -343,8 +343,8 @@ fun SettingsScreen(
                         if (activity.isDefaultBrowser) item {
                             Surface(
                                 onClick = { activity.openDefaultBrowserSettings() },
-                                shape = RoundedCornerShape(32.dp),
-                                color = cs.surfaceContainerHighest,
+                                shape = RoundedCornerShape(rd(32.dp)),
+                                color = cs.surfaceContainerHighest.glassy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -356,7 +356,7 @@ fun SettingsScreen(
                         } else item {
                             Surface(
                                 onClick = { activity.openDefaultBrowserSettings() },
-                                shape = RoundedCornerShape(32.dp),
+                                shape = RoundedCornerShape(rd(32.dp)),
                                 color = cs.primaryContainer,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -1945,7 +1945,7 @@ fun HistoryScreen(
                     itemsIndexed(shut, key = { i, c -> "c_${i}_${c.id}" }) { i, c ->
                         val isBrowseClosed = !c.browseQuery.isNullOrBlank() && c.browseShowingAi
                         val host = runCatching { android.net.Uri.parse(c.url).host?.removePrefix("www.") ?: "" }.getOrDefault("")
-                        Surface(onClick = { Browser.reopen(c); onOpenTab() }, shape = segmentShape(i, shut.size), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                        Surface(onClick = { Browser.reopen(c); onOpenTab() }, shape = segmentShape(i, shut.size), color = cs.surfaceContainerHigh.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                             Row(Modifier.heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (isBrowseClosed) {
                                     DynamicArkIcon(size = 40.dp, active = true)
@@ -3060,7 +3060,7 @@ fun DownloadsScreen(
                     val cardShape = segmentShape(i, visibleActive.size)
                     Surface(
                         shape = cardShape,
-                        color = cs.surfaceContainerHigh,
+                        color = cs.surfaceContainerHigh.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
                         Column(Modifier.padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 14.dp)) {
@@ -3122,7 +3122,7 @@ fun DownloadsScreen(
                                     if (showSegmentsBadge) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = if (d.state == Downloads.State.Running) cs.primaryContainer else cs.surfaceContainerHighest,
+                                            color = if (d.state == Downloads.State.Running) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                                             contentColor = if (d.state == Downloads.State.Running) cs.onPrimaryContainer else cs.onSurfaceVariant,
                                         ) {
                                             Text(
@@ -3168,7 +3168,7 @@ fun DownloadsScreen(
                                     if (showSpeedBadge) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = cs.surfaceContainerHighest,
+                                            color = cs.surfaceContainerHighest.glassy,
                                             contentColor = cs.onSurfaceVariant,
                                         ) {
                                             Text(
