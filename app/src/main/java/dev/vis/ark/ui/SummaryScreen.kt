@@ -287,7 +287,7 @@ fun SummaryScreen(
                 val s = session.localSummary
                 when {
                     session.extractFailed -> item(key = "failed") {
-                        Surface(shape = RoundedCornerShape(rd(24.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = RoundedCornerShape(rd(24.dp)), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 "This page doesn't have enough readable text to summarize.".t,
                                 color = cs.onSurfaceVariant,
@@ -393,7 +393,7 @@ fun SummaryScreen(
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(rd(22.dp)),
-                                            color = if (waitingFirstChunk) cs.surfaceContainerHighest else cs.surfaceContainerHigh,
+                                            color = if (waitingFirstChunk) cs.surfaceContainerHighest.glassy else cs.surfaceContainerHigh.glassy,
                                             modifier = Modifier.fillMaxWidth().testTag("summary_top_status_card"),
                                         ) {
                                             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -551,7 +551,7 @@ fun SummaryScreen(
                                                     SummaryChat.sendQuestion(session, prompt)
                                                 },
                                                 shape = CircleShape,
-                                                color = cs.surfaceContainerHigh,
+                                                color = cs.surfaceContainerHigh.glassy,
                                             ) {
                                                 Text(prompt, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                                             }
@@ -753,7 +753,7 @@ fun SummaryScreen(
 private fun SummaryInfoPill(value: String, label: String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 6.dp, vertical = 12.dp),
+        modifier.clip(RoundedCornerShape(rd(20.dp))).background(cs.surfaceContainerHighest.glassy).padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

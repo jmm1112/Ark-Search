@@ -2930,5 +2930,17 @@
   "Try another model": "別のモデルを試す",
   "Try model": "モデル変更",
   "Utility": "ユーティリティ",
-  "Web content": "ウェブコンテンツ"
+  "Web content": "ウェブコンテンツ",
+  "Auto fallback to another model": "別のモデルへ自動フォールバック",
+  "Silently retry with a default or Auto model if your chosen model fails.": "選択したモデルが失敗した場合、デフォルトまたは自動モデルで静かに再試行します。",
+  "Automatic free model": "自動無料モデル",
+  "Automatically picks the fastest online worker": "最も速いオンラインワーカーを自動選択",
+  "Default · Automatic free model": "デフォルト · 自動無料モデル",
+  "Default · Fastest online worker": "デフォルト · 最速のオンラインワーカー",
+  "Default · Used here": "デフォルト · ここで使用",
+  "Used here": "ここで使用",
+  "Provider default": "プロバイダーのデフォルト",
+  "%s processes · Native %s · Heap %s": "%s プロセス · ネイティブ %s · ヒープ %s",
+  "Process": "プロセス",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "サイトはプロセスを共有する場合があるため、Android は URL の代わりにスロット ID を報告します。"
 }

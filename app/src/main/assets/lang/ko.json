@@ -2930,5 +2930,17 @@
   "Try another model": "다른 모델로 시도",
   "Try model": "모델 변경",
   "Utility": "유틸리티",
-  "Web content": "웹 콘텐츠"
+  "Web content": "웹 콘텐츠",
+  "Auto fallback to another model": "다른 모델로 자동 전환",
+  "Silently retry with a default or Auto model if your chosen model fails.": "선택한 모델이 실패하면 기본 또는 자동 모델로 조용히 다시 시도합니다.",
+  "Automatic free model": "자동 무료 모델",
+  "Automatically picks the fastest online worker": "가장 빠른 온라인 워커를 자동으로 선택합니다",
+  "Default · Automatic free model": "기본값 · 자동 무료 모델",
+  "Default · Fastest online worker": "기본값 · 가장 빠른 온라인 워커",
+  "Default · Used here": "기본값 · 여기에서 사용됨",
+  "Used here": "여기에서 사용됨",
+  "Provider default": "제공자 기본값",
+  "%s processes · Native %s · Heap %s": "프로세스 %s개 · 네이티브 %s · 힙 %s",
+  "Process": "프로세스",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "사이트가 프로세스를 공유할 수 있으므로 Android는 URL 대신 슬롯 ID를 표시합니다."
 }

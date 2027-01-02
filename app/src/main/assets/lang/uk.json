@@ -2930,5 +2930,17 @@
   "Try another model": "Спробувати іншу модель",
   "Try model": "Інша модель",
   "Utility": "Утиліта",
-  "Web content": "Веб-вміст"
+  "Web content": "Веб-вміст",
+  "Auto fallback to another model": "Автоперехід на іншу модель",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Тихо повторити запит із моделлю за замовчуванням або Авто у разі збою обраної.",
+  "Automatic free model": "Автоматична безкоштовна модель",
+  "Automatically picks the fastest online worker": "Автоматично обирає найшвидший онлайн-воркер",
+  "Default · Automatic free model": "За замовчуванням · Безкоштовна авто-модель",
+  "Default · Fastest online worker": "За замовчуванням · Найшвидший воркер",
+  "Default · Used here": "За замовчуванням · Використано тут",
+  "Used here": "Використано тут",
+  "Provider default": "За замовчуванням у провайдера",
+  "%s processes · Native %s · Heap %s": "Процесів: %s · Нативна %s · Купа %s",
+  "Process": "Процес",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Сайти можуть ділити процеси, тому Android показує ID слотів замість URL."
 }

@@ -2930,5 +2930,17 @@
   "Try another model": "Δοκιμή άλλου μοντέλου",
   "Try model": "Δοκιμή μοντέλου",
   "Utility": "Βοηθητικό",
-  "Web content": "Περιεχόμενο ιστού"
+  "Web content": "Περιεχόμενο ιστού",
+  "Auto fallback to another model": "Αυτόματη εναλλαγή σε άλλο μοντέλο",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Αθόρυβη επανάληψη με το προεπιλεγμένο ή αυτόματο μοντέλο αν αποτύχει η επιλογή σας.",
+  "Automatic free model": "Αυτόματο δωρεάν μοντέλο",
+  "Automatically picks the fastest online worker": "Επιλέγει αυτόματα τον ταχύτερο διαθέσιμο worker",
+  "Default · Automatic free model": "Προεπιλογή · Αυτόματο δωρεάν μοντέλο",
+  "Default · Fastest online worker": "Προεπιλογή · Ταχύτερος διαθέσιμος worker",
+  "Default · Used here": "Προεπιλογή · Χρησιμοποιήθηκε εδώ",
+  "Used here": "Χρησιμοποιήθηκε εδώ",
+  "Provider default": "Προεπιλογή παρόχου",
+  "%s processes · Native %s · Heap %s": "%s διεργασίες · Native %s · Heap %s",
+  "Process": "Διεργασία",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Οι ιστότοποι ενδέχεται να μοιράζονται διεργασίες, γι' αυτό το Android αναφέρει αναγνωριστικά slot αντί για URL."
 }

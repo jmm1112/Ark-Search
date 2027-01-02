@@ -2930,5 +2930,17 @@
   "Try another model": "Ander model proberen",
   "Try model": "Model kiezen",
   "Utility": "Hulpprogramma",
-  "Web content": "Webinhoud"
+  "Web content": "Webinhoud",
+  "Auto fallback to another model": "Automatisch terugvallen op ander model",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Opnieuw proberen met een standaard- of automatisch model als het gekozen model mislukt.",
+  "Automatic free model": "Automatisch gratis model",
+  "Automatically picks the fastest online worker": "Kiest automatisch de snelste online worker",
+  "Default · Automatic free model": "Standaard · Automatisch gratis model",
+  "Default · Fastest online worker": "Standaard · Snelste online worker",
+  "Default · Used here": "Standaard · Hier gebruikt",
+  "Used here": "Hier gebruikt",
+  "Provider default": "Standaard van aanbieder",
+  "%s processes · Native %s · Heap %s": "%s processen · Native %s · Heap %s",
+  "Process": "Proces",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Sites kunnen processen delen, daarom meldt Android slot-ID's in plaats van URL's."
 }

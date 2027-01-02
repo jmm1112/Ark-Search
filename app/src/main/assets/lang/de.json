@@ -2930,5 +2930,17 @@
   "Try another model": "Anderes Modell testen",
   "Try model": "Modell testen",
   "Utility": "Hilfsprozess",
-  "Web content": "Webinhalt"
+  "Web content": "Webinhalt",
+  "Auto fallback to another model": "Automatischer Fallback auf ein anderes Modell",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Bei einem Fehler still mit einem Standard- oder Auto-Modell erneut versuchen.",
+  "Automatic free model": "Automatisches kostenloses Modell",
+  "Automatically picks the fastest online worker": "Wählt automatisch den schnellsten Online-Worker",
+  "Default · Automatic free model": "Standard · Automatisches kostenloses Modell",
+  "Default · Fastest online worker": "Standard · Schnellster Online-Worker",
+  "Default · Used here": "Standard · Hier verwendet",
+  "Used here": "Hier verwendet",
+  "Provider default": "Anbieter-Standard",
+  "%s processes · Native %s · Heap %s": "%s Prozesse · Nativ %s · Heap %s",
+  "Process": "Prozess",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Websites können Prozesse teilen, daher meldet Android Slot-IDs statt URLs."
 }

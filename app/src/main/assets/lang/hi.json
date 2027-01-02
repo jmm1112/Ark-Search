@@ -2930,5 +2930,17 @@
   "Try another model": "अन्य मॉडल आज़माएँ",
   "Try model": "मॉडल आज़माएँ",
   "Utility": "यूटिलिटी",
-  "Web content": "वेब सामग्री"
+  "Web content": "वेब सामग्री",
+  "Auto fallback to another model": "दूसरे मॉडल पर ऑटो फ़ॉलबैक",
+  "Silently retry with a default or Auto model if your chosen model fails.": "यदि आपका चुना हुआ मॉडल विफल हो जाए, तो चुपचाप डिफ़ॉल्ट या ऑटो मॉडल के साथ फिर से प्रयास करें।",
+  "Automatic free model": "स्वचालित मुफ़्त मॉडल",
+  "Automatically picks the fastest online worker": "सबसे तेज़ ऑनलाइन वर्कर को अपने आप चुनता है",
+  "Default · Automatic free model": "डिफ़ॉल्ट · स्वचालित मुफ़्त मॉडल",
+  "Default · Fastest online worker": "डिफ़ॉल्ट · सबसे तेज़ ऑनलाइन वर्कर",
+  "Default · Used here": "डिफ़ॉल्ट · यहाँ उपयोग किया गया",
+  "Used here": "यहाँ उपयोग किया गया",
+  "Provider default": "प्रदाता डिफ़ॉल्ट",
+  "%s processes · Native %s · Heap %s": "%s प्रोसेस · नेटिव %s · हीप %s",
+  "Process": "प्रोसेस",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "साइटें प्रोसेस साझा कर सकती हैं, इसलिए Android URL के बजाय स्लॉट ID दिखाता है।"
 }

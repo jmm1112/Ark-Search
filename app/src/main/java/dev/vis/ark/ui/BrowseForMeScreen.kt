@@ -487,7 +487,7 @@ fun BrowseForMeScreen(
                                 if (!isThinkingNow) {
                                     Surface(
                                         shape = RoundedCornerShape(rd(22.dp)),
-                                        color = if (waitingFirstChunk) cs.surfaceContainerHighest else cs.surfaceContainerHigh,
+                                        color = if (waitingFirstChunk) cs.surfaceContainerHighest.glassy else cs.surfaceContainerHigh.glassy,
                                         modifier = Modifier.fillMaxWidth().testTag("browse_top_status_card"),
                                     ) {
                                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -577,7 +577,7 @@ fun BrowseForMeScreen(
                             Surface(
                                 onClick = { onOpenSource(s.url) },
                                 shape = segmentShape(i, job.sources.size),
-                                color = cs.surfaceContainerHigh,
+                                color = cs.surfaceContainerHigh.glassy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
@@ -717,7 +717,7 @@ fun BrowseForMeScreen(
                                                 job.sendQuestion(prompt)
                                             },
                                             shape = CircleShape,
-                                            color = cs.surfaceContainerHigh,
+                                            color = cs.surfaceContainerHigh.glassy,
                                         ) {
                                             Text(
                                                 prompt,

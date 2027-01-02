@@ -2930,5 +2930,17 @@
   "Try another model": "Wypróbuj inny model",
   "Try model": "Zmień model",
   "Utility": "Narzędzia",
-  "Web content": "Treść WWW"
+  "Web content": "Treść WWW",
+  "Auto fallback to another model": "Automatyczne przełączenie na inny model",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Cicho ponów próbę z modelem domyślnym lub Auto, jeśli wybrany model zawiedzie.",
+  "Automatic free model": "Automatyczny darmowy model",
+  "Automatically picks the fastest online worker": "Automatycznie wybiera najszybszy dostępny worker",
+  "Default · Automatic free model": "Domyślny · Automatyczny darmowy model",
+  "Default · Fastest online worker": "Domyślny · Najszybszy dostępny worker",
+  "Default · Used here": "Domyślny · Użyto tutaj",
+  "Used here": "Użyto tutaj",
+  "Provider default": "Domyślny u dostawcy",
+  "%s processes · Native %s · Heap %s": "%s procesów · Natywna %s · Sterta %s",
+  "Process": "Proces",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Witryny mogą współdzielić procesy, dlatego Android podaje ID slotów zamiast adresów URL."
 }

@@ -2930,5 +2930,17 @@
   "Try another model": "Testa annan modell",
   "Try model": "Byt modell",
   "Utility": "Verktyg",
-  "Web content": "Webbinnehåll"
+  "Web content": "Webbinnehåll",
+  "Auto fallback to another model": "Automatisk reserv till en annan modell",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Försök igen i tysthet med en standard- eller automodell om vald modell misslyckas.",
+  "Automatic free model": "Automatisk gratismodell",
+  "Automatically picks the fastest online worker": "Väljer automatiskt den snabbaste online-workern",
+  "Default · Automatic free model": "Standard · Automatisk gratismodell",
+  "Default · Fastest online worker": "Standard · Snabbaste online-workern",
+  "Default · Used here": "Standard · Används här",
+  "Used here": "Används här",
+  "Provider default": "Leverantörens standard",
+  "%s processes · Native %s · Heap %s": "%s processer · Inbyggt %s · Heap %s",
+  "Process": "Process",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Webbplatser kan dela processer, så Android rapporterar slot-ID:n i stället för URL:er."
 }

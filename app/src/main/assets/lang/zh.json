@@ -2930,5 +2930,17 @@
   "Try another model": "换个模型试试",
   "Try model": "换模型",
   "Utility": "工具进程",
-  "Web content": "网页内容"
+  "Web content": "网页内容",
+  "Auto fallback to another model": "自动回退到其他模型",
+  "Silently retry with a default or Auto model if your chosen model fails.": "如果所选模型失败，则静默改用默认或自动模型重试。",
+  "Automatic free model": "自动免费模型",
+  "Automatically picks the fastest online worker": "自动选择最快的在线工作节点",
+  "Default · Automatic free model": "默认 · 自动免费模型",
+  "Default · Fastest online worker": "默认 · 最快在线工作节点",
+  "Default · Used here": "默认 · 此处使用",
+  "Used here": "此处使用",
+  "Provider default": "提供商默认",
+  "%s processes · Native %s · Heap %s": "%s 个进程 · 原生 %s · 堆 %s",
+  "Process": "进程",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "网站可能共享进程，因此 Android 报告的是槽位 ID 而非网址。"
 }

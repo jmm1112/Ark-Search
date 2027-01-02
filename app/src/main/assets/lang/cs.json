@@ -2930,5 +2930,17 @@
   "Try another model": "Zkusit jiný model",
   "Try model": "Zkusit model",
   "Utility": "Nástroj",
-  "Web content": "Webový obsah"
+  "Web content": "Webový obsah",
+  "Auto fallback to another model": "Automatické přepnutí na jiný model",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Pokud vybraný model selže, tiše zkusit znovu s výchozím nebo automatickým modelem.",
+  "Automatic free model": "Automatický bezplatný model",
+  "Automatically picks the fastest online worker": "Automaticky vybere nejrychlejší online worker",
+  "Default · Automatic free model": "Výchozí · Automatický bezplatný model",
+  "Default · Fastest online worker": "Výchozí · Nejrychlejší online worker",
+  "Default · Used here": "Výchozí · Použito zde",
+  "Used here": "Použito zde",
+  "Provider default": "Výchozí u poskytovatele",
+  "%s processes · Native %s · Heap %s": "%s procesů · Nativní %s · Halda %s",
+  "Process": "Proces",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Weby mohou sdílet procesy, proto Android místo adres URL hlásí ID slotů."
 }

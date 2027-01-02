@@ -1381,7 +1381,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 val shape = segmentShape(i, Ai.providers.size)
                 Surface(
                     shape = shape,
-                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest,
+                    color = if (selected) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                     contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                 ) {
@@ -1401,7 +1401,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                             ),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(o.name, style = MaterialTheme.typography.titleMedium)
+                        Text(o.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1515,7 +1515,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 modifier = Modifier.testTag("ai_auto_fallback_toggle"),
             ) { Prefs.aiAutoFallback = it }
             SectionLabel("Check".t)
-            Surface(shape = RoundedCornerShape(rd(28.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(rd(28.dp)), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     val c = check
                     when {

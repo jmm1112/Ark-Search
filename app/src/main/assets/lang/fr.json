@@ -2930,5 +2930,17 @@
   "Try another model": "Essayer un autre modèle",
   "Try model": "Essayer modèle",
   "Utility": "Utilitaire",
-  "Web content": "Contenu web"
+  "Web content": "Contenu web",
+  "Auto fallback to another model": "Basculement automatique vers un autre modèle",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Réessayer discrètement avec un modèle par défaut ou Auto si le modèle choisi échoue.",
+  "Automatic free model": "Modèle gratuit automatique",
+  "Automatically picks the fastest online worker": "Choisit automatiquement le nœud en ligne le plus rapide",
+  "Default · Automatic free model": "Par défaut · Modèle gratuit automatique",
+  "Default · Fastest online worker": "Par défaut · Nœud en ligne le plus rapide",
+  "Default · Used here": "Par défaut · Utilisé ici",
+  "Used here": "Utilisé ici",
+  "Provider default": "Par défaut du fournisseur",
+  "%s processes · Native %s · Heap %s": "%s processus · Natif %s · Heap %s",
+  "Process": "Processus",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Les sites peuvent partager des processus ; Android signale donc des ID d'emplacement au lieu d'URL."
 }

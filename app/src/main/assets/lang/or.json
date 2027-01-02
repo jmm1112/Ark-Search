@@ -2930,5 +2930,17 @@
   "Try another model": "ଅନ୍ୟ ମଡେଲ୍ ଚେଷ୍ଟା କରନ୍ତୁ",
   "Try model": "ମଡେଲ୍ ଚେଷ୍ଟା କରନ୍ତୁ",
   "Utility": "ୟୁଟିଲିଟି",
-  "Web content": "ୱେବ୍ ବିଷୟବସ୍ତୁ"
+  "Web content": "ୱେବ୍ ବିଷୟବସ୍ତୁ",
+  "Auto fallback to another model": "ଅନ୍ୟ ମଡେଲ୍‌କୁ ସ୍ୱୟଂଚାଳିତ ଫଲ୍‌ବ୍ୟାକ୍",
+  "Silently retry with a default or Auto model if your chosen model fails.": "ଆପଣ ବାଛିଥିବା ମଡେଲ୍ ବିଫଳ ହେଲେ ଡିଫଲ୍ଟ କିମ୍ବା ଅଟୋ ମଡେଲ୍ ସହିତ ନୀରବରେ ପୁଣି ଚେଷ୍ଟା କରେ।",
+  "Automatic free model": "ସ୍ୱୟଂଚାଳିତ ମାଗଣା ମଡେଲ୍",
+  "Automatically picks the fastest online worker": "ସବୁଠାରୁ ଦ୍ରୁତ ଅନ୍‌ଲାଇନ୍ ୱାର୍କର୍ ସ୍ୱୟଂଚାଳିତ ଭାବରେ ବାଛେ",
+  "Default · Automatic free model": "ଡିଫଲ୍ଟ · ସ୍ୱୟଂଚାଳିତ ମାଗଣା ମଡେଲ୍",
+  "Default · Fastest online worker": "ଡିଫଲ୍ଟ · ସବୁଠାରୁ ଦ୍ରୁତ ଅନ୍‌ଲାଇନ୍ ୱାର୍କର୍",
+  "Default · Used here": "ଡିଫଲ୍ଟ · ଏଠାରେ ବ୍ୟବହୃତ",
+  "Used here": "ଏଠାରେ ବ୍ୟବହୃତ",
+  "Provider default": "ପ୍ରଦାତା ଡିଫଲ୍ଟ",
+  "%s processes · Native %s · Heap %s": "%s ପ୍ରୋସେସ୍ · ନେଟିଭ୍ %s · ହିପ୍ %s",
+  "Process": "ପ୍ରୋସେସ୍",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "ସାଇଟ୍‌ଗୁଡ଼ିକ ପ୍ରୋସେସ୍ ଅଂଶୀଦାର କରିପାରେ, ତେଣୁ Android URL ବଦଳରେ ସ୍ଲଟ୍ ID ଦେଖାଏ।"
 }

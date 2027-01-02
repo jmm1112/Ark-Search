@@ -2930,5 +2930,17 @@
   "Try another model": "Başka model dene",
   "Try model": "Model dene",
   "Utility": "Yardımcı",
-  "Web content": "Web içeriği"
+  "Web content": "Web içeriği",
+  "Auto fallback to another model": "Başka modele otomatik geçiş",
+  "Silently retry with a default or Auto model if your chosen model fails.": "Seçtiğiniz model başarısız olursa varsayılan veya Otomatik modelle sessizce yeniden dene.",
+  "Automatic free model": "Otomatik ücretsiz model",
+  "Automatically picks the fastest online worker": "En hızlı çevrimiçi worker'ı otomatik seçer",
+  "Default · Automatic free model": "Varsayılan · Otomatik ücretsiz model",
+  "Default · Fastest online worker": "Varsayılan · En hızlı çevrimiçi worker",
+  "Default · Used here": "Varsayılan · Burada kullanıldı",
+  "Used here": "Burada kullanıldı",
+  "Provider default": "Sağlayıcı varsayılanı",
+  "%s processes · Native %s · Heap %s": "%s işlem · Yerel %s · Yığın %s",
+  "Process": "İşlem",
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Siteler işlemleri paylaşabildiğinden Android, URL yerine yuva kimlikleri bildirir."
 }
