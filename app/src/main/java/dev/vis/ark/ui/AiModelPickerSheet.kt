@@ -175,16 +175,17 @@ private fun AiModelPickerBody(
             }
         }
 
+        val currentError = error
         when {
             loading -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
             }
-            error != null && filtered.isEmpty() -> Column(
+            currentError != null && filtered.isEmpty() -> Column(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    error!!,
+                    currentError,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.error,
                 )
@@ -206,14 +207,14 @@ private fun AiModelPickerBody(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 20.dp),
             )
             else -> Column(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                if (error != null) {
+                if (currentError != null) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            error!!,
+                            currentError,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.error,
                             maxLines = 2,

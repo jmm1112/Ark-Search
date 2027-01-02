@@ -2942,5 +2942,8 @@
   "Provider default": "Výchozí u poskytovatele",
   "%s processes · Native %s · Heap %s": "%s procesů · Nativní %s · Halda %s",
   "Process": "Proces",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Weby mohou sdílet procesy, proto Android místo adres URL hlásí ID slotů."
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Weby mohou sdílet procesy, proto Android místo adres URL hlásí ID slotů.",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "Automaticky pozastavit spořič dat na Wi‑Fi nebo neomezených sítích · Právě aktivní",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "Automaticky pozastavit spořič dat na Wi‑Fi nebo neomezených sítích · Pozastaveno na Wi‑Fi",
+  "Rewriting with %s…": "Přepisování pomocí %s…"
 }

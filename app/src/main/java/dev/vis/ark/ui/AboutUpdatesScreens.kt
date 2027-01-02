@@ -219,7 +219,7 @@ fun AboutScreen(
                 )
                 Surface(
                     shape = RoundedCornerShape(rd(28.dp)),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("about_hero_card"),
@@ -525,7 +525,7 @@ fun AboutScreen(
             item(key = "about_legal_privacy") {
                 Surface(
                     shape = segmentShape(2, 3),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                 ) {
                     Row(
@@ -591,7 +591,7 @@ private fun AboutLinkRow(
     Surface(
         onClick = onClick,
         shape = segmentShape(index, count),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)
@@ -813,7 +813,7 @@ fun UpdatesScreen(
                                 onClick = { onOpenPage(Updater.RELEASES_PAGE) },
                                 modifier = Modifier.testTag("updates_error_releases_button"),
                             ) {
-                                Text("GitHub Releases".t)
+                                Text("GitHub Releases".t, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -886,7 +886,7 @@ fun UpdatesScreen(
                 item(key = "updates_notify_row") {
                     Surface(
                         shape = segmentShape(3, settingsCount),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
                         Row(
@@ -1049,7 +1049,7 @@ fun ChangelogScreen(
                 item(key = "changelog_error") {
                     Surface(
                         shape = RoundedCornerShape(rd(24.dp)),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -1089,7 +1089,7 @@ fun ChangelogScreen(
                 item(key = "changelog_empty") {
                     Surface(
                         shape = RoundedCornerShape(rd(24.dp)),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -1109,7 +1109,7 @@ fun ChangelogScreen(
                                 onClick = { onOpenPage(Updater.RELEASES_PAGE) },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text("GitHub Releases".t)
+                                Text("GitHub Releases".t, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1296,7 +1296,7 @@ private fun ChangelogReleaseCard(
                         ) {
                             MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("View on GitHub".t)
+                            Text("View on GitHub".t, maxLines = 1, softWrap = false)
                         }
                     } else {
                         FilledTonalButton(
@@ -1308,7 +1308,7 @@ private fun ChangelogReleaseCard(
                         ) {
                             MIcon(Sym.OpenInNew, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("View on GitHub".t)
+                            Text("View on GitHub".t, maxLines = 1, softWrap = false)
                         }
                     }
                 }

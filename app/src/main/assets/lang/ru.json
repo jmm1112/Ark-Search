@@ -2942,5 +2942,8 @@
   "Provider default": "По умолчанию у провайдера",
   "%s processes · Native %s · Heap %s": "Процессов: %s · Нативная %s · Куча %s",
   "Process": "Процесс",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Сайты могут делить процессы, поэтому Android показывает ID слотов вместо URL."
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "Сайты могут делить процессы, поэтому Android показывает ID слотов вместо URL.",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "Автоматически приостанавливать экономию трафика в Wi‑Fi и безлимитных сетях · Сейчас активно",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "Автоматически приостанавливать экономию трафика в Wi‑Fi и безлимитных сетях · На паузе в Wi‑Fi",
+  "Rewriting with %s…": "Переписываем с %s…"
 }

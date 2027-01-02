@@ -112,7 +112,7 @@ fun SyncScreen(
             item(key = "sync_hero") {
                 Surface(
                     shape = RoundedCornerShape(rd(28.dp)),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth().settingsPulseHighlight("sync_hero"),
                 ) {
                     Column(Modifier.padding(20.dp)) {
@@ -271,7 +271,7 @@ fun SyncScreen(
                 itemsIndexed(devices, key = { _, d -> d.id }) { idx, dev ->
                     Surface(
                         shape = segmentShape(idx + 1, devices.size + 1),
-                        color = cs.surfaceContainerHighest,
+                        color = cs.surfaceContainerHighest.glassy,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
@@ -433,7 +433,7 @@ fun SyncScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(rd(24.dp)),
-                    color = cs.surfaceContainerHighest,
+                    color = cs.surfaceContainerHighest.glassy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(18.dp)) {

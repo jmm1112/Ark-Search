@@ -2942,5 +2942,8 @@
   "Provider default": "ପ୍ରଦାତା ଡିଫଲ୍ଟ",
   "%s processes · Native %s · Heap %s": "%s ପ୍ରୋସେସ୍ · ନେଟିଭ୍ %s · ହିପ୍ %s",
   "Process": "ପ୍ରୋସେସ୍",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "ସାଇଟ୍‌ଗୁଡ଼ିକ ପ୍ରୋସେସ୍ ଅଂଶୀଦାର କରିପାରେ, ତେଣୁ Android URL ବଦଳରେ ସ୍ଲଟ୍ ID ଦେଖାଏ।"
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "ସାଇଟ୍‌ଗୁଡ଼ିକ ପ୍ରୋସେସ୍ ଅଂଶୀଦାର କରିପାରେ, ତେଣୁ Android URL ବଦଳରେ ସ୍ଲଟ୍ ID ଦେଖାଏ।",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "Wi‑Fi କିମ୍ବା ଅନମିଟର୍ ନେଟୱର୍କରେ ଡାଟା ସେଭର୍ ସ୍ୱୟଂଚାଳିତ ଭାବରେ ବିରାମ କରନ୍ତୁ · ଏବେ ସକ୍ରିୟ",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "Wi‑Fi କିମ୍ବା ଅନମିଟର୍ ନେଟୱର୍କରେ ଡାଟା ସେଭର୍ ସ୍ୱୟଂଚାଳିତ ଭାବରେ ବିରାମ କରନ୍ତୁ · Wi‑Fi ରେ ବିରାମ",
+  "Rewriting with %s…": "%s ସହ ପୁଣି ଲେଖାଯାଉଛି…"
 }

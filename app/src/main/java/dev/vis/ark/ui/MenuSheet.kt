@@ -239,10 +239,12 @@ private fun MenuSheetBody(
 
         // ---- Main menu list rows (customisable via Settings › Menu & gestures › Customise menu)
         val tr = tab?.translation
+        val reqToLang = tr?.requestedTranslationPair?.toLanguage
+        val docLangTag = tr?.detectedLanguages?.docLangTag
         val translateSub = when {
             tab?.translating == true -> "Translating…".t
-            tr?.requestedTranslationPair != null -> "Translated to %s".t(tr.requestedTranslationPair!!.toLanguage)
-            tr?.detectedLanguages?.docLangTag != null -> "Page language: %s".t(tr.detectedLanguages!!.docLangTag)
+            reqToLang != null -> "Translated to %s".t(reqToLang)
+            docLangTag != null -> "Page language: %s".t(docLangTag)
             tab?.offerTranslate == true -> "Available for this page".t
             else -> null
         }

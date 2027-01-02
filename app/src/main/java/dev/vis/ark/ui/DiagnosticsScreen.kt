@@ -401,7 +401,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                                             } else 0f
                                             Surface(
                                                 shape = RoundedCornerShape(rd(16.dp)),
-                                                color = cs.surfaceContainerHigh,
+                                                color = cs.surfaceContainerHigh.glassy,
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Column(
@@ -429,7 +429,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                                                             )
                                                             Surface(
                                                                 shape = CircleShape,
-                                                                color = cs.surfaceContainerHighest,
+                                                                color = cs.surfaceContainerHighest.glassy,
                                                             ) {
                                                                 Text(
                                                                     "PID ${entry.pid}",
@@ -670,7 +670,7 @@ private fun TimingTile(label: String, value: String, modifier: Modifier = Modifi
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(rd(18.dp)),
-        color = cs.surfaceContainerHigh,
+        color = cs.surfaceContainerHigh.glassy,
         modifier = modifier,
     ) {
         Column(
@@ -703,7 +703,7 @@ private fun ComparisonTile(label: String, total: String, fcp: String, modifier: 
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(rd(18.dp)),
-        color = cs.surfaceContainerHigh,
+        color = cs.surfaceContainerHigh.glassy,
         modifier = modifier,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {

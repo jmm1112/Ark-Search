@@ -81,7 +81,7 @@ fun LanguageScreen(
                 val shape = RoundedCornerShape(rd(28.dp))
                 Surface(
                     shape = shape,
-                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                     contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -128,7 +128,7 @@ fun LanguageScreen(
                 val shape = segmentShape(idx, languages.size)
                 Surface(
                     shape = shape,
-                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest,
+                    color = if (active) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
                     contentColor = if (active) cs.onPrimaryContainer else cs.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()

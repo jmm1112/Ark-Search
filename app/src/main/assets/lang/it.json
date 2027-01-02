@@ -2942,5 +2942,8 @@
   "Provider default": "Predefinito del provider",
   "%s processes · Native %s · Heap %s": "%s processi · Nativa %s · Heap %s",
   "Process": "Processo",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "I siti possono condividere i processi, quindi Android mostra ID slot invece degli URL."
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "I siti possono condividere i processi, quindi Android mostra ID slot invece degli URL.",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "Metti automaticamente in pausa il risparmio dati su Wi‑Fi o reti senza limiti · Attivo ora",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "Metti automaticamente in pausa il risparmio dati su Wi‑Fi o reti senza limiti · In pausa su Wi‑Fi",
+  "Rewriting with %s…": "Riscrittura con %s…"
 }

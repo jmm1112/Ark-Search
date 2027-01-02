@@ -439,7 +439,7 @@ fun UpdateSection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Surface(shape = segmentShape(0, count), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        Surface(shape = segmentShape(0, count), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -507,7 +507,7 @@ fun UpdateSection(
             if (Prefs.autoUpdate) Updater.checkIfDue()
         }
         if (needsNotify) {
-            Surface(shape = segmentShape(3, count), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+            Surface(shape = segmentShape(3, count), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Allow notifications to hear about updates".t, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))

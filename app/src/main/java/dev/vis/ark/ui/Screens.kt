@@ -1453,16 +1453,18 @@ fun AiProviderScreen(onBack: () -> Unit) {
                         if (!models.isNullOrEmpty()) IconButton({ menu = !menu }) { MIcon(if (menu) Sym.KeyboardArrowUp else Sym.KeyboardArrowDown, if (menu) "Hide models".t else "Show models".t) }
                     },
                     supportingText = {
+                        val currentModelsError = modelsError
+                        val currentModels = models
                         Text(
                             when {
-                                modelsError != null -> modelsError!!
-                                models != null -> "%s models · type to filter".t(models!!.size)
+                                currentModelsError != null -> currentModelsError
+                                currentModels != null -> "%s models · type to filter".t(currentModels.size)
                                 id == Ai.FREE -> "Leave empty for kilo-auto/free, or tap Find models".t
                                 id == "aihorde" -> "Leave empty to auto-pick an online model, or tap Find models".t
                                 p.defaultModel.isNotBlank() -> "Leave empty for %s".t(p.defaultModel)
                                 else -> "The model's name on your server".t
                             },
-                            color = if (modelsError != null) cs.error else cs.onSurfaceVariant,
+                            color = if (currentModelsError != null) cs.error else cs.onSurfaceVariant,
                         )
                     },
                 )
@@ -1490,6 +1492,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                         loadingModels = true; modelsError = null
                         scope.launch {
                             val r = runCatching { Ai.models(setup) }
+                                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                             loadingModels = false
                             r.onSuccess { models = it; if (it.isEmpty()) modelsError = "No models found".t else menu = true }
                                 .onFailure { modelsError = "Couldn't load models: %s".t(it.message ?: it.javaClass.simpleName) }

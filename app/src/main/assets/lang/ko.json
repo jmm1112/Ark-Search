@@ -2942,5 +2942,8 @@
   "Provider default": "제공자 기본값",
   "%s processes · Native %s · Heap %s": "프로세스 %s개 · 네이티브 %s · 힙 %s",
   "Process": "프로세스",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "사이트가 프로세스를 공유할 수 있으므로 Android는 URL 대신 슬롯 ID를 표시합니다."
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "사이트가 프로세스를 공유할 수 있으므로 Android는 URL 대신 슬롯 ID를 표시합니다.",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "Wi‑Fi 또는 무제한 네트워크에서 데이터 절약을 자동으로 일시 중지 · 현재 활성",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "Wi‑Fi 또는 무제한 네트워크에서 데이터 절약을 자동으로 일시 중지 · Wi‑Fi에서 일시 중지됨",
+  "Rewriting with %s…": "%s(으)로 다시 작성 중…"
 }

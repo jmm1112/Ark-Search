@@ -302,7 +302,7 @@ fun CustomizedSitesScreen(onBack: () -> Unit, onOpenSite: (String) -> Unit) {
         if (sites.isEmpty()) Text("No site has a look of its own yet. Open one, then choose Customize site in the menu.".t, color = cs.onSurfaceVariant, modifier = Modifier.padding(24.dp))
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), modifier = Modifier.navigationBarsPadding()) {
             itemsIndexed(sites, key = { _, e -> e.key }) { i, (host, look) ->
-                Surface(onClick = { onOpenSite(host) }, shape = segmentShape(i, sites.size), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                Surface(onClick = { onOpenSite(host) }, shape = segmentShape(i, sites.size), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                     Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Favicon(dev.vis.ark.net.Net.faviconFor(host), host, 40.dp)
                         Spacer(Modifier.width(14.dp))

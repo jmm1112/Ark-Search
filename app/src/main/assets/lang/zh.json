@@ -2942,5 +2942,8 @@
   "Provider default": "提供商默认",
   "%s processes · Native %s · Heap %s": "%s 个进程 · 原生 %s · 堆 %s",
   "Process": "进程",
-  "Sites may share processes, so Android reports slot IDs instead of URLs.": "网站可能共享进程，因此 Android 报告的是槽位 ID 而非网址。"
+  "Sites may share processes, so Android reports slot IDs instead of URLs.": "网站可能共享进程，因此 Android 报告的是槽位 ID 而非网址。",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now": "在 Wi‑Fi 或不限流量网络下自动暂停省流模式 · 当前已启用",
+  "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi": "在 Wi‑Fi 或不限流量网络下自动暂停省流模式 · 已在 Wi‑Fi 下暂停",
+  "Rewriting with %s…": "正在使用 %s 重写…"
 }

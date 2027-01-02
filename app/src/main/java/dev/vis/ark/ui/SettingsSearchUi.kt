@@ -243,7 +243,7 @@ internal fun SettingsSearchResultRow(
     Surface(
         onClick = onClick,
         shape = segmentShape(index, count),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)
@@ -332,7 +332,7 @@ internal fun SettingsSearchEmptyState(
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(rd(24.dp)),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 6.dp)

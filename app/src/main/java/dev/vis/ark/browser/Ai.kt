@@ -146,7 +146,9 @@ object Ai {
             return@withContext cached
         }
         val setup = Setup(FREE, "", "", DEFAULT_KILO_MODEL)
-        val fetched = runCatching { models(setup) }.getOrDefault(emptyList())
+        val fetched = runCatching { models(setup) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
         if (fetched.isNotEmpty()) fetched else cached.ifEmpty { listOf(DEFAULT_KILO_MODEL) }
     }
 
@@ -160,6 +162,7 @@ object Ai {
                 return@withContext cached
             }
             val fetched = runCatching { models(setup) }.getOrElse { err ->
+                if (err is CancellationException) throw err
                 if (cached.isNotEmpty()) return@withContext cached
                 throw err
             }
@@ -171,6 +174,7 @@ object Ai {
             return@withContext cached.first
         }
         val fetched = runCatching { models(setup) }.getOrElse { err ->
+            if (err is CancellationException) throw err
             if (cached != null && cached.first.isNotEmpty()) return@withContext cached.first
             throw err
         }
@@ -770,7 +774,9 @@ object Ai {
         if (cached.isNotEmpty() && now - cachedHordeModelsAtMs < HORDE_MODEL_CACHE_MS) {
             return rankHordeAutoModels(cached)
         }
-        val fresh = runCatching { models(s) }.getOrDefault(emptyList())
+        val fresh = runCatching { models(s) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
         return rankHordeAutoModels(fresh)
     }
 
