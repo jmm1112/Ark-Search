@@ -148,6 +148,22 @@ class BrowseForMe(
         run()
     }
 
+    /** Retries the full Browse for Me run on [chatScope], canceling any previous in-flight run first. */
+    fun retry() {
+        if (!dev.vis.ark.security.AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)) {
+            error.value = "AI features are turned off in Settings".t
+            running.value = false
+            return
+        }
+        started = true
+        val prevRun = runJob
+        runJob = null
+        prevRun?.cancel()
+        chatScope.launch {
+            run()
+        }
+    }
+
     /** Switches between Quick, Balanced, and Deep modes, reusing read sources and RAM-cached briefs. */
     fun setDepth(depth: AiSummary.SummaryDepth) {
         if (activeDepth == depth && (briefs[depth] != null || running.value)) return
@@ -186,6 +202,7 @@ class BrowseForMe(
         runJob = null
         depthJob?.cancel()
         brief.value = null
+        model.value = ""
         streamingBrief.value = null
         streamingThinking.value = ""
         streamingThinkingElapsedSec.intValue = 0
@@ -245,6 +262,7 @@ class BrowseForMe(
         depthJob?.cancel()
         error.value = null
         brief.value = null
+        model.value = ""
         streamingBrief.value = null
         streamingThinking.value = ""
         streamingThinkingElapsedSec.intValue = 0
@@ -300,6 +318,7 @@ class BrowseForMe(
         running.value = true
         sources.clear()
         brief.value = null
+        model.value = ""
         streamingBrief.value = null
         streamingThinking.value = ""
         streamingThinkingElapsedSec.intValue = 0

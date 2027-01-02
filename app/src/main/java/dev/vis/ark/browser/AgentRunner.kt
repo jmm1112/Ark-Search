@@ -1728,6 +1728,7 @@ object AgentRunner {
             "switcher_bottom" -> b?.let { Prefs.switcherBottom = it; true } ?: false
             "tab_swipe" -> v.toIntOrNull()?.coerceIn(0, 1)?.let { Prefs.tabSwipe = it; true } ?: false
             "ai_read_all_pages" -> b?.let { Prefs.aiReadAllPages = it; true } ?: false
+            "ai_auto_fallback" -> b?.let { Prefs.aiAutoFallback = it; true } ?: false
             "ad_block" -> b?.let { Engine.setAdBlock(Browser.app, it); true } ?: false
             "etp" -> {
                 val idx = when {

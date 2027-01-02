@@ -1502,10 +1502,18 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 title = "Read all pages before writing".t,
                 checked = Prefs.aiReadAllPages,
                 index = 0,
-                count = 1,
+                count = 2,
                 subtitle = "Wait for all sources and full page sections so AI answers don't skip details.".t,
                 modifier = Modifier.testTag("ai_read_all_pages_toggle"),
             ) { Prefs.aiReadAllPages = it }
+            ToggleRow(
+                title = "Auto fallback to another model".t,
+                checked = Prefs.aiAutoFallback,
+                index = 1,
+                count = 2,
+                subtitle = "Silently retry with a default or Auto model if your chosen model fails.".t,
+                modifier = Modifier.testTag("ai_auto_fallback_toggle"),
+            ) { Prefs.aiAutoFallback = it }
             SectionLabel("Check".t)
             Surface(shape = RoundedCornerShape(rd(28.dp)), color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {

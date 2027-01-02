@@ -157,6 +157,9 @@ fun ArcSheet(
     onDismiss: () -> Unit,
     color: Color = arcSheetContainerColor(MaterialTheme.colorScheme, isAppDark()),
     fixedHeightFraction: Float? = null,
+    glassFadeEnabled: Boolean = true,
+    enableBodyDrag: Boolean = true,
+    externalDrag: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -191,12 +194,13 @@ fun ArcSheet(
         val slide by transition.animateFloat(label = "glass") {
             if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f
         }
-        val drag = remember { Animatable(0f) }
+        val internalDrag = remember { Animatable(0f) }
+        val drag = externalDrag ?: internalDrag
         val scope = rememberCoroutineScope()
         val dismiss by rememberUpdatedState(onDismiss)
         // Scrollable content (e.g. the menu) swallows drags, so pulling down at its top moves the sheet
         // through nested scrolling instead; pushing back up takes the sheet back before the content scrolls.
-        val pull = remember {
+        val pull = remember(drag) {
             object : NestedScrollConnection {
                 // A drag that scrolled the content back to the top stops there; only a fresh pull moves the sheet.
                 var scrolled = false
@@ -232,6 +236,20 @@ fun ArcSheet(
                 ).dp
             }
             val sheetShape = RoundedCornerShape(topStart = rd(48.dp), topEnd = rd(48.dp))
+            val dragModifier = if (enableBodyDrag) {
+                Modifier
+                    .nestedScroll(pull)
+                    .draggable(
+                        rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
+                        Orientation.Vertical,
+                        onDragStopped = { v ->
+                            if (drag.value > 220f || v > 2200f) onDismiss()
+                            drag.animateTo(0f, motion.fastSpatialSpec())
+                        },
+                    )
+            } else {
+                Modifier
+            }
             Surface(
                 shape = sheetShape,
                 color = Color.Transparent,
@@ -246,19 +264,11 @@ fun ArcSheet(
                     .glass(
                         color = color,
                         shape = sheetShape,
-                        fade = if (dev.vis.ark.data.Prefs.glassFade) ({ GLASS_FADE_DP }) else null,
+                        fade = if (glassFadeEnabled && dev.vis.ark.data.Prefs.glassFade) ({ GLASS_FADE_DP }) else null,
                         frame = { slide },
                         clipFade = true,
                     )
-                    .nestedScroll(pull)
-                    .draggable(
-                        rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
-                        Orientation.Vertical,
-                        onDragStopped = { v ->
-                            if (drag.value > 220f || v > 2200f) onDismiss()
-                            drag.animateTo(0f, motion.fastSpatialSpec())
-                        },
-                    )
+                    .then(dragModifier)
             ) {
                 val columnModifier = if (fixedHeightDp != null) {
                     Modifier

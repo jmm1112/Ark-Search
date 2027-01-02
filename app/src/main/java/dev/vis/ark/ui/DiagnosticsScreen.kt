@@ -2,7 +2,14 @@
 
 package dev.vis.ark.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +94,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     var snapshot by remember { mutableStateOf<Diagnostics.Snapshot?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    val expandedRoles = remember { mutableStateMapOf<String, Boolean>() }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(refreshTick) {
@@ -103,6 +115,8 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val saverAvgMs = remember(loadsVer) { Diagnostics.averageLoadMs(loads, dataSaver = true) }
     val normalAvgFcp = remember(loadsVer) { Diagnostics.averageFcpMs(loads, dataSaver = false) }
     val saverAvgFcp = remember(loadsVer) { Diagnostics.averageFcpMs(loads, dataSaver = true) }
+    val procs = snapshot?.processes.orEmpty()
+    val groups = remember(procs) { Diagnostics.groupProcesses(procs) }
 
     FullScreen(
         title = "Processes & speed".t,
@@ -209,10 +223,9 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 }
             }
 
-            // App processes
+            // App processes (grouped by role so multiple Web content processes stay clean & expandable)
             item(key = "sec_processes") { SectionLabel("Processes".t) }
-            val procs = snapshot?.processes.orEmpty()
-            if (procs.isEmpty()) {
+            if (groups.isEmpty()) {
                 item(key = "proc_empty") {
                     Surface(
                         shape = segmentShape(0, 1),
@@ -228,59 +241,245 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
-                itemsIndexed(procs, key = { _, p -> "proc_${p.pid}" }) { i, proc ->
-                    Surface(
-                        shape = segmentShape(i, procs.size),
-                        color = cs.surfaceContainerHighest.glassy,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                itemsIndexed(groups, key = { _, g -> "grp_${g.role}" }) { i, group ->
+                    val expanded = expandedRoles[group.role] == true
+                    val motion = MaterialTheme.motionScheme
+                    if (!group.isGrouped) {
+                        val proc = group.entries.first()
+                        Surface(
+                            shape = segmentShape(i, groups.size),
+                            color = cs.surfaceContainerHighest.glassy,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        proc.role.t,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = cs.surfaceContainerHigh,
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            "PID ${proc.pid}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = cs.onSurfaceVariant,
+                                            proc.role.t,
+                                            style = MaterialTheme.typography.titleMedium,
                                             maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = cs.surfaceContainerHigh,
+                                        ) {
+                                            Text(
+                                                "PID ${proc.pid}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        "Native %s · Heap %s".t(formatPssMb(proc.nativePssKb), formatPssMb(proc.dalvikPssKb)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 Text(
-                                    "Native %s · Heap %s".t(formatPssMb(proc.nativePssKb), formatPssMb(proc.dalvikPssKb)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
+                                    formatPssMb(proc.totalPssKb),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
                                 )
                             }
-                            Text(
-                                formatPssMb(proc.totalPssKb),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = cs.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        }
+                    } else {
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            animationSpec = motion.fastSpatialSpec(),
+                            label = "processGroupChevron",
+                        )
+                        val groupTag = "diagnostics_group_${group.role.lowercase().replace(' ', '_')}"
+                        Surface(
+                            shape = segmentShape(i, groups.size),
+                            color = cs.surfaceContainerHighest.glassy,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag(groupTag),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 60.dp)
+                                        .clickable { expandedRoles[group.role] = !expanded }
+                                        .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                group.role.t,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = cs.secondaryContainer,
+                                            ) {
+                                                Text(
+                                                    "${group.entries.size}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = cs.onSecondaryContainer,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            "%s processes · Native %s · Heap %s".t(
+                                                group.entries.size,
+                                                formatPssMb(group.nativePssKb),
+                                                formatPssMb(group.dalvikPssKb),
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        formatPssMb(group.totalPssKb),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    MIcon(
+                                        Sym.KeyboardArrowDown,
+                                        if (expanded) "Collapse".t else "Expand".t,
+                                        Modifier
+                                            .size(22.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation },
+                                        tint = cs.onSurfaceVariant,
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = expanded,
+                                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        HorizontalDivider(
+                                            color = cs.outlineVariant.copy(alpha = 0.45f),
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                        )
+                                        val groupTotal = group.totalPssKb
+                                        group.entries.forEach { entry ->
+                                            val slot = Diagnostics.processSlotLabel(entry.name)
+                                            val share = if (groupTotal > 0 && entry.totalPssKb > 0) {
+                                                (entry.totalPssKb.toFloat() / groupTotal.toFloat()).coerceIn(0.03f, 1f)
+                                            } else 0f
+                                            Surface(
+                                                shape = RoundedCornerShape(rd(16.dp)),
+                                                color = cs.surfaceContainerHigh,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.weight(1f),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Text(
+                                                                slot.ifBlank { "Process".t },
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                color = cs.onSurface,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false),
+                                                            )
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = cs.surfaceContainerHighest,
+                                                            ) {
+                                                                Text(
+                                                                    "PID ${entry.pid}",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = cs.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            formatPssMb(entry.totalPssKb),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = cs.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                    if (share > 0f) {
+                                                        LinearProgressIndicator(
+                                                            progress = { share },
+                                                            color = cs.primary,
+                                                            trackColor = cs.surfaceContainerHighest,
+                                                            strokeCap = StrokeCap.Round,
+                                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        "Native %s · Heap %s".t(formatPssMb(entry.nativePssKb), formatPssMb(entry.dalvikPssKb)),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = cs.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (group.role == "Web content") {
+                                            Text(
+                                                "Sites may share processes, so Android reports slot IDs instead of URLs.".t,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

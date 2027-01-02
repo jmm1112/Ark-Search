@@ -180,13 +180,22 @@ object Ai {
     private fun providerModelCacheKey(setup: Setup): String =
         "${setup.provider.id}|${setup.base.trim()}|${setup.key.hashCode()}"
 
+    internal fun isAutoFallbackEnabled(): Boolean =
+        runCatching { if (Prefs.isReady) Prefs.aiAutoFallback else false }.getOrDefault(false)
+
     /**
      * Determines a safe fallback setup when a user-selected model fails before emitting any text.
+     * Strictly disabled unless [enabled] (Settings › AI provider › Auto fallback to another model) is ON.
      * Never falls back on auth errors (401/403). Free auto-routed providers (Kilo, AI Horde) fall
      * back to Auto on other failures; OpenRouter skips 429 rate-limit fallback; direct paid
      * providers fall back to their default model only on HTTP 404 (missing/removed model).
      */
-    internal fun fallbackSetupFor(s: Setup, error: Throwable): Setup? {
+    internal fun fallbackSetupFor(
+        s: Setup,
+        error: Throwable,
+        enabled: Boolean = isAutoFallbackEnabled(),
+    ): Setup? {
+        if (!enabled) return null
         val httpCode = (error as? HttpStatusException)?.code
         if (httpCode == 401 || httpCode == 403) return null
         return when {
@@ -204,6 +213,13 @@ object Ai {
                 httpCode == 404 ->
                 Setup(s.provider.id, s.key, s.base, s.provider.defaultModel)
             else -> null
+        }
+    }
+
+    private fun applyAnthropicFallback(body: JSONObject, headers: MutableMap<String, String>) {
+        if (isAutoFallbackEnabled()) {
+            body.put("fallbacks", "default")
+            headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
         }
     }
 
@@ -556,8 +572,9 @@ object Ai {
         exact: Boolean,
         thinking: ThinkingMode = ThinkingMode.Auto,
         jsonObject: Boolean = false,
+        allowFallback: Boolean = true,
     ): Reply =
-        if (s.provider.id == "anthropic") anthropic(s, system, user, maxTokens, exact)
+        if (s.provider.id == "anthropic") anthropic(s, system, user, maxTokens, exact, allowFallback = allowFallback)
         else openAiStyle(s, system, user, maxTokens, exact, thinking, jsonObject = jsonObject)
 
     class Check(val ok: Boolean, val message: String)
@@ -585,7 +602,7 @@ object Ai {
                 else Check(false, "NVIDIA connected but returned no usable action. Try another model.")
             }
             val r = executeWithRetry(maxRetries = 1, providerName = s.provider.name) {
-                send(s, "Reply with the single word OK.", "OK?", 32, exact = true)
+                send(s, "Reply with the single word OK.", "OK?", 32, exact = true, allowFallback = false)
             }
             Check(true, "Connected · %s answered".t(r.model.ifBlank { s.model.ifBlank { "Auto".t } }))
         } catch (e: CancellationException) {
@@ -1174,24 +1191,34 @@ object Ai {
         }
     }
 
-    private suspend fun anthropic(s: Setup, system: String, user: String, maxTokens: Int, exact: Boolean): Reply =
-        executeAnthropicUserContent(s, system, user, maxTokens, exact)
+    private suspend fun anthropic(
+        s: Setup,
+        system: String,
+        user: String,
+        maxTokens: Int,
+        exact: Boolean,
+        allowFallback: Boolean = true,
+    ): Reply = executeAnthropicUserContent(s, system, user, maxTokens, exact, allowFallback = allowFallback)
 
-    private suspend fun executeAnthropicUserContent(s: Setup, system: String, userContent: Any, maxTokens: Int, exact: Boolean): Reply {
+    private suspend fun executeAnthropicUserContent(
+        s: Setup,
+        system: String,
+        userContent: Any,
+        maxTokens: Int,
+        exact: Boolean,
+        allowFallback: Boolean = true,
+    ): Reply {
         val body = JSONObject()
             .put("model", s.model)
             .put("max_tokens", resolveTokenBudget("anthropic", maxTokens, exact))
             .put("system", system)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", userContent)))
-            .put("fallbacks", "default")
-        val json = request(
-            s, "https://api.anthropic.com/v1/messages", body,
-            mapOf(
-                "x-api-key" to s.key,
-                "anthropic-version" to ANTHROPIC_VERSION,
-                "anthropic-beta" to "server-side-fallback-2026-07-01",
-            ),
+        val headers = mutableMapOf(
+            "x-api-key" to s.key,
+            "anthropic-version" to ANTHROPIC_VERSION,
         )
+        if (allowFallback) applyAnthropicFallback(body, headers)
+        val json = request(s, "https://api.anthropic.com/v1/messages", body, headers)
         val stopReason = json.optText("stop_reason")
         if (stopReason == "refusal") error("The AI declined to answer this one".t)
         val content = json.optJSONArray("content") ?: JSONArray()
@@ -1216,13 +1243,12 @@ object Ai {
             .put("system", system)
             .put("messages", arr)
             .put("stream", true)
-            .put("fallbacks", "default")
-        val headers = mapOf(
+        val headers = mutableMapOf(
             "x-api-key" to s.key,
             "anthropic-version" to ANTHROPIC_VERSION,
-            "anthropic-beta" to "server-side-fallback-2026-07-01",
             "Accept" to "text/event-stream",
         )
+        applyAnthropicFallback(body, headers)
         return streamRequest(s, "https://api.anthropic.com/v1/messages", body, headers) { reader, contentType ->
             val sb = StringBuilder()
             var usedModel = s.model

@@ -533,6 +533,13 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         toggle = { Prefs.aiReadAllPages },
         onToggle = { on, _ -> Prefs.aiReadAllPages = on },
     ))
+    add(SettingsSearchEntry(
+        title = "Auto fallback to another model".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "ai fallback auto switch retry model kilo horde openrouter openai gemini anthropic nvidia",
+        directScreen = Screen.Ai, englishTitle = "Auto fallback to another model",
+        toggle = { Prefs.aiAutoFallback },
+        onToggle = { on, _ -> Prefs.aiAutoFallback = on },
+    ))
 
     // Privacy & security
     add(SettingsSearchEntry(
@@ -1225,7 +1232,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Processes & speed".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
-        keywords = "processes memory ram explorer speed page load startup timing fcp awake sleeping tabs diagnostics",
+        keywords = "processes memory ram explorer speed page load startup timing fcp awake sleeping tabs diagnostics web content pid slot",
         directScreen = Screen.Diagnostics, englishTitle = "Processes & speed",
     ))
     add(SettingsSearchEntry(

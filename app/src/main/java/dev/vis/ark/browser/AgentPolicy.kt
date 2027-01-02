@@ -365,6 +365,7 @@ object AgentPolicy {
         "switcher_bottom",
         "tab_swipe",
         "ai_read_all_pages",
+        "ai_auto_fallback",
         "video_speed",
         "audio_speed",
         "audio_pitch",
@@ -887,6 +888,7 @@ object AgentPolicy {
             "switcherbottom", "switcher_bottom" -> "switcher_bottom"
             "tabswipe", "tab_swipe" -> "tab_swipe"
             "aireadallpages", "ai_read_all_pages" -> "ai_read_all_pages"
+            "aiautofallback", "ai_auto_fallback", "model_fallback", "auto_fallback" -> "ai_auto_fallback"
             "adblock", "ad_block", "ad_blocker" -> "ad_block"
             "etp", "tracking_protection", "enhanced_tracking_protection" -> "etp"
             "httpsonly", "https_only" -> "https_only"

@@ -102,6 +102,7 @@ fun SummaryScreen(
     val docUrl = tab?.url ?: session.url
     val docHost = tab?.host ?: "Downloads".t
     val aiAllowed = dev.vis.ark.security.AiSettingsPolicy.canRunAi(Prefs.aiSummary, isPrivate, Prefs.aiHidden)
+    val canRunAiSummary = aiAllowed && (session.extracted?.text?.length ?: 0) >= 200
 
     var draft by rememberSaveable(session.tabId, docUrl) { mutableStateOf("") }
     var editingTurnId by rememberSaveable(session.tabId, docUrl) { mutableStateOf<Long?>(null) }
@@ -234,6 +235,14 @@ fun SummaryScreen(
                         modifier = Modifier.testTag("summary_new_conversation"),
                     ) {
                         Text("New chat".t, maxLines = 1, softWrap = false)
+                    }
+                }
+                if (canRunAiSummary && !session.aiLoading) {
+                    IconButton(
+                        onClick = { SummaryChat.ensureAiSummary(session, force = true) },
+                        modifier = Modifier.testTag("summary_refresh_button"),
+                    ) {
+                        MIcon(Sym.Refresh, "Retry".t, tint = cs.onSurfaceVariant)
                     }
                 }
                 if (!isPrivate) {
@@ -496,16 +505,7 @@ fun SummaryScreen(
                                             Text("Share".t, maxLines = 1, softWrap = false)
                                         }
                                     }
-                                    if (aiAllowed && !session.aiLoading) {
-                                        FilledTonalButton(
-                                            onClick = { SummaryChat.ensureAiSummary(session, force = true) },
-                                            contentPadding = actionPadding,
-                                            modifier = Modifier.testTag("summary_regenerate_button"),
-                                        ) {
-                                            MIcon(Sym.Refresh, null, Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Retry".t, maxLines = 1, softWrap = false)
-                                        }
+                                    if (canRunAiSummary && !session.aiLoading) {
                                         FilledTonalButton(
                                             onClick = { modelPickerTargetTurnId = null; modelPickerOpen = true },
                                             contentPadding = actionPadding,

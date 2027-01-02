@@ -324,6 +324,7 @@ object Prefs {
     var agentVoiceFeedback by Pref("agentVoiceFeedback", false) // short spoken step updates via TTS
     var agentShowSearchIcon by Pref("agentShowSearchIcon", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AGENT_SHOW_SEARCH_ICON) // show the Browser agent bolt icon in the Home and search bars
     var aiReadAllPages by Pref("aiReadAllPages", true) // wait for all candidate pages & cover full page before thinking/writing
+    var aiAutoFallback by Pref("aiAutoFallback", false) // silently retry with a default/Auto model if the chosen model fails
     var siteFocus by Pref("siteFocus", "")          // comma-separated SiteFocus option ids (e.g. youtube.shorts)
 
     // Downloads

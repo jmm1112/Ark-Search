@@ -67,6 +67,29 @@ class V150ImprovementsTest {
     }
 
     @Test
+    fun diagnostics_groupProcessesGroupsAndPinsMainFirst() {
+        val pkg = "dev.vis.ark"
+        assertEquals("", Diagnostics.processSlotLabel(pkg))
+        assertEquals("tab12", Diagnostics.processSlotLabel("$pkg:tab12"))
+        val raw = listOf(
+            Diagnostics.ProcessEntry("$pkg:tab1", "Web content", pid = 200, totalPssKb = 1000, nativePssKb = 600, dalvikPssKb = 200),
+            Diagnostics.ProcessEntry("$pkg:gpu", "Graphics (GPU)", pid = 150, totalPssKb = 400, nativePssKb = 300, dalvikPssKb = 50),
+            Diagnostics.ProcessEntry(pkg, "Main app", pid = 100, totalPssKb = 800, nativePssKb = 300, dalvikPssKb = 400),
+            Diagnostics.ProcessEntry("$pkg:tab0", "Web content", pid = 180, totalPssKb = 2000, nativePssKb = 1200, dalvikPssKb = 500),
+        )
+        val grouped = Diagnostics.groupProcesses(raw, mainPid = 100)
+        assertEquals(listOf("Main app", "Web content", "Graphics (GPU)"), grouped.map { it.role })
+        val web = grouped[1]
+        assertTrue(web.isGrouped)
+        assertEquals(3000, web.totalPssKb)
+        assertEquals(1800, web.nativePssKb)
+        assertEquals(700, web.dalvikPssKb)
+        assertEquals(listOf(180, 200), web.entries.map { it.pid })
+        assertFalse(grouped[0].isGrouped)
+        assertTrue(Diagnostics.groupProcesses(emptyList(), mainPid = 100).isEmpty())
+    }
+
+    @Test
     fun diagnostics_averageLoadAndFcpSplitNormalFromDataSaver() {
         val records = listOf(
             Diagnostics.PageLoadRecord("a.com", fcpMs = 300, totalMs = 1000, dataSaverActive = false, atMs = 1L),
@@ -121,6 +144,7 @@ class V150ImprovementsTest {
         assertFalse(Prefs.isNonPortableKey("aiKiloModel"))
         assertFalse(Prefs.isNonPortableKey("aiProviderModels"))
         assertFalse(Prefs.isNonPortableKey("aiReplyLanguage"))
+        assertFalse(Prefs.isNonPortableKey("aiAutoFallback"))
     }
 
     @Test
@@ -128,31 +152,39 @@ class V150ImprovementsTest {
         val genericError = RuntimeException("temporary failure")
         val notFound = Ai.HttpStatusException(404, null, "model not found")
         val serverError = Ai.HttpStatusException(500, null, "server error")
-
         val authError = Ai.HttpStatusException(401, null, "unauthorized")
         val forbidden = Ai.HttpStatusException(403, null, "forbidden")
         val rateLimited = Ai.HttpStatusException(429, null, "rate limit")
 
         val kiloCustom = Ai.Setup(Ai.FREE, "", "", "qwen/qwen-3:free")
-        assertEquals(Ai.DEFAULT_KILO_MODEL, Ai.fallbackSetupFor(kiloCustom, genericError)?.model)
-        assertNull(Ai.fallbackSetupFor(Ai.Setup(Ai.FREE, "", "", Ai.DEFAULT_KILO_MODEL), genericError))
-        assertNull(Ai.fallbackSetupFor(kiloCustom, authError))
-
         val hordeCustom = Ai.Setup("aihorde", "key", "", "koboldcpp/some-model")
-        assertEquals("", Ai.fallbackSetupFor(hordeCustom, genericError)?.model)
-        assertNull(Ai.fallbackSetupFor(Ai.Setup("aihorde", "key", "", ""), genericError))
-        assertNull(Ai.fallbackSetupFor(hordeCustom, forbidden))
-
         val openRouter = Ai.Setup("openrouter", "key", "", "anthropic/claude-custom")
-        assertEquals(openRouter.provider.defaultModel, Ai.fallbackSetupFor(openRouter, genericError)?.model)
-        assertNull(Ai.fallbackSetupFor(openRouter, authError))
-        assertNull(Ai.fallbackSetupFor(openRouter, rateLimited))
-
         val openAi = Ai.Setup("openai", "key", "", "gpt-old-removed")
-        assertEquals(openAi.provider.defaultModel, Ai.fallbackSetupFor(openAi, notFound)?.model)
-        assertNull(Ai.fallbackSetupFor(openAi, serverError))
-        assertNull(Ai.fallbackSetupFor(openAi, authError))
-        assertNull(Ai.fallbackSetupFor(Ai.Setup("openai", "key", "", openAi.provider.defaultModel), notFound))
+
+        // Off by default: never silently substitute any model
+        assertNull(Ai.fallbackSetupFor(kiloCustom, genericError, enabled = false))
+        assertNull(Ai.fallbackSetupFor(hordeCustom, genericError, enabled = false))
+        assertNull(Ai.fallbackSetupFor(openRouter, genericError, enabled = false))
+        assertNull(Ai.fallbackSetupFor(openAi, notFound, enabled = false))
+        assertNull(Ai.fallbackSetupFor(kiloCustom, genericError))
+
+        // Enabled via Settings › AI provider › Auto fallback to another model
+        assertEquals(Ai.DEFAULT_KILO_MODEL, Ai.fallbackSetupFor(kiloCustom, genericError, enabled = true)?.model)
+        assertNull(Ai.fallbackSetupFor(Ai.Setup(Ai.FREE, "", "", Ai.DEFAULT_KILO_MODEL), genericError, enabled = true))
+        assertNull(Ai.fallbackSetupFor(kiloCustom, authError, enabled = true))
+
+        assertEquals("", Ai.fallbackSetupFor(hordeCustom, genericError, enabled = true)?.model)
+        assertNull(Ai.fallbackSetupFor(Ai.Setup("aihorde", "key", "", ""), genericError, enabled = true))
+        assertNull(Ai.fallbackSetupFor(hordeCustom, forbidden, enabled = true))
+
+        assertEquals(openRouter.provider.defaultModel, Ai.fallbackSetupFor(openRouter, genericError, enabled = true)?.model)
+        assertNull(Ai.fallbackSetupFor(openRouter, authError, enabled = true))
+        assertNull(Ai.fallbackSetupFor(openRouter, rateLimited, enabled = true))
+
+        assertEquals(openAi.provider.defaultModel, Ai.fallbackSetupFor(openAi, notFound, enabled = true)?.model)
+        assertNull(Ai.fallbackSetupFor(openAi, serverError, enabled = true))
+        assertNull(Ai.fallbackSetupFor(openAi, authError, enabled = true))
+        assertNull(Ai.fallbackSetupFor(Ai.Setup("openai", "key", "", openAi.provider.defaultModel), notFound, enabled = true))
     }
 
     @Test
@@ -162,6 +194,7 @@ class V150ImprovementsTest {
         assertTrue(filterSettingsSearch(index, "mobile data").any { it.englishTitle == "Only on mobile data" })
         assertTrue(filterSettingsSearch(index, "processes").any { it.englishTitle == "Processes & speed" })
         assertTrue(filterSettingsSearch(index, "reply language").any { it.englishTitle == "AI reply language" })
+        assertTrue(filterSettingsSearch(index, "auto fallback").any { it.englishTitle == "Auto fallback to another model" })
     }
 
     @Test

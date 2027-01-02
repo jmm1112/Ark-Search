@@ -230,6 +230,9 @@ private fun AiModelPickerBody(
                         }
                     }
                 }
+                val savedSettingModel = remember(Ai.provider.id, Prefs.aiKiloModel, Prefs.aiProviderModels, Prefs.aiModel) {
+                    Prefs.modelForProvider(Ai.provider.id).trim()
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 ) {
@@ -239,12 +242,19 @@ private fun AiModelPickerBody(
                         val isDefault = !isKiloAuto && !isHordeAuto &&
                             Ai.provider.defaultModel.isNotBlank() &&
                             modelId.equals(Ai.provider.defaultModel, ignoreCase = true)
+                        val isSavedSetting = when {
+                            isKiloAuto -> savedSettingModel.isBlank() || savedSettingModel.equals(Ai.DEFAULT_KILO_MODEL, ignoreCase = true)
+                            isHordeAuto -> savedSettingModel.isBlank()
+                            savedSettingModel.isBlank() -> isDefault
+                            else -> modelId.equals(savedSettingModel, ignoreCase = true)
+                        }
                         val tokenMatch = remember(modelId) {
                             if (modelId.isBlank()) null
                             else Regex("(^|[^\\w/.:-])${Regex.escape(modelId)}([^\\w/.:-]|$)", RegexOption.IGNORE_CASE)
                         }
                         val isCurrent = if (isHordeAuto) {
-                            currentModelLabel.isBlank()
+                            currentModelLabel.contains("auto", ignoreCase = true) &&
+                                currentModelLabel.contains("ai horde", ignoreCase = true)
                         } else {
                             currentModelLabel.isNotBlank() && tokenMatch?.containsMatchIn(currentModelLabel) == true
                         }
@@ -254,9 +264,14 @@ private fun AiModelPickerBody(
                             else -> modelId
                         }
                         val subtitle = when {
-                            isKiloAuto -> "Automatic free model with fallback".t
+                            isCurrent && isSavedSetting && isKiloAuto -> "Default · Automatic free model".t
+                            isCurrent && isSavedSetting && isHordeAuto -> "Default · Fastest online worker".t
+                            isCurrent && isSavedSetting -> "Default · Used here".t
+                            isCurrent -> "Used here".t
+                            isSavedSetting -> "Default".t
+                            isKiloAuto -> "Automatic free model".t
                             isHordeAuto -> "Automatically picks the fastest online worker".t
-                            isDefault -> "Default".t
+                            isDefault -> "Provider default".t
                             else -> ""
                         }
                         Surface(

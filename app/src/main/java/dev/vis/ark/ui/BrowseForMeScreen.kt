@@ -52,7 +52,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,7 +112,6 @@ fun BrowseForMeScreen(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val job = remember(query, isPrivate, engine.id) { BrowseForMe.sessionFor(query, isPrivate, engine.id) }
-    var retryTick by remember(query, isPrivate) { mutableIntStateOf(0) }
     var inspectedPhoto by remember { mutableStateOf<EditorialLightboxPayload?>(null) }
 
     var draft by rememberSaveable(query, isPrivate) { mutableStateOf("") }
@@ -143,18 +141,13 @@ fun BrowseForMeScreen(
         onDispose { onLightboxChange(false) }
     }
 
-    LaunchedEffect(job, retryTick, consented) {
+    LaunchedEffect(job, consented) {
         if (!consented) {
             editingTurnId = null
             pendingEditConfirm = null
             return@LaunchedEffect
         }
-        if (retryTick > 0) {
-            retryTick = 0
-            job.ensureRun(force = true)
-        } else {
-            job.ensureRun(force = false)
-        }
+        job.ensureRun(force = false)
     }
 
     LaunchedEffect(job.turns.size, job.streamingVersion) {
@@ -199,7 +192,7 @@ fun BrowseForMeScreen(
         editingTurnId = null
         pendingEditConfirm = null
         confirmReset = false
-        retryTick++
+        job.retry()
     }
 
     fun submitQuestion() {
@@ -668,26 +661,15 @@ fun BrowseForMeScreen(
                                         Text("Share".t, maxLines = 1, softWrap = false)
                                     }
                                 }
-                                if (!job.running.value) {
+                                if (!job.running.value && consented && (brief != null || job.sources.isNotEmpty())) {
                                     FilledTonalButton(
-                                        onClick = ::retryBrief,
+                                        onClick = { modelPickerTargetTurnId = null; modelPickerOpen = true },
                                         contentPadding = actionPadding,
-                                        modifier = Modifier.testTag("browse_retry_button"),
+                                        modifier = Modifier.testTag("browse_try_model_button"),
                                     ) {
-                                        MIcon(Sym.Refresh, null, Modifier.size(18.dp))
+                                        MIcon(Sym.FormatListBulleted, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Retry".t, maxLines = 1, softWrap = false)
-                                    }
-                                    if (consented && (brief != null || job.sources.isNotEmpty())) {
-                                        FilledTonalButton(
-                                            onClick = { modelPickerTargetTurnId = null; modelPickerOpen = true },
-                                            contentPadding = actionPadding,
-                                            modifier = Modifier.testTag("browse_try_model_button"),
-                                        ) {
-                                            MIcon(Sym.FormatListBulleted, null, Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Try model".t, maxLines = 1, softWrap = false)
-                                        }
+                                        Text("Try model".t, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }

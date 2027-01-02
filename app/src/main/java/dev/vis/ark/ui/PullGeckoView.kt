@@ -27,6 +27,8 @@ class PullGeckoView(ctx: Context) : GeckoView(ctx) {
     /** The finger was lifted after pulling [distance] px. */
     var onRelease: (distance: Float) -> Unit = {}
 
+    /** Enables or disables pull-to-refresh touch inspection (disable for embedded previews for zero input latency). */
+    var pullToRefreshEnabled: Boolean = true
     /** Enables or disables two-finger pinch-in to summarize detection. */
     var pinchToSummarizeEnabled: Boolean = false
     /** Normalized 0f..1f pinch-in progress (0f when idle, 1f when ready to trigger on release). */
@@ -49,11 +51,16 @@ class PullGeckoView(ctx: Context) : GeckoView(ctx) {
 
     private fun wrapTextureListeners() {
         for (i in 0 until childCount) {
-            val tv = getChildAt(i) as? android.view.TextureView ?: continue
-            val own = tv.surfaceTextureListener ?: continue
-            if (own is Quiet) continue
-            tv.surfaceTextureListener = Quiet(own)
+            wrapTextureListenerIfNeeded(getChildAt(i))
         }
+    }
+
+    private fun wrapTextureListenerIfNeeded(child: android.view.View?) {
+        if (backend != BACKEND_TEXTURE_VIEW) return
+        val tv = child as? android.view.TextureView ?: return
+        val own = tv.surfaceTextureListener ?: return
+        if (own is Quiet) return
+        tv.surfaceTextureListener = Quiet(own)
     }
 
     private class Quiet(
@@ -97,6 +104,7 @@ class PullGeckoView(ctx: Context) : GeckoView(ctx) {
 
     override fun onViewAdded(child: android.view.View?) {
         super.onViewAdded(child)
+        wrapTextureListenerIfNeeded(child)
         dev.vis.ark.security.WindowSecurityPolicy.applySecureToSurfaceViews(
             child,
             dev.vis.ark.security.WindowSecurityPolicy.shouldSecureSurfaces(),
@@ -113,22 +121,30 @@ class PullGeckoView(ctx: Context) : GeckoView(ctx) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!pullToRefreshEnabled && !pinchToSummarizeEnabled) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            return super.onTouchEvent(ev)
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startY = ev.y; startX = ev.x
                 canPull = false; pulling = false; distance = 0f
                 contentHandled = false
                 cancelPinch()
-                // Ask Gecko about this touch; the answer arrives before the finger has moved far.
-                onTouchEventForDetailResult(ev).accept { d ->
-                    if (d == null) return@accept
-                    val handled = d.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT
-                    contentHandled = handled
-                    canPull = !handled &&
-                        d.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP == 0 &&
-                        d.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL != 0
+                if (pullToRefreshEnabled) {
+                    // Ask Gecko about this touch; the answer arrives before the finger has moved far.
+                    onTouchEventForDetailResult(ev).accept { d ->
+                        if (d == null) return@accept
+                        val handled = d.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT
+                        contentHandled = handled
+                        canPull = !handled &&
+                            d.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP == 0 &&
+                            d.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL != 0
+                    }
+                    return true
                 }
-                return true
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {

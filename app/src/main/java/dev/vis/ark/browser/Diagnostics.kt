@@ -36,6 +36,16 @@ object Diagnostics {
         val dalvikPssKb: Int,
     )
 
+    data class ProcessGroup(
+        val role: String,
+        val entries: List<ProcessEntry>,
+    ) {
+        val totalPssKb: Int get() = entries.sumOf { it.totalPssKb }
+        val nativePssKb: Int get() = entries.sumOf { it.nativePssKb }
+        val dalvikPssKb: Int get() = entries.sumOf { it.dalvikPssKb }
+        val isGrouped: Boolean get() = entries.size > 1
+    }
+
     data class TabCounts(
         val awake: Int,
         val sleeping: Int,
@@ -189,6 +199,38 @@ object Diagnostics {
             suffix.isNotBlank() -> suffix.replaceFirstChar { it.uppercaseChar() }
             else -> "Child process"
         }
+    }
+
+    /** Extracts the Android/GeckoView process slot suffix (e.g. `tab0`, `gpu`), or empty for the main process. */
+    internal fun processSlotLabel(processName: String): String =
+        processName.substringAfter(':', "").trim()
+
+    /**
+     * Groups processes sharing the same [ProcessEntry.role] (such as multiple `Web content` processes)
+     * with the main process pinned first, then sorted by descending combined memory usage.
+     */
+    internal fun groupProcesses(
+        processes: List<ProcessEntry>,
+        mainPid: Int = Process.myPid(),
+    ): List<ProcessGroup> {
+        if (processes.isEmpty()) return emptyList()
+        return processes
+            .groupBy { it.role }
+            .map { (role, list) ->
+                ProcessGroup(
+                    role = role,
+                    entries = list.sortedWith(
+                        compareByDescending<ProcessEntry> { it.pid == mainPid }
+                            .thenByDescending { it.totalPssKb }
+                            .thenBy { it.pid },
+                    ),
+                )
+            }
+            .sortedWith(
+                compareByDescending<ProcessGroup> { g -> g.entries.any { it.pid == mainPid } }
+                    .thenByDescending { it.totalPssKb }
+                    .thenBy { it.role },
+            )
     }
 
     /** Captures Ark's own UID process memory info, system RAM, and live tab counts. Call off Main. */

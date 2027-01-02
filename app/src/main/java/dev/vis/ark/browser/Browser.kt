@@ -409,6 +409,7 @@ object Browser {
             HistoryStore.visit(url, title.takeIf { it.isNotBlank() })
             Prefs.touch(Fire.siteOf(url))
         }
+        previewActive = false
         select(t)
         whenOpen(t, session)
         save()
@@ -1162,7 +1163,25 @@ object Browser {
     /** The page that was in front when Ark went to the background, told it is no longer visible. */
     private var dimmed: GeckoSession? = null
     private var foreground = true
+    private var previewActive = false
     internal val isForeground: Boolean get() = foreground
+
+    /** Temporarily lowers the background tab while Link Preview is open so the preview gets full frame-rate priority. */
+    fun setPreviewActive(active: Boolean) {
+        if (previewActive == active) return
+        previewActive = active
+        val t = current ?: return
+        val s = t.session?.takeIf { it.isOpen } ?: return
+        if (active) {
+            if (!t.fullscreen && !t.mediaRecording && !(bgPlayEnabled() && Media.holds(t, false))) {
+                s.setActive(false)
+            }
+            s.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+        } else if (foreground) {
+            s.setActive(true)
+            s.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+        }
+    }
 
     private fun bgPlayEnabled(): Boolean = !Prefs.isReady || Prefs.backgroundPlay
 
@@ -1212,7 +1231,7 @@ object Browser {
         main.removeCallbacks(backgroundSleeper)
         // The page in front lost its process while Ark was away: bring it back now.
         current?.let { t -> if (t.session == null && !t.isShowingBrowseAi) { whenOpen(t, ensureSession(t)); viewEpoch++ } }
-        dimmed?.let { s -> if (s.isOpen && current?.session === s) s.setActive(true) }
+        dimmed?.let { s -> if (!previewActive && s.isOpen && current?.session === s) s.setActive(true) }
         dimmed = null
         main.removeCallbacks(sleeper)
         main.postDelayed(sleeper, MINUTE)

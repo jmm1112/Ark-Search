@@ -2,7 +2,12 @@
 
 package dev.vis.ark.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +32,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +54,7 @@ import dev.vis.ark.data.Prefs
 import dev.vis.ark.data.Profiles
 import dev.vis.ark.net.DataSaver
 import dev.vis.ark.t
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
@@ -61,8 +70,9 @@ data class PreviewRequest(
 )
 
 /**
- * Swipe-down link preview sheet hosting an ephemeral GeckoSession (inheriting the parent tab's
- * private flag and active profile). Tapping "Open" transfers the already-loaded session with zero reload.
+ * Swipe-down link preview sheet hosting an ephemeral high-refresh-rate [PullGeckoView] session
+ * (inheriting the parent tab's private flag and active profile). Dragging the header pill down
+ * dismisses it; tapping "Open" promotes the already-loaded session with zero reload.
  */
 @Composable
 fun LinkPreviewSheet(
@@ -71,17 +81,26 @@ fun LinkPreviewSheet(
 ) {
     var lastReq by remember { mutableStateOf<PreviewRequest?>(null) }
     if (request != null) lastReq = request
+    val sheetDrag = remember { Animatable(0f) }
+
+    LaunchedEffect(request != null) {
+        if (request == null) sheetDrag.snapTo(0f)
+    }
 
     ArcSheet(
         visible = request != null,
         onDismiss = onDismiss,
         fixedHeightFraction = 0.78f,
+        glassFadeEnabled = false,
+        enableBodyDrag = false,
+        externalDrag = sheetDrag,
     ) {
         val active = request ?: lastReq ?: return@ArcSheet
         // Only mount GeckoSession while actually visible so dismissing always tears it down cleanly.
         if (request != null) {
             LinkPreviewBody(
                 request = active,
+                sheetDrag = sheetDrag,
                 onDismiss = onDismiss,
             )
         }
@@ -91,9 +110,14 @@ fun LinkPreviewSheet(
 @Composable
 private fun LinkPreviewBody(
     request: PreviewRequest,
+    sheetDrag: Animatable<Float, AnimationVector1D>,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val scope = rememberCoroutineScope()
+    val coverColor = cs.surface.toArgb()
+
     var currentUrl by remember(request.url, request.private) { mutableStateOf(request.url) }
     var currentTitle by remember(request.url, request.private) { mutableStateOf("") }
     var progress by remember(request.url, request.private) { mutableIntStateOf(0) }
@@ -101,7 +125,7 @@ private fun LinkPreviewBody(
     var isSecure by remember(request.url, request.private) { mutableStateOf(request.url.startsWith("https://", ignoreCase = true)) }
     var securityInfo by remember(request.url, request.private) { mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null) }
     var promoted by remember(request.url, request.private) { mutableStateOf(false) }
-    var viewRef by remember(request.url, request.private) { mutableStateOf<GeckoView?>(null) }
+    var viewRef by remember(request.url, request.private) { mutableStateOf<PullGeckoView?>(null) }
 
     val session = remember(request.url, request.private) {
         val desktop = Prefs.desktopDefault
@@ -117,11 +141,14 @@ private fun LinkPreviewBody(
             .build()
         GeckoSession(settings).apply {
             open(Engine.runtime)
+            setActive(true)
+            setPriorityHint(GeckoSession.PRIORITY_HIGH)
             loadUri(request.url)
         }
     }
 
     DisposableEffect(session) {
+        Browser.setPreviewActive(true)
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
                 s: GeckoSession,
@@ -191,6 +218,7 @@ private fun LinkPreviewBody(
             runCatching { viewRef?.releaseSession() }
             if (!promoted) {
                 runCatching { session.close() }
+                Browser.setPreviewActive(false)
             }
         }
     }
@@ -201,69 +229,96 @@ private fun LinkPreviewBody(
     }
     val subtitle = if (request.private) "%s · %s".t("Private".t, host) else host
 
+    val headerDragModifier = Modifier.draggable(
+        state = rememberDraggableState { d ->
+            scope.launch { sheetDrag.snapTo((sheetDrag.value + d).coerceAtLeast(0f)) }
+        },
+        orientation = Orientation.Vertical,
+        onDragStopped = { v ->
+            if (sheetDrag.value > 220f || v > 2200f) onDismiss()
+            sheetDrag.animateTo(0f, motion.fastSpatialSpec())
+        },
+    )
+
     Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
-        // Frosted-glass pill header with lock/title/host, Open in new tab, and Close
-        Surface(
-            shape = CircleShape,
-            color = cs.surfaceContainerHighest.glassy,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Drag handle + frosted-glass pill header (sheet swipe-down lives here only so page scrolling has zero interference)
+        Column(modifier = Modifier.fillMaxWidth().then(headerDragModifier)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                MIcon(
-                    if (request.private) Sym.VisibilityOff else if (isSecure) Sym.Lock else Sym.LockOpen,
-                    null,
-                    Modifier.size(18.dp),
-                    tint = if (request.private) cs.tertiary else if (isSecure) cs.primary else cs.error,
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(cs.onSurfaceVariant.copy(alpha = 0.35f)),
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        currentTitle.ifBlank { host },
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            }
+            Surface(
+                shape = CircleShape,
+                color = cs.surfaceContainerHighest.glassy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MIcon(
+                        if (request.private) Sym.VisibilityOff else if (isSecure) Sym.Lock else Sym.LockOpen,
+                        null,
+                        Modifier.size(18.dp),
+                        tint = if (request.private) cs.tertiary else if (isSecure) cs.primary else cs.error,
                     )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (request.private) cs.tertiary else cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilledTonalButton(
-                    onClick = {
-                        if (promoted) return@FilledTonalButton
-                        promoted = true
-                        runCatching { viewRef?.releaseSession() }
-                        Browser.promotePreviewSession(
-                            session = session,
-                            url = currentUrl,
-                            title = currentTitle,
-                            private = request.private,
-                            parent = request.parent,
-                            securityInfo = securityInfo,
-                            loading = loading,
-                            progress = progress,
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            currentTitle.ifBlank { host },
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        onDismiss()
-                    },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("link_preview_open_tab_button"),
-                ) {
-                    MIcon(Sym.OpenInNew, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open".t, maxLines = 1, softWrap = false)
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("link_preview_close_button"),
-                ) {
-                    MIcon(Sym.Close, "Close".t)
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (request.private) cs.tertiary else cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (promoted) return@FilledTonalButton
+                            promoted = true
+                            runCatching { viewRef?.releaseSession() }
+                            Browser.promotePreviewSession(
+                                session = session,
+                                url = currentUrl,
+                                title = currentTitle,
+                                private = request.private,
+                                parent = request.parent,
+                                securityInfo = securityInfo,
+                                loading = loading,
+                                progress = progress,
+                            )
+                            onDismiss()
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("link_preview_open_tab_button"),
+                    ) {
+                        MIcon(Sym.OpenInNew, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open".t, maxLines = 1, softWrap = false)
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("link_preview_close_button"),
+                    ) {
+                        MIcon(Sym.Close, "Close".t)
+                    }
                 }
             }
         }
@@ -285,13 +340,20 @@ private fun LinkPreviewBody(
         ) {
             AndroidView(
                 factory = { ctx ->
-                    GeckoView(ctx).also { gv ->
+                    PullGeckoView(ctx).also { gv ->
+                        gv.pullToRefreshEnabled = false
+                        gv.pinchToSummarizeEnabled = false
+                        gv.coverUntilFirstPaint(coverColor)
+                        gv.useBackend(GeckoView.BACKEND_TEXTURE_VIEW)
                         gv.setSession(session)
                         viewRef = gv
                     }
                 },
                 update = { gv ->
                     viewRef = gv
+                    if (gv.backend != GeckoView.BACKEND_TEXTURE_VIEW) {
+                        gv.useBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+                    }
                     if (gv.session !== session && !promoted) {
                         gv.setSession(session)
                     }
