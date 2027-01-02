@@ -507,7 +507,10 @@ class MainActivity : ComponentActivity(), Host {
         }
         if (savedInstanceState == null) dispatchOrQueueIntent(intent)
         Perf.mark("browser")
-        if (Perf.on) window.decorView.post { Perf.mark("firstFrame") }
+        window.decorView.post {
+            dev.vis.ark.browser.Diagnostics.markFirstFrame()
+            Perf.mark("firstFrame")
+        }
         setContent {
             ArkTheme {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {

@@ -1,0 +1,174 @@
+package dev.vis.ark
+
+import dev.vis.ark.browser.Ai
+import dev.vis.ark.browser.Diagnostics
+import dev.vis.ark.data.Prefs
+import dev.vis.ark.net.DataSaver
+import dev.vis.ark.ui.aiSectionRowCount
+import dev.vis.ark.ui.buildSettingsSearchIndex
+import dev.vis.ark.ui.filterSettingsSearch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class V150ImprovementsTest {
+
+    @Test
+    fun dataSaver_shouldActivateRespectsMobileOnlyAndMetered() {
+        assertFalse(DataSaver.shouldActivate(enabled = false, mobileOnly = false, metered = false))
+        assertFalse(DataSaver.shouldActivate(enabled = false, mobileOnly = true, metered = true))
+        assertTrue(DataSaver.shouldActivate(enabled = true, mobileOnly = false, metered = false))
+        assertTrue(DataSaver.shouldActivate(enabled = true, mobileOnly = false, metered = true))
+        assertFalse(DataSaver.shouldActivate(enabled = true, mobileOnly = true, metered = false))
+        assertTrue(DataSaver.shouldActivate(enabled = true, mobileOnly = true, metered = true))
+    }
+
+    @Test
+    fun dataSaver_normalizeHostStripsSchemeWwwAndPath() {
+        assertEquals("example.com", DataSaver.normalizeHost("https://www.Example.com/article?a=1#top"))
+        assertEquals("news.ycombinator.com", DataSaver.normalizeHost("news.ycombinator.com/item?id=1"))
+        assertEquals("", DataSaver.normalizeHost("   "))
+    }
+
+    @Test
+    fun dataSaver_privateAllowsStayIsolatedAndClearCleanly() {
+        DataSaver.clearSessionAllows()
+        DataSaver.allowHostOnce("https://private.example/page", private = true)
+        assertTrue(DataSaver.isHostAllowedOnce("private.example", private = true))
+        assertFalse(DataSaver.isHostAllowedOnce("private.example", private = false))
+        DataSaver.allowHostOnce("https://normal.example/page", private = false)
+        DataSaver.clearPrivateAllows()
+        assertFalse(DataSaver.isHostAllowedOnce("private.example", private = true))
+        assertTrue(DataSaver.isHostAllowedOnce("normal.example", private = false))
+        DataSaver.clearSessionAllows()
+        assertFalse(DataSaver.isHostAllowedOnce("normal.example", private = false))
+    }
+
+    @Test
+    fun diagnostics_evaluateMemoryPressureUsesTwoTierHysteresis() {
+        val threshold = 200L * 1024L * 1024L
+        assertEquals(0, Diagnostics.evaluateMemoryPressure(threshold * 2, threshold, lowMemory = false))
+        assertEquals(1, Diagnostics.evaluateMemoryPressure((threshold * 1.2).toLong(), threshold, lowMemory = false))
+        assertEquals(2, Diagnostics.evaluateMemoryPressure(threshold, threshold, lowMemory = false))
+        assertEquals(2, Diagnostics.evaluateMemoryPressure(threshold * 5, threshold, lowMemory = true))
+    }
+
+    @Test
+    fun diagnostics_classifyProcessRoleMapsGeckoProcesses() {
+        val pkg = "dev.vis.ark"
+        assertEquals("Main app", Diagnostics.classifyProcessRole(pkg, pkg))
+        assertEquals("Web content", Diagnostics.classifyProcessRole("$pkg:tab12", pkg))
+        assertEquals("Graphics (GPU)", Diagnostics.classifyProcessRole("$pkg:gpu", pkg))
+        assertEquals("Media decoder", Diagnostics.classifyProcessRole("$pkg:rdd", pkg))
+        assertEquals("Network socket", Diagnostics.classifyProcessRole("$pkg:socket", pkg))
+        assertEquals("Extensions", Diagnostics.classifyProcessRole("$pkg:ext", pkg))
+    }
+
+    @Test
+    fun diagnostics_averageLoadAndFcpSplitNormalFromDataSaver() {
+        val records = listOf(
+            Diagnostics.PageLoadRecord("a.com", fcpMs = 300, totalMs = 1000, dataSaverActive = false, atMs = 1L),
+            Diagnostics.PageLoadRecord("b.com", fcpMs = 500, totalMs = 2000, dataSaverActive = false, atMs = 2L),
+            Diagnostics.PageLoadRecord("c.com", fcpMs = 200, totalMs = 600, dataSaverActive = true, atMs = 3L),
+            Diagnostics.PageLoadRecord("d.com", fcpMs = 0, totalMs = 800, dataSaverActive = true, atMs = 4L),
+        )
+        assertEquals(1500L, Diagnostics.averageLoadMs(records, dataSaver = false))
+        assertEquals(700L, Diagnostics.averageLoadMs(records, dataSaver = true))
+        assertEquals(400L, Diagnostics.averageFcpMs(records, dataSaver = false))
+        assertEquals(200L, Diagnostics.averageFcpMs(records, dataSaver = true))
+        assertNull(Diagnostics.averageLoadMs(emptyList(), dataSaver = true))
+    }
+
+    @Test
+    fun ai_parseKiloFreeModelIdsKeepsAutoFirstAndFiltersPaidOrNonText() {
+        val raw = """
+            {"data": [
+                {"id": "kilo-auto/free", "pricing": {"prompt": "0", "completion": "0"}, "output_modalities": ["text"]},
+                {"id": "vendor/paid-pro", "pricing": {"prompt": "0.002", "completion": "0.004"}, "output_modalities": ["text"]},
+                {"id": "vendor/free-chat:free", "pricing": {"prompt": "0.001", "completion": "0.001"}, "output_modalities": ["text"]},
+                {"id": "vendor/zero-price", "pricing": {"prompt": "0", "completion": "0"}, "output_modalities": ["text"]},
+                {"id": "vendor/image-gen:free", "pricing": {"prompt": "0", "completion": "0"}, "output_modalities": ["image"]},
+                {"id": "vendor/embed-free:free", "pricing": {"prompt": "0", "completion": "0"}, "output_modalities": ["text"]}
+            ]}
+        """.trimIndent()
+        val parsed = Ai.parseKiloFreeModelIds(raw)
+        assertEquals(listOf("kilo-auto/free", "vendor/free-chat:free", "vendor/zero-price"), parsed)
+    }
+
+    @Test
+    fun ai_setupPreservesExplicitKiloModelAndDefaultsBlank() {
+        val custom = Ai.Setup(Ai.FREE, "", "", "qwen/qwen-3:free")
+        assertEquals("qwen/qwen-3:free", custom.model)
+        assertTrue(custom.kiloFree)
+        val blank = Ai.Setup(Ai.FREE, "", "", "   ")
+        assertEquals(Ai.DEFAULT_KILO_MODEL, blank.model)
+    }
+
+    @Test
+    fun ai_replyLanguageInstructionDefaultsToMatchingSource() {
+        val pageRule = Ai.replyLanguageInstruction(forPage = true)
+        val qRule = Ai.replyLanguageInstruction(forPage = false)
+        assertTrue(pageRule.contains("same language as the webpage", ignoreCase = true))
+        assertTrue(qRule.contains("same language as the user's question", ignoreCase = true))
+    }
+
+    @Test
+    fun prefs_newSettingsArePortableForLocalSyncAndBackup() {
+        assertFalse(Prefs.isNonPortableKey("dataSaver"))
+        assertFalse(Prefs.isNonPortableKey("dataSaverMobileOnly"))
+        assertFalse(Prefs.isNonPortableKey("aiKiloModel"))
+        assertFalse(Prefs.isNonPortableKey("aiProviderModels"))
+        assertFalse(Prefs.isNonPortableKey("aiReplyLanguage"))
+    }
+
+    @Test
+    fun ai_fallbackSetupForRespectsProviderRules() {
+        val genericError = RuntimeException("temporary failure")
+        val notFound = Ai.HttpStatusException(404, null, "model not found")
+        val serverError = Ai.HttpStatusException(500, null, "server error")
+
+        val authError = Ai.HttpStatusException(401, null, "unauthorized")
+        val forbidden = Ai.HttpStatusException(403, null, "forbidden")
+        val rateLimited = Ai.HttpStatusException(429, null, "rate limit")
+
+        val kiloCustom = Ai.Setup(Ai.FREE, "", "", "qwen/qwen-3:free")
+        assertEquals(Ai.DEFAULT_KILO_MODEL, Ai.fallbackSetupFor(kiloCustom, genericError)?.model)
+        assertNull(Ai.fallbackSetupFor(Ai.Setup(Ai.FREE, "", "", Ai.DEFAULT_KILO_MODEL), genericError))
+        assertNull(Ai.fallbackSetupFor(kiloCustom, authError))
+
+        val hordeCustom = Ai.Setup("aihorde", "key", "", "koboldcpp/some-model")
+        assertEquals("", Ai.fallbackSetupFor(hordeCustom, genericError)?.model)
+        assertNull(Ai.fallbackSetupFor(Ai.Setup("aihorde", "key", "", ""), genericError))
+        assertNull(Ai.fallbackSetupFor(hordeCustom, forbidden))
+
+        val openRouter = Ai.Setup("openrouter", "key", "", "anthropic/claude-custom")
+        assertEquals(openRouter.provider.defaultModel, Ai.fallbackSetupFor(openRouter, genericError)?.model)
+        assertNull(Ai.fallbackSetupFor(openRouter, authError))
+        assertNull(Ai.fallbackSetupFor(openRouter, rateLimited))
+
+        val openAi = Ai.Setup("openai", "key", "", "gpt-old-removed")
+        assertEquals(openAi.provider.defaultModel, Ai.fallbackSetupFor(openAi, notFound)?.model)
+        assertNull(Ai.fallbackSetupFor(openAi, serverError))
+        assertNull(Ai.fallbackSetupFor(openAi, authError))
+        assertNull(Ai.fallbackSetupFor(Ai.Setup("openai", "key", "", openAi.provider.defaultModel), notFound))
+    }
+
+    @Test
+    fun settingsSearchIndex_findsAllNewSettings() {
+        val index = buildSettingsSearchIndex()
+        assertTrue(filterSettingsSearch(index, "data saver").any { it.englishTitle == "Data saver" })
+        assertTrue(filterSettingsSearch(index, "mobile data").any { it.englishTitle == "Only on mobile data" })
+        assertTrue(filterSettingsSearch(index, "processes").any { it.englishTitle == "Processes & speed" })
+        assertTrue(filterSettingsSearch(index, "reply language").any { it.englishTitle == "AI reply language" })
+    }
+
+    @Test
+    fun aiSectionRowCount_accountsForReplyLanguageRow() {
+        assertEquals(1, aiSectionRowCount(showAiMaster = false, aiEnabled = false, showBrowseDepth = false, agentEnabled = false))
+        assertEquals(2, aiSectionRowCount(showAiMaster = true, aiEnabled = false, showBrowseDepth = false, agentEnabled = false))
+        assertEquals(8, aiSectionRowCount(showAiMaster = true, aiEnabled = true, showBrowseDepth = false, agentEnabled = false))
+        assertEquals(13, aiSectionRowCount(showAiMaster = true, aiEnabled = true, showBrowseDepth = true, agentEnabled = true))
+    }
+}

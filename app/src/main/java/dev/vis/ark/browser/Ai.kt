@@ -37,6 +37,7 @@ object Ai {
     const val FREE = "kilo"
     internal const val DEFAULT_KILO_MODEL = "kilo-auto/free"
     internal const val KILO_BASE_URL = "https://api.kilo.ai/api/gateway/chat/completions"
+    internal const val KILO_MODELS_URL = "https://api.kilo.ai/api/gateway/models"
     internal const val AI_HORDE_ANON_KEY = "0000000000"
     internal const val AI_HORDE_BASE_URL = "https://oai.aihorde.net/v1/chat/completions"
     internal const val AI_HORDE_MODELS_URL = "https://oai.aihorde.net/v1/models"
@@ -52,6 +53,11 @@ object Ai {
     private var cachedHordeModels: List<String> = emptyList()
     @Volatile
     private var cachedHordeModelsAtMs: Long = 0L
+    @Volatile
+    private var cachedKiloModels: List<String> = emptyList()
+    @Volatile
+    private var cachedKiloModelsAtMs: Long = 0L
+    private val cachedProviderModels = java.util.concurrent.ConcurrentHashMap<String, Pair<List<String>, Long>>()
 
     val providers get() = listOf(
         Provider(FREE, "Free (Kilo)".t, DEFAULT_KILO_MODEL, needsKey = false),
@@ -71,7 +77,7 @@ object Ai {
     /** Whether the chosen provider is set up enough to be called. */
     fun ready(): Boolean = when (provider.id) {
         FREE, "aihorde" -> true
-        "custom" -> Prefs.aiBaseUrl.startsWith("http") && model.isNotBlank()
+        "custom" -> Prefs.aiBaseUrl.trim().startsWith("http") && model.isNotBlank()
         else -> Secrets.has(keyName())
     }
 
@@ -99,7 +105,7 @@ object Ai {
         val provider = providers.firstOrNull { it.id == id } ?: providers[0]
         val free get() = provider.id == FREE || provider.id == "aihorde"
         val kiloFree get() = provider.id == FREE
-        val model = if (kiloFree) provider.defaultModel else model.trim().ifBlank { provider.defaultModel }
+        val model = if (id != provider.id && kiloFree) provider.defaultModel else model.trim().ifBlank { provider.defaultModel }
     }
 
     internal class HttpStatusException(
@@ -108,7 +114,98 @@ object Ai {
         override val message: String,
     ) : Exception(message)
 
-    private fun saved() = Setup(provider.id, Secrets.get(keyName()), Prefs.aiBaseUrl, Prefs.aiModel)
+    private fun saved(modelOverride: String? = null): Setup {
+        val chosen = Prefs.modelForProvider(provider.id)
+        val effective = if (modelOverride != null) modelOverride.trim() else chosen
+        return Setup(provider.id, Secrets.get(keyName()), Prefs.aiBaseUrl, effective)
+    }
+
+    /** Builds the prompt language rule from Settings › AI › Reply language (preserving English parser prefixes). */
+    fun replyLanguageInstruction(forPage: Boolean): String {
+        val pref = if (Prefs.isReady) Prefs.aiReplyLanguage else 0
+        if (pref == 1) {
+            val langName = dev.vis.ark.Lang.NAMES[dev.vis.ark.Lang.code] ?: "English"
+            return if (forPage) {
+                "Write the entire response in $langName, even if the page is in another language. Keep exact structural line prefixes (CATEGORY:, TLDR:, FACT:, ##, TOPICS:, QUESTIONS:) in English."
+            } else {
+                "Write the entire response in $langName, even if the question is in another language. Keep exact structural line prefixes (CATEGORY:, TLDR:, FACT:, ##, TOPICS:, QUESTIONS:) in English."
+            }
+        }
+        return if (forPage) {
+            "Write in the exact same language as the webpage."
+        } else {
+            "Write in the same language as the user's question/query."
+        }
+    }
+
+    /** Returns cached or freshly fetched free Kilo models (always starting with [DEFAULT_KILO_MODEL]). */
+    suspend fun availableKiloModels(force: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cached = cachedKiloModels
+        if (!force && cached.isNotEmpty() && now - cachedKiloModelsAtMs < HORDE_MODEL_CACHE_MS) {
+            return@withContext cached
+        }
+        val setup = Setup(FREE, "", "", DEFAULT_KILO_MODEL)
+        val fetched = runCatching { models(setup) }.getOrDefault(emptyList())
+        if (fetched.isNotEmpty()) fetched else cached.ifEmpty { listOf(DEFAULT_KILO_MODEL) }
+    }
+
+    /** Returns cached or freshly fetched chat models for any provider (Kilo, AI Horde, or user-keyed). */
+    suspend fun availableModels(setup: Setup, force: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+        if (setup.kiloFree) return@withContext availableKiloModels(force)
+        val now = System.currentTimeMillis()
+        if (setup.provider.id == "aihorde") {
+            val cached = cachedHordeModels
+            if (!force && cached.isNotEmpty() && now - cachedHordeModelsAtMs < HORDE_MODEL_CACHE_MS) {
+                return@withContext cached
+            }
+            val fetched = runCatching { models(setup) }.getOrElse { err ->
+                if (cached.isNotEmpty()) return@withContext cached
+                throw err
+            }
+            return@withContext fetched.ifEmpty { cached }
+        }
+        val cacheKey = providerModelCacheKey(setup)
+        val cached = cachedProviderModels[cacheKey]
+        if (!force && cached != null && cached.first.isNotEmpty() && now - cached.second < HORDE_MODEL_CACHE_MS) {
+            return@withContext cached.first
+        }
+        val fetched = runCatching { models(setup) }.getOrElse { err ->
+            if (cached != null && cached.first.isNotEmpty()) return@withContext cached.first
+            throw err
+        }
+        fetched.ifEmpty { cached?.first.orEmpty() }
+    }
+
+    private fun providerModelCacheKey(setup: Setup): String =
+        "${setup.provider.id}|${setup.base.trim()}|${setup.key.hashCode()}"
+
+    /**
+     * Determines a safe fallback setup when a user-selected model fails before emitting any text.
+     * Never falls back on auth errors (401/403). Free auto-routed providers (Kilo, AI Horde) fall
+     * back to Auto on other failures; OpenRouter skips 429 rate-limit fallback; direct paid
+     * providers fall back to their default model only on HTTP 404 (missing/removed model).
+     */
+    internal fun fallbackSetupFor(s: Setup, error: Throwable): Setup? {
+        val httpCode = (error as? HttpStatusException)?.code
+        if (httpCode == 401 || httpCode == 403) return null
+        return when {
+            s.kiloFree && s.model != DEFAULT_KILO_MODEL ->
+                Setup(FREE, "", "", DEFAULT_KILO_MODEL)
+            s.provider.id == "aihorde" && s.model.isNotBlank() ->
+                Setup("aihorde", s.key, "", "")
+            s.provider.id == "openrouter" &&
+                httpCode != 429 &&
+                s.provider.defaultModel.isNotBlank() &&
+                s.model != s.provider.defaultModel ->
+                Setup("openrouter", s.key, s.base, s.provider.defaultModel)
+            s.provider.defaultModel.isNotBlank() &&
+                s.model != s.provider.defaultModel &&
+                httpCode == 404 ->
+                Setup(s.provider.id, s.key, s.base, s.provider.defaultModel)
+            else -> null
+        }
+    }
 
     /**
      * One request: a system prompt, one user message, the model's text back. Call off the main thread.
@@ -121,7 +218,8 @@ object Ai {
         maxTokens: Int = 1800,
         thinking: ThinkingMode = ThinkingMode.Auto,
         jsonObject: Boolean = false,
-    ): Reply = chatStream(system, user, maxTokens, thinking = thinking, jsonObject = jsonObject, onDelta = {})
+        modelOverride: String? = null,
+    ): Reply = chatStream(system, user, maxTokens, thinking = thinking, jsonObject = jsonObject, modelOverride = modelOverride, onDelta = {})
 
     internal val supportsAgentVision: Boolean
         get() = provider.id in setOf("openai", "gemini", "openrouter", "anthropic") && ready()
@@ -203,13 +301,22 @@ object Ai {
         maxTokens: Int = 2400,
         thinking: ThinkingMode = ThinkingMode.Auto,
         jsonObject: Boolean = false,
+        modelOverride: String? = null,
         onReasoningDelta: (String) -> Unit = {},
         onDelta: (String) -> Unit,
     ): Reply = withContext(Dispatchers.IO) {
         if (!ready()) error("Set up your AI provider in Settings › AI".t)
-        val s = saved()
+        val s = saved(modelOverride)
         val msg = trimPromptToBudget(system, user, s.free)
         val messages = listOf(ChatMessage("user", msg))
+
+        var emittedAnyOuter = false
+        val outerOnDelta: (String) -> Unit = { delta ->
+            if (delta.isNotEmpty()) {
+                emittedAnyOuter = true
+                onDelta(delta)
+            }
+        }
 
         suspend fun runStreamingAttempt(
             setup: Setup,
@@ -229,7 +336,7 @@ object Ai {
             val trackingOnDelta: (String) -> Unit = { delta ->
                 if (delta.isNotEmpty()) {
                     emittedAny = true
-                    onDelta(delta)
+                    outerOnDelta(delta)
                 }
             }
             var firstStreamed: Reply? = null
@@ -270,11 +377,22 @@ object Ai {
             val fallback = executeWithRetry(maxRetries = 1, providerName = setup.provider.name) {
                 send(setup, system, msg, fallbackTokens, exact = false, thinking = ThinkingMode.Off, jsonObject = jsonObject)
             }
-            if (fallback.text.isNotBlank()) onDelta(fallback.text)
+            if (fallback.text.isNotBlank()) outerOnDelta(fallback.text)
             return fallback
         }
 
-        return@withContext trySetup(s)
+        return@withContext try {
+            trySetup(s)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            val fallback = if (!emittedAnyOuter) fallbackSetupFor(s, e) else null
+            if (fallback != null) {
+                trySetup(fallback)
+            } else {
+                throw e
+            }
+        }
     }
 
     /**
@@ -287,11 +405,12 @@ object Ai {
         messages: List<ChatMessage>,
         maxTokens: Int = 2400,
         thinking: ThinkingMode = ThinkingMode.Auto,
+        modelOverride: String? = null,
         onReasoningDelta: (String) -> Unit = {},
         onDelta: (String) -> Unit,
     ): Reply = withContext(Dispatchers.IO) {
         if (!ready()) error("Set up your AI provider in Settings › AI".t)
-        val s = saved()
+        val s = saved(modelOverride)
         val trimmed = fitToBudget(system, messages, if (s.free) FREE_PROMPT_CHARS else promptChars)
         var emittedAny = false
         val trackingOnDelta: (String) -> Unit = { delta ->
@@ -300,30 +419,45 @@ object Ai {
                 onDelta(delta)
             }
         }
-        val streamed = executeWithRetry(maxRetries = 2, providerName = s.provider.name, canRetry = { !emittedAny }) {
-            if (s.provider.id == "anthropic") streamAnthropic(s, system, trimmed, maxTokens, trackingOnDelta)
-            else streamOpenAiStyle(s, system, trimmed, maxTokens, thinking, onReasoningDelta, trackingOnDelta)
-        }
-        if (streamed.text.isNotBlank() || emittedAny) return@withContext streamed
+        suspend fun runFor(setup: Setup): Reply {
+            val streamed = executeWithRetry(maxRetries = 2, providerName = setup.provider.name, canRetry = { !emittedAny }) {
+                if (setup.provider.id == "anthropic") streamAnthropic(setup, system, trimmed, maxTokens, trackingOnDelta)
+                else streamOpenAiStyle(setup, system, trimmed, maxTokens, thinking, onReasoningDelta, trackingOnDelta)
+            }
+            if (streamed.text.isNotBlank() || emittedAny) return streamed
 
-        if (thinking != ThinkingMode.Off || streamed.finishReason == "length" || streamed.thinkingText.isNotBlank()) {
-            val boosted = maxOf(maxTokens * 2, 4_000)
-            val retried = runCatching {
-                executeWithRetry(maxRetries = 1, providerName = s.provider.name, canRetry = { !emittedAny }) {
-                    if (s.provider.id == "anthropic") streamAnthropic(s, system, trimmed, boosted, trackingOnDelta)
-                    else streamOpenAiStyle(s, system, trimmed, boosted, ThinkingMode.Off, onReasoningDelta, trackingOnDelta)
-                }
-            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-            if (retried != null && (retried.text.isNotBlank() || emittedAny)) return@withContext retried
+            if (thinking != ThinkingMode.Off || streamed.finishReason == "length" || streamed.thinkingText.isNotBlank()) {
+                val boosted = maxOf(maxTokens * 2, 4_000)
+                val retried = runCatching {
+                    executeWithRetry(maxRetries = 1, providerName = setup.provider.name, canRetry = { !emittedAny }) {
+                        if (setup.provider.id == "anthropic") streamAnthropic(setup, system, trimmed, boosted, trackingOnDelta)
+                        else streamOpenAiStyle(setup, system, trimmed, boosted, ThinkingMode.Off, onReasoningDelta, trackingOnDelta)
+                    }
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                if (retried != null && (retried.text.isNotBlank() || emittedAny)) return retried
+            }
+
+            val lastUser = trimmed.lastOrNull { it.role == "user" }?.content.orEmpty()
+            if (lastUser.isBlank()) return streamed
+            val fallback = executeWithRetry(maxRetries = 1, providerName = setup.provider.name) {
+                send(setup, system, lastUser, maxOf(maxTokens, 3_600), exact = false, thinking = ThinkingMode.Off)
+            }
+            if (fallback.text.isNotBlank()) trackingOnDelta(fallback.text)
+            return fallback
         }
 
-        val lastUser = trimmed.lastOrNull { it.role == "user" }?.content.orEmpty()
-        if (lastUser.isBlank()) return@withContext streamed
-        val fallback = executeWithRetry(maxRetries = 1, providerName = s.provider.name) {
-            send(s, system, lastUser, maxOf(maxTokens, 3_600), exact = false, thinking = ThinkingMode.Off)
+        try {
+            runFor(s)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            val fallback = if (!emittedAny) fallbackSetupFor(s, e) else null
+            if (fallback != null) {
+                runFor(fallback)
+            } else {
+                throw e
+            }
         }
-        if (fallback.text.isNotBlank()) onDelta(fallback.text)
-        fallback
     }
 
     private fun trimPromptToBudget(system: String, user: String, free: Boolean): String =
@@ -479,6 +613,7 @@ object Ai {
     private val NOT_CHAT = listOf("embed", "tts", "whisper", "transcribe", "dall-e", "gpt-image", "-image", "imagen", "veo", "sora", "audio", "realtime", "moderation", "davinci", "babbage", "aqa", "flux", "kontext", "wan", "seedance")
 
     internal fun modelsUrl(s: Setup): String? = when (s.provider.id) {
+        FREE -> KILO_MODELS_URL
         "aihorde" -> AI_HORDE_MODELS_URL
         "openai" -> "https://api.openai.com/v1/models"
         "gemini" -> "https://generativelanguage.googleapis.com/v1beta/openai/models"
@@ -487,6 +622,48 @@ object Ai {
         "nvidia" -> "https://integrate.api.nvidia.com/v1/models"
         "custom" -> s.base.trim().trimEnd('/').removeSuffix("/chat/completions") + "/models"
         else -> null
+    }
+
+    private fun isZeroPrice(value: Any?): Boolean = when (value) {
+        is Number -> value.toDouble() == 0.0
+        is String -> value.trim().toDoubleOrNull()?.let { it == 0.0 } == true
+        else -> false
+    }
+
+    /** Filters Kilo's model catalog down to chat-capable free models, keeping [DEFAULT_KILO_MODEL] first. */
+    internal fun parseKiloFreeModelIds(raw: String): List<String> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return listOf(DEFAULT_KILO_MODEL)
+        val items: List<*> = when {
+            trimmed.startsWith("[") -> MiniJson.parseArray(trimmed)
+            trimmed.startsWith("{") -> MiniJson.parseObject(trimmed)?.get("data") as? List<*>
+            else -> null
+        } ?: return listOf(DEFAULT_KILO_MODEL)
+        val out = LinkedHashSet<String>()
+        out += DEFAULT_KILO_MODEL
+        val extras = ArrayList<String>()
+        for (item in items) {
+            val obj = item as? Map<*, *> ?: continue
+            val modalities = obj["output_modalities"] as? List<*>
+            if (!modalities.isNullOrEmpty()) {
+                val hasText = modalities.any { (it as? String).equals("text", ignoreCase = true) }
+                if (!hasText) continue
+            }
+            val id = ((obj["id"] as? String)?.trim().orEmpty())
+                .ifBlank { (obj["name"] as? String)?.trim().orEmpty() }
+                .trim()
+            if (id.isBlank() || NOT_CHAT.any { id.contains(it, ignoreCase = true) }) continue
+            val pricing = obj["pricing"] as? Map<*, *>
+            val freeByPricing = pricing != null && isZeroPrice(pricing["prompt"]) && isZeroPrice(pricing["completion"])
+            val freeById = id.equals(DEFAULT_KILO_MODEL, ignoreCase = true) ||
+                id.contains(":free", ignoreCase = true) ||
+                id.endsWith("/free", ignoreCase = true)
+            if (freeById || freeByPricing) {
+                if (!id.equals(DEFAULT_KILO_MODEL, ignoreCase = true)) extras += id
+            }
+        }
+        extras.distinct().sorted().forEach { out += it }
+        return out.toList()
     }
 
     /** Parses model IDs from both OpenAI `{"data":[{"id":"..."}]}` objects and flat JSON arrays. */
@@ -518,16 +695,22 @@ object Ai {
         return out.distinct().sorted()
     }
 
-    /** The models a provider offers, for picking one from a list (including AI Horde). */
+    /** The models a provider offers, for picking one from a list (including free Kilo and AI Horde). */
     suspend fun models(s: Setup): List<String> = withContext(Dispatchers.IO) {
         val url = modelsUrl(s) ?: return@withContext emptyList()
         val headers = modelHeaders(s)
-        val list = executeWithRetry(maxRetries = 1, providerName = s.provider.name) {
-            parseModelIds(requestRaw(s, url, null, headers))
+        val raw = executeWithRetry(maxRetries = 1, providerName = s.provider.name) {
+            requestRaw(s, url, null, headers)
         }
+        val list = if (s.kiloFree) parseKiloFreeModelIds(raw) else parseModelIds(raw)
         if (s.provider.id == "aihorde" && list.isNotEmpty()) {
             cachedHordeModels = list
             cachedHordeModelsAtMs = System.currentTimeMillis()
+        } else if (s.kiloFree && list.isNotEmpty()) {
+            cachedKiloModels = list
+            cachedKiloModelsAtMs = System.currentTimeMillis()
+        } else if (list.isNotEmpty()) {
+            cachedProviderModels[providerModelCacheKey(s)] = list to System.currentTimeMillis()
         }
         list
     }

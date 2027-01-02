@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package dev.vis.ark.ui
 
 import android.Manifest
@@ -15,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -245,9 +249,9 @@ fun AboutScreen(
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Surface(
                                 shape = CircleShape,
@@ -258,6 +262,8 @@ fun AboutScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = cs.onPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
@@ -270,6 +276,8 @@ fun AboutScreen(
                                     "GeckoView %s".t(org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = geckoFg,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
@@ -1057,18 +1065,21 @@ fun ChangelogScreen(
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Button(
                                     onClick = { Updater.loadChangelog(force = true, includePreReleases = includePreRelease) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("changelog_retry_button"),
                                 ) {
-                                    Text("Retry".t)
+                                    Text("Retry".t, maxLines = 1, softWrap = false)
                                 }
                                 FilledTonalButton(
                                     onClick = { onOpenPage(Updater.RELEASES_PAGE) },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("changelog_open_github_button"),
                                 ) {
-                                    Text("GitHub Releases".t)
+                                    Text("GitHub Releases".t, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -1178,9 +1189,10 @@ private fun ChangelogReleaseCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 "v${release.version.removePrefix("v")}",
@@ -1188,6 +1200,7 @@ private fun ChangelogReleaseCard(
                                 fontWeight = FontWeight.Bold,
                                 color = cs.onSurface,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (isCurrent) {
@@ -1197,6 +1210,8 @@ private fun ChangelogReleaseCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -1207,6 +1222,8 @@ private fun ChangelogReleaseCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -1220,6 +1237,8 @@ private fun ChangelogReleaseCard(
                                         "Pre-release".t,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = cs.onTertiaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }

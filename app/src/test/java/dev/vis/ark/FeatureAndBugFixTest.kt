@@ -861,7 +861,7 @@ class FeatureAndBugFixTest {
         assertTrue(legacy.free)
         assertTrue(legacy.kiloFree)
         assertFalse(ai.openAiHeaders(legacy).containsKey("Authorization"))
-        assertNull(ai.modelsUrl(legacy))
+        assertEquals(ai.KILO_MODELS_URL, ai.modelsUrl(legacy))
 
         assertEquals("No such model", ai.errorDetail("""{"error":{"message":"No such model","code":400}}"""))
         assertEquals("None free", ai.errorDetail("""{"error":"None free","error_type":"x","message":"None free"}"""))

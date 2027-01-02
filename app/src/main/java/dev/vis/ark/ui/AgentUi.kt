@@ -100,7 +100,7 @@ internal fun aiSectionRowCount(
 ): Int = when {
     !showAiMaster -> 1
     !aiEnabled -> 2
-    else -> 7 + (if (showBrowseDepth) 1 else 0) + (if (agentEnabled) 4 else 0)
+    else -> 8 + (if (showBrowseDepth) 1 else 0) + (if (agentEnabled) 4 else 0)
 }
 
 /**

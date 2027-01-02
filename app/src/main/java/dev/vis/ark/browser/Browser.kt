@@ -372,6 +372,50 @@ object Browser {
     }
 
     /**
+     * Promotes a live preview [GeckoSession] directly into a new [Tab] with zero second reload,
+     * keeping the user's browsing state and attaching full Ark delegates.
+     */
+    fun promotePreviewSession(
+        session: GeckoSession,
+        url: String,
+        title: String,
+        private: Boolean,
+        parent: Tab? = null,
+        securityInfo: GeckoSession.ProgressDelegate.SecurityInformation? = null,
+        loading: Boolean = false,
+        progress: Int = 100,
+    ): Tab {
+        val t = Tab(nextId++, private, url, parentId = parent?.id, initialTitle = title)
+        t.desktop = Prefs.desktopDefault
+        if (!private) {
+            t.space = parent?.space ?: dev.vis.ark.data.Spaces.current
+        }
+        t.located = url.isNotBlank() && url != BLANK
+        t.trackingProtection = Prefs.etp != 0
+        t.security = securityInfo
+        t.loading = loading
+        t.progress = progress.coerceIn(0, 100)
+        t.session = session
+        attachSessionDelegates(t, session)
+        val idx = parent?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
+        val hadPrivateBefore = tabs.any { it.private }
+        if (idx != null) tabs.add(idx + 1, t) else tabs.add(t)
+        if (!hadPrivateBefore && private) {
+            dev.vis.ark.security.PrivateTabLockController.onFirstPrivateTabOpened()
+        }
+        if (private) {
+            dev.vis.ark.net.Net.keepOffDisk(hostOf(url))
+        } else if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+            HistoryStore.visit(url, title.takeIf { it.isNotBlank() })
+            Prefs.touch(Fire.siteOf(url))
+        }
+        select(t)
+        whenOpen(t, session)
+        save()
+        return t
+    }
+
+    /**
      * Opens (or attaches to an existing Search tab) a real Browse-for-Me tab that flips
      * between the Ark Brief face and the underlying search engine page in one tab.
      */
@@ -717,7 +761,7 @@ object Browser {
         val wasCurrent = t === current
         tabs.removeAt(idx)
         val title = t.title; val priv = t.private
-        Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
+        Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); Diagnostics.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
         val entry = archive(t)
         t.failPendingRequests()
         runCatching { t.session?.close() }; t.session = null; t.port = null; t.state = null
@@ -727,7 +771,10 @@ object Browser {
             val next = parent ?: sameKind.getOrNull((sameKind.indexOfFirst { tabs.indexOf(it) >= idx }).takeIf { it >= 0 } ?: (sameKind.size - 1))
             select(next)
         }
-        if (priv && tabs.none { it.private }) BrowseForMe.clearPrivateSessions()
+        if (priv && tabs.none { it.private }) {
+            BrowseForMe.clearPrivateSessions()
+            dev.vis.ark.net.DataSaver.clearPrivateAllows()
+        }
         dev.vis.ark.security.PrivateTabLockController.syncState()
         save()
         if (undoable && entry != null) {
@@ -755,14 +802,17 @@ object Browser {
         val hadPrivate = gone.any { it.private }
         val sp = if (priv) 0 else dev.vis.ark.data.Spaces.current
         val entries = gone.mapNotNull { t ->
-            Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
+            Media.tabClosed(t); Listen.tabChanged(t); SummaryChat.clearTab(t.id); AgentRunner.onTabClosed(t.id); Diagnostics.onTabClosed(t.id); dev.vis.ark.media.MediaRegistry.clearTab(t.id)
             val c = archive(t)
             t.failPendingRequests()
             runCatching { t.session?.close() }; t.session = null; t.port = null; t.state = null
             tabs.remove(t)
             c
         }
-        if (hadPrivate && tabs.none { it.private }) BrowseForMe.clearPrivateSessions()
+        if (hadPrivate && tabs.none { it.private }) {
+            BrowseForMe.clearPrivateSessions()
+            dev.vis.ark.net.DataSaver.clearPrivateAllows()
+        }
         if (current !in tabs) {
             select(pickFallbackTab(tabs, priv, sp))
         } else {
@@ -805,6 +855,8 @@ object Browser {
         SummaryChat.clearAll()
         BrowseForMe.clearAllSessions()
         dev.vis.ark.media.MediaRegistry.clearAll()
+        dev.vis.ark.net.DataSaver.clearSessionAllows()
+        Diagnostics.clearLoads()
         dismissPrompts()
         tabs.clear(); closed.clear()
         closeUndo.clear()
@@ -972,7 +1024,28 @@ object Browser {
         val info = android.app.ActivityManager.MemoryInfo().also { runCatching { am?.getMemoryInfo(it) } }
         val gb = info.totalMem / (1024.0 * 1024 * 1024)
         // Never more than 1.6.7 allowed (the tab in front plus five), fewer on phones with less memory.
-        when { am?.isLowRamDevice == true || gb < 3.5 -> 3; gb < 6.5 -> 4; else -> 6 }
+        val base = when { am?.isLowRamDevice == true || gb < 3.5 -> 3; gb < 6.5 -> 4; else -> 6 }
+        // Android 11+: if a recent run was killed for low memory, keep one fewer tab awake automatically.
+        if (Diagnostics.wasLastExitLowMemory(app)) (base - 1).coerceAtLeast(2) else base
+    }
+
+    /** Queries live system RAM and process memory state (works on Android 14+ where foreground TRIM warnings stopped). */
+    private fun liveMemoryPressure(): Int {
+        val am = app.getSystemService(android.app.ActivityManager::class.java) ?: return 0
+        val info = android.app.ActivityManager.MemoryInfo()
+        runCatching { am.getMemoryInfo(info) }
+        var tier = Diagnostics.evaluateMemoryPressure(info.availMem, info.threshold, info.lowMemory)
+        if (tier == 0) {
+            val ps = android.app.ActivityManager.RunningAppProcessInfo()
+            if (runCatching { android.app.ActivityManager.getMyMemoryState(ps); true }.getOrDefault(false)) {
+                if (ps.importance >= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED ||
+                    (!foreground && ps.lastTrimLevel >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+                ) {
+                    tier = 1
+                }
+            }
+        }
+        return tier
     }
 
     /**
@@ -992,6 +1065,44 @@ object Browser {
         if (Prefs.isAwake(Fire.siteOf(t.url))) return false
         if (tabs.any { it.openedByPage && it.parentId == t.id && it.session != null }) return false
         return true
+    }
+
+    /** Live tab state breakdown for the Process Explorer / Diagnostics screen. */
+    fun tabDiagnostics(): Diagnostics.TabCounts {
+        var awake = 0
+        var sleeping = 0
+        var protPrivate = 0
+        var protMedia = 0
+        var protKeepAwake = 0
+        tabs.forEach { t ->
+            if (t.session == null) {
+                sleeping++
+            } else {
+                awake++
+                when {
+                    t.private -> protPrivate++
+                    Media.holds(t, pressure = true) || t.mediaRecording -> protMedia++
+                    Prefs.isAwake(Fire.siteOf(t.url)) -> protKeepAwake++
+                }
+            }
+        }
+        return Diagnostics.TabCounts(
+            awake = awake,
+            sleeping = sleeping,
+            protectedPrivate = protPrivate,
+            protectedMedia = protMedia,
+            protectedKeepAwake = protKeepAwake,
+        )
+    }
+
+    /** Tabs eligible to be put to sleep right now by the one-tap "Sleep other tabs" action. */
+    fun sleepableOtherTabs(): List<Tab> = tabs.filter { it !== current && canSleep(it, pressure = true) }
+
+    /** Puts every eligible background tab to sleep immediately (preserving active, private, media & keep-awake tabs). */
+    fun sleepOthers(): Int {
+        val targets = sleepableOtherTabs()
+        targets.forEach { sleep(it, atOnce = false) }
+        return targets.size
     }
 
     private fun discard(t: Tab) {
@@ -1017,26 +1128,30 @@ object Browser {
     }
 
     /**
-     * Sleeps what's due. [pressure] 0: the timer (idle longer than the setting, or more pages alive than
-     * this phone should hold). 1: Ark is in the background (anything idle over five minutes). 2: the system
-     * is short of memory (everything that can sleep, now).
+     * Sleeps what's due. [pressure] 0: the timer (idle longer than the setting, more pages alive than
+     * this phone should hold, or Android 14+ live free-RAM pressure). 1: Ark is in the background
+     * (anything idle over five minutes). 2: the system is short of memory (everything that can sleep, now).
      */
     fun sleepCheck(pressure: Int = 0) {
         if (!initialized) return
+        val effectivePressure = maxOf(pressure, liveMemoryPressure())
         val now = System.currentTimeMillis()
         val limit = closeAfter()
         if (limit != Long.MAX_VALUE) tabs.filter { !it.private && !it.pinned && it !== current && now - it.lastUsed > limit && (it.session == null || canSleep(it, true)) }
             .forEach { close(it, undoable = false) }
         val after = sleepAfter()
-        if (after == Long.MAX_VALUE && pressure == 0) return
+        if (after == Long.MAX_VALUE && effectivePressure == 0) return
         val awake = tabs.count { it.session != null }
-        val candidates = tabs.filter { canSleep(it, pressure > 0) }.sortedBy { it.lastUsed }
+        val candidates = tabs.filter { canSleep(it, effectivePressure > 0) }.sortedBy { it.lastUsed }
         // The two pages you were on last stay ready to flip back to, unless memory is really short.
-        val spare = if (pressure >= 2) 0 else 2
+        val spare = if (effectivePressure >= 2) 0 else 2
         var over = awake - maxAwake
         candidates.dropLast(spare).forEach { t ->
             val idle = now - t.lastUsed
-            if (pressure >= 2 || (pressure == 1 && idle > 5 * MINUTE) || idle > after || over > 0) { sleep(t, atOnce = pressure >= 2); over-- }
+            if (effectivePressure >= 2 || (effectivePressure == 1 && idle > 5 * MINUTE) || idle > after || over > 0) {
+                sleep(t, atOnce = effectivePressure >= 2)
+                over--
+            }
         }
     }
 
@@ -1271,7 +1386,11 @@ object Browser {
             .build()
         val s = GeckoSession(settings)
         t.trackingProtection = Prefs.etp != 0
+        attachSessionDelegates(t, s)
+        return s
+    }
 
+    private fun attachSessionDelegates(t: Tab, s: GeckoSession) {
         s.navigationDelegate = object : NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null) return
@@ -1416,6 +1535,7 @@ object Browser {
                     t.errorPage = null
                 }
                 dev.vis.ark.Perf.mark("pageStart $url")
+                Diagnostics.onPageStart(t.id, url, t.private, dev.vis.ark.net.DataSaver.isActive)
                 markFront(t)
                 t.loading = true; t.progress = 8; t.blockedCount = 0; t.blockedHosts.clear(); t.offerTranslate = false
                 t.translation = null; t.reader = false; t.picking = false; t.end(false)
@@ -1425,6 +1545,7 @@ object Browser {
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 dev.vis.ark.Perf.mark("pageStop ${t.url}")
+                Diagnostics.onPageStop(t.id, success)
                 t.loading = false; t.progress = 100
                 Fire.onPageStop(t)
                 AgentRunner.onTabLoadStopped(t.id, success)
@@ -1488,7 +1609,10 @@ object Browser {
                 closeIfEmpty(t)
             }
 
-            override fun onFirstContentfulPaint(session: GeckoSession) { dev.vis.ark.Perf.mark("fcp ${t.url}") }
+            override fun onFirstContentfulPaint(session: GeckoSession) {
+                dev.vis.ark.Perf.mark("fcp ${t.url}")
+                Diagnostics.onFirstContentfulPaint(t.id)
+            }
 
             override fun onCloseRequest(session: GeckoSession) { main.post { if (!handover) close(t, undoable = false) } }
 
@@ -1545,7 +1669,6 @@ object Browser {
 
         Engine.withHelper { ext -> attachHelper(t, s, ext) }
         AddonActions.attach(t, s)
-        return s
     }
 
     private fun attachHelper(t: Tab, s: GeckoSession, ext: WebExtension) {
@@ -1624,8 +1747,8 @@ object Browser {
             val deny = GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_DENY)
             when (perm.permission) {
                 PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> return allow
-                PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> return if (Prefs.autoplay == 2) deny else allow
-                PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> return if (Prefs.autoplay == 0) allow else deny
+                PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> return if (Prefs.autoplay == 2 || dev.vis.ark.net.DataSaver.isActive) deny else allow
+                PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> return if (Prefs.autoplay == 0 && !dev.vis.ark.net.DataSaver.isActive) allow else deny
                 // Protected (DRM) video: allowed like in Chrome and desktop Firefox. Many players ask for it while
                 // loading, even for free videos, and sat spinning behind the permission dialog until it was answered
                 // (or forever, once "Block" had been tapped by mistake).

@@ -263,7 +263,8 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
             val spaces = dev.vis.ark.data.Spaces.list
             val currentRule = dev.vis.ark.data.DomainRules.codeFor(routingHost)
             val showAwake = !tab.private && site.isNotBlank()
-            val rows = (if (showAwake) 1 else 0) + 1
+            val showLoadImages = dev.vis.ark.net.DataSaver.isActive && !dev.vis.ark.net.DataSaver.isHostAllowedOnce(tab.url, tab.private)
+            val rows = (if (showAwake) 1 else 0) + (if (showLoadImages) 1 else 0) + 1
             var nextRowIdx = 0
             SectionLabel("This site".t)
             if (showAwake) {
@@ -271,6 +272,24 @@ fun SiteSettingsContent(tab: Tab, onDone: () -> Unit) {
                     "Keep %s awake".t(site), dev.vis.ark.data.Prefs.isAwake(site), nextRowIdx++, rows,
                     "Its tabs are never put to sleep, so it stays live in the background (chat, music, a dashboard). Uses more memory.".t,
                 ) { on -> dev.vis.ark.data.Prefs.setAwake(site, on) }
+            }
+            if (showLoadImages) {
+                ClickRow(
+                    title = "Load images once".t,
+                    subtitle = "Data saver is active · allow images for this session".t,
+                    index = nextRowIdx++,
+                    count = rows,
+                    modifier = Modifier.testTag("site_settings_load_images_once_row"),
+                ) {
+                    dev.vis.ark.net.DataSaver.allowHostOnce(tab.url, tab.private)
+                    val s = tab.session
+                    if (s != null) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            if (tab.session === s) s.reload()
+                        }, 80L)
+                    }
+                    onDone()
+                }
             }
             var routeMenu by remember { mutableStateOf(false) }
             val routeLabel = when {
@@ -581,7 +600,12 @@ fun ToggleRow(
 // ======================================================================= Long-press menu
 
 @Composable
-fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement, onDone: () -> Unit) {
+fun ContextMenuContent(
+    tab: Tab,
+    el: GeckoSession.ContentDelegate.ContextElement,
+    onDone: () -> Unit,
+    onPreview: ((String) -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -631,6 +655,13 @@ fun ContextMenuContent(tab: Tab, el: GeckoSession.ContentDelegate.ContextElement
         }
         val rows = buildList<Triple<String, String, (() -> Unit)?>> {
             if (link != null) {
+                val scheme = link.substringBefore(':').lowercase()
+                if (onPreview != null && (scheme == "http" || scheme == "https")) {
+                    add(Triple(Sym.Visibility, "Preview link".t) {
+                        onDone()
+                        onPreview(link)
+                    })
+                }
                 add(Triple(Sym.Tab, "Open in new tab".t) { Browser.newTab(link, tab.private, parent = tab); onDone() })
                 add(Triple(Sym.OpenInNew, "Open in background".t) {
                     Browser.newTab(link, tab.private, select = false, parent = tab); Browser.host?.snack("Opened in background".t); onDone()

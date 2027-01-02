@@ -549,6 +549,8 @@ fun DepthSegmentedBar(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1589,6 +1591,7 @@ internal fun EditorialAssistantMessageCard(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onRegenerate: () -> Unit,
+    onTryModel: (() -> Unit)? = null,
     onCitationClick: ((Int) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1605,6 +1608,8 @@ internal fun EditorialAssistantMessageCard(
                     if (turn.streaming) "Answering…".t else "Ark AI".t,
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1623,7 +1628,7 @@ internal fun EditorialAssistantMessageCard(
                     Surface(shape = RoundedCornerShape(14.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(turn.error!!, style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, modifier = Modifier.weight(1f))
-                            TextButton(enabled = canModify, onClick = onRegenerate) { Text("Retry".t) }
+                            TextButton(enabled = canModify, onClick = onRegenerate) { Text("Retry".t, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -1648,10 +1653,7 @@ internal fun EditorialAssistantMessageCard(
             }
 
             if (!turn.streaming && turn.error == null && turn.text.isNotBlank()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     if (turn.model.isNotBlank()) {
                         Text(
                             turn.model,
@@ -1659,17 +1661,28 @@ internal fun EditorialAssistantMessageCard(
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                    } else Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onCopy) {
-                        MIcon(Sym.ContentCopy, "Copy answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                     }
-                    IconButton(onClick = onShare) {
-                        MIcon(Sym.Share, "Share answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-                    }
-                    IconButton(enabled = canModify, onClick = onRegenerate) {
-                        MIcon(Sym.Refresh, "Regenerate answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        IconButton(onClick = onCopy) {
+                            MIcon(Sym.ContentCopy, "Copy answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                        }
+                        IconButton(onClick = onShare) {
+                            MIcon(Sym.Share, "Share answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                        }
+                        if (onTryModel != null) {
+                            IconButton(enabled = canModify, onClick = onTryModel) {
+                                MIcon(Sym.FormatListBulleted, "Try model".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                            }
+                        }
+                        IconButton(enabled = canModify, onClick = onRegenerate) {
+                            MIcon(Sym.Refresh, "Regenerate answer".t, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                        }
                     }
                 }
             }

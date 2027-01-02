@@ -167,7 +167,7 @@ import java.util.Locale
 
 enum class Screen {
     None, Settings, Profiles, History, ClearData, Downloads, DownloadSettings, BatchDownload, LocalMedia, LocalVideos, Extensions, Passwords, Ai, SearchEngine, SecureDns, Proxy, Backup, Summary, Sync, SyncedTabs,
-    Saved, CustomiseMenu, QuickTile, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog,
+    Saved, CustomiseMenu, QuickTile, Gestures, AddPin, Appearance, Sites, Language, About, Updates, Changelog, Diagnostics,
 }
 
 @Composable
@@ -417,7 +417,7 @@ fun SettingsScreen(
                     }
                     SettingsCategory.TABS_SITES -> listOf(
                         "sec_tabs", "tabs_sleep", "tabs_sleep_info", "tabs_close_after", "tabs_preconnect", "tabs_keep_position", "tabs_recent_first",
-                        "sec_sites", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore", "sites_focus_timers",
+                        "sec_sites", "sites_data_saver", "sites_data_saver_mobile", "sites_js", "sites_zoom", "sites_autoplay", "sites_background_play", "sites_desktop", "sites_restore", "sites_focus_timers",
                     )
                     SettingsCategory.DOWNLOADS -> listOf(
                         "downloads_open", "downloads_settings_content",
@@ -427,7 +427,7 @@ fun SettingsScreen(
                         "sec_sync", "data_sync", "sec_backup", "data_backup",
                     )
                     SettingsCategory.ADVANCED_ABOUT -> listOf(
-                        "sec_adv", "adv_experimental", "adv_ua", "adv_debug", "adv_about_config",
+                        "sec_adv", "adv_experimental", "adv_ua", "adv_debug", "adv_diagnostics", "adv_about_config",
                         "sec_about", "adv_about",
                     )
                 }
@@ -678,7 +678,10 @@ fun SettingsScreen(
                                                     ClickRow(
                                                         title = "AI provider".t,
                                                         subtitle = when (p.id) {
-                                                            dev.vis.ark.browser.Ai.FREE -> "Free, no account · Kilo".t
+                                                            dev.vis.ark.browser.Ai.FREE -> {
+                                                                val kiloModel = Prefs.aiKiloModel.ifBlank { dev.vis.ark.browser.Ai.DEFAULT_KILO_MODEL }
+                                                                "${"Free, no account · Kilo".t} · $kiloModel"
+                                                            }
                                                             "aihorde" -> "${"Free · AI Horde".t} · $activeModel"
                                                             else -> "${p.name} · $activeModel" + if (!dev.vis.ark.browser.Ai.ready()) " · needs setup".t else ""
                                                         },
@@ -687,10 +690,19 @@ fun SettingsScreen(
                                                         modifier = Modifier.testTag("settings_ai_provider_row"),
                                                     ) { onOpen(Screen.Ai) }
                                                     ChoiceGroup(
+                                                        title = "AI reply language".t,
+                                                        options = listOf("Match question".t, "App language".t),
+                                                        selected = Prefs.aiReplyLanguage.coerceIn(0, 1),
+                                                        index = 3,
+                                                        count = aiRows,
+                                                        optionTagPrefix = "settings_ai_reply_lang",
+                                                        onSelect = { Prefs.aiReplyLanguage = it },
+                                                    )
+                                                    ChoiceGroup(
                                                         title = "Default summary mode".t,
                                                         options = listOf("Quick".t, "Balanced".t, "Deep".t),
                                                         selected = Prefs.summaryDepth.coerceIn(0, 2),
-                                                        index = 3,
+                                                        index = 4,
                                                         count = aiRows,
                                                         optionTagPrefix = "settings_summary_depth",
                                                         onSelect = { Prefs.summaryDepth = it },
@@ -698,7 +710,7 @@ fun SettingsScreen(
                                                     ToggleRow(
                                                         title = "Browse for me".t,
                                                         checked = Prefs.browseForMe,
-                                                        index = 4,
+                                                        index = 5,
                                                         count = aiRows,
                                                         subtitle = "A button in search that reads the top results and answers with sources".t,
                                                         modifier = Modifier.testTag("settings_browse_for_me_toggle"),
@@ -712,13 +724,13 @@ fun SettingsScreen(
                                                             title = "Default Browse for me mode".t,
                                                             options = listOf("Quick".t, "Balanced".t, "Deep".t),
                                                             selected = Prefs.browseDepth.coerceIn(0, 2),
-                                                            index = 5,
+                                                            index = 6,
                                                             count = aiRows,
                                                             optionTagPrefix = "settings_browse_depth",
                                                             onSelect = { Prefs.browseDepth = it },
                                                         )
                                                     }
-                                                    val pinchIdx = if (aiVis.showBrowseDepth) 6 else 5
+                                                    val pinchIdx = if (aiVis.showBrowseDepth) 7 else 6
                                                     ToggleRow(
                                                         title = "Pinch to summarize".t,
                                                         checked = Prefs.pinchToSummarize,
@@ -994,23 +1006,60 @@ fun SettingsScreen(
                             }
 
                             item(key = "sec_sites") { SectionLabel("Sites".t) }
-                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, 0, 7, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
-                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, 1, 7, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
-                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = 2, count = 7, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
+                            val dsOffset = if (Prefs.dataSaver) 2 else 1
+                            val siteRows = 7 + dsOffset
+                            item(key = "sites_data_saver") {
+                                ToggleRow(
+                                    title = "Data saver".t,
+                                    checked = Prefs.dataSaver,
+                                    index = 0,
+                                    count = siteRows,
+                                    subtitle = "Block images and autoplay to save data and load faster on slow networks".t,
+                                    modifier = Modifier.testTag("settings_data_saver_toggle").settingsPulseHighlight("sites_data_saver"),
+                                ) { on ->
+                                    Prefs.dataSaver = on
+                                    dev.vis.ark.net.DataSaver.sync()
+                                }
+                            }
+                            if (Prefs.dataSaver) {
+                                item(key = "sites_data_saver_mobile") {
+                                    val metered = dev.vis.ark.net.DataSaver.isMetered.value
+                                    val sub = if (Prefs.dataSaverMobileOnly) {
+                                        if (metered) "Pause Data saver automatically on Wi‑Fi or unmetered networks · Active now".t
+                                        else "Pause Data saver automatically on Wi‑Fi or unmetered networks · Paused on Wi‑Fi".t
+                                    } else {
+                                        "Pause Data saver automatically on Wi‑Fi or unmetered networks".t
+                                    }
+                                    ToggleRow(
+                                        title = "Only on mobile data".t,
+                                        checked = Prefs.dataSaverMobileOnly,
+                                        index = 1,
+                                        count = siteRows,
+                                        subtitle = sub,
+                                        modifier = Modifier.testTag("settings_data_saver_mobile_toggle").settingsPulseHighlight("sites_data_saver_mobile"),
+                                    ) { on ->
+                                        Prefs.dataSaverMobileOnly = on
+                                        dev.vis.ark.net.DataSaver.sync()
+                                    }
+                                }
+                            }
+                            item(key = "sites_js") { ToggleRow("JavaScript".t, Prefs.javascript, dsOffset, siteRows, modifier = Modifier.settingsPulseHighlight("sites_js")) { Prefs.javascript = it; apply() } }
+                            item(key = "sites_zoom") { ToggleRow("Always allow zoom".t, Prefs.forceZoom, dsOffset + 1, siteRows, "Pinch-zoom even when a site blocks it".t, modifier = Modifier.settingsPulseHighlight("sites_zoom")) { Prefs.forceZoom = it; apply() } }
+                            item(key = "sites_autoplay") { ChoiceGroup("Autoplay".t, listOf("Allow".t, "No sound".t, "Block".t), Prefs.autoplay, index = dsOffset + 2, count = siteRows, modifier = Modifier.settingsPulseHighlight("sites_autoplay")) { Prefs.autoplay = it } }
                             item(key = "sites_background_play") {
                                 ToggleRow(
                                     title = "Background playback".t,
                                     checked = Prefs.backgroundPlay,
-                                    index = 3,
-                                    count = 7,
+                                    index = dsOffset + 3,
+                                    count = siteRows,
                                     subtitle = "Keep video and audio playing when switching tabs, locking the screen, or leaving Ark".t,
                                     modifier = Modifier.testTag("settings_background_play_toggle").settingsPulseHighlight("sites_background_play"),
                                 ) { Prefs.backgroundPlay = it; Browser.applyBackgroundPlay() }
                             }
-                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, 4, 7, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
+                            item(key = "sites_desktop") { ToggleRow("Desktop site by default".t, Prefs.desktopDefault, dsOffset + 4, siteRows, modifier = Modifier.settingsPulseHighlight("sites_desktop")) { Prefs.desktopDefault = it } }
                             item(key = "sites_restore") {
                                 ToggleRow(
-                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, 5, 7,
+                                    "Restore tabs on launch".t, Prefs.restoreTabs && !Prefs.forget, dsOffset + 5, siteRows,
                                     if (Prefs.forget) "Off while Forget everything when closed is on".t else null, enabled = !Prefs.forget,
                                     modifier = Modifier.settingsPulseHighlight("sites_restore"),
                                 ) { Prefs.restoreTabs = it }
@@ -1027,8 +1076,8 @@ fun SettingsScreen(
                                 ClickRow(
                                     "Focus timer".t,
                                     sub,
-                                    6,
-                                    7,
+                                    dsOffset + 6,
+                                    siteRows,
                                     modifier = Modifier.testTag("settings_focus_timers_row").settingsPulseHighlight("sites_focus_timers"),
                                 ) { focusTimersDialog = true }
                             }
@@ -1159,18 +1208,27 @@ fun SettingsScreen(
                             item(key = "sec_adv") { SectionLabel("Advanced".t) }
                             item(key = "adv_experimental") {
                                 ToggleRow(
-                                    "Experimental web features".t, Prefs.experimentalWeb, 0, 4,
+                                    "Experimental web features".t, Prefs.experimentalWeb, 0, 5,
                                     "WebGPU, CSS masonry, cross-page view transitions and Web MIDI before Firefox ships them on Android. Restart Ark after changing.".t,
                                     modifier = Modifier.settingsPulseHighlight("adv_experimental"),
                                 ) { Prefs.experimentalWeb = it; apply() }
                             }
                             item(key = "adv_ua") {
-                                ToggleRow("Show Ark in user agent".t, Prefs.uaArk, 1, 4, "Websites see “Ark/%s” after Firefox. Turn off if a site misbehaves.".t(dev.vis.ark.BuildConfig.VERSION_NAME), modifier = Modifier.settingsPulseHighlight("adv_ua")) {
+                                ToggleRow("Show Ark in user agent".t, Prefs.uaArk, 1, 5, "Websites see “Ark/%s” after Firefox. Turn off if a site misbehaves.".t(dev.vis.ark.BuildConfig.VERSION_NAME), modifier = Modifier.settingsPulseHighlight("adv_ua")) {
                                     Prefs.uaArk = it; Browser.applyUserAgent()
                                 }
                             }
-                            item(key = "adv_debug") { ToggleRow("Remote debugging".t, Prefs.remoteDebugging, 2, 4, "Debug pages from desktop Firefox via USB".t, modifier = Modifier.settingsPulseHighlight("adv_debug")) { Prefs.remoteDebugging = it; apply() } }
-                            item(key = "adv_about_config") { ClickRow("about:config", "Every Gecko preference, for experts".t, 3, 4, modifier = Modifier.settingsPulseHighlight("adv_about_config")) { Browser.newTab("about:config"); onCloseAll() } }
+                            item(key = "adv_debug") { ToggleRow("Remote debugging".t, Prefs.remoteDebugging, 2, 5, "Debug pages from desktop Firefox via USB".t, modifier = Modifier.settingsPulseHighlight("adv_debug")) { Prefs.remoteDebugging = it; apply() } }
+                            item(key = "adv_diagnostics") {
+                                ClickRow(
+                                    "Processes & speed".t,
+                                    "Memory use, awake tabs and page load timing".t,
+                                    3,
+                                    5,
+                                    modifier = Modifier.testTag("settings_diagnostics_row").settingsPulseHighlight("adv_diagnostics"),
+                                ) { onOpen(Screen.Diagnostics) }
+                            }
+                            item(key = "adv_about_config") { ClickRow("about:config", "Every Gecko preference, for experts".t, 4, 5, modifier = Modifier.settingsPulseHighlight("adv_about_config")) { Browser.newTab("about:config"); onCloseAll() } }
 
                             item(key = "sec_about") { SectionLabel("About".t) }
                             item(key = "adv_about") {
@@ -1280,7 +1338,9 @@ fun AiProviderScreen(onBack: () -> Unit) {
     val p = Ai.providers.firstOrNull { it.id == id } ?: Ai.providers[0]
     val isFreeProvider = id == Ai.FREE || id == "aihorde"
     var key by rememberSaveable(id) { mutableStateOf(dev.vis.ark.data.Secrets.get(Ai.keyName(id))) }
-    var model by rememberSaveable(id) { mutableStateOf(if (id == Prefs.aiProvider && id != Ai.FREE) Prefs.aiModel else "") }
+    var model by rememberSaveable(id) {
+        mutableStateOf(Prefs.modelForProvider(id))
+    }
     var base by rememberSaveable { mutableStateOf(Prefs.aiBaseUrl) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     // The result of the last check, and the model list, belong to what was typed when they ran.
@@ -1298,13 +1358,14 @@ fun AiProviderScreen(onBack: () -> Unit) {
         else -> key.isNotBlank()
     }
     val save = {
-        Prefs.aiProvider = id; Prefs.aiModel = if (id == Ai.FREE) "" else model; Prefs.aiBaseUrl = base
+        Prefs.selectAiProvider(id, model)
+        Prefs.aiBaseUrl = base
         if (id != Ai.FREE) dev.vis.ark.data.Secrets.put(Ai.keyName(id), key)
         Browser.host?.snack("AI provider saved".t)
         onBack()
     }
     FullScreen("AI provider".t, onBack, actions = {
-        TextButton(enabled = ok, onClick = save, modifier = Modifier.testTag("ai_provider_top_save_button")) { Text("Save".t) }
+        TextButton(enabled = ok, onClick = save, modifier = Modifier.testTag("ai_provider_top_save_button")) { Text("Save".t, maxLines = 1, softWrap = false) }
     }) {
         Column(
             Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
@@ -1344,7 +1405,6 @@ fun AiProviderScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            if (id != Ai.FREE) {
             SectionLabel(
                 when {
                     id == "custom" -> "Server".t
@@ -1357,7 +1417,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 placeholder = { Text("https://my-server/v1") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("ai_base_url_input"),
                 keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, imeAction = ImeAction.Next),
             )
-            OutlinedTextField(
+            if (id != Ai.FREE) OutlinedTextField(
                 key, { key = it.trim() }, singleLine = true, shape = RoundedCornerShape(16.dp),
                 label = { Text(if (p.needsKey) "API key".t else "API key (optional)".t) },
                 placeholder = { Text(p.keyHint) }, modifier = Modifier.fillMaxWidth().testTag("ai_key_input"),
@@ -1381,6 +1441,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                     placeholder = {
                         Text(
                             when {
+                                id == Ai.FREE -> "Auto (kilo-auto/free)".t
                                 id == "aihorde" -> "Auto (fastest online worker)".t
                                 p.defaultModel.isNotBlank() -> p.defaultModel
                                 else -> "model name".t
@@ -1396,6 +1457,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                             when {
                                 modelsError != null -> modelsError!!
                                 models != null -> "%s models · type to filter".t(models!!.size)
+                                id == Ai.FREE -> "Leave empty for kilo-auto/free, or tap Find models".t
                                 id == "aihorde" -> "Leave empty to auto-pick an online model, or tap Find models".t
                                 p.defaultModel.isNotBlank() -> "Leave empty for %s".t(p.defaultModel)
                                 else -> "The model's name on your server".t
@@ -1433,8 +1495,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                                 .onFailure { modelsError = "Couldn't load models: %s".t(it.message ?: it.javaClass.simpleName) }
                         }
                     },
-                ) { MIcon(Sym.FormatListBulleted, null); Spacer(Modifier.width(8.dp)); Text(if (loadingModels) "Loading…".t else "Find models".t) }
-            }
+                ) { MIcon(Sym.FormatListBulleted, null); Spacer(Modifier.width(8.dp)); Text(if (loadingModels) "Loading…".t else "Find models".t, maxLines = 1, softWrap = false) }
             }
             SectionLabel("Reading behaviour".t)
             ToggleRow(
@@ -1474,14 +1535,14 @@ fun AiProviderScreen(onBack: () -> Unit) {
                             checking = true
                             scope.launch { val r = Ai.check(setup); check = r; checking = false }
                         },
-                    ) { Text("Check".t) }
+                    ) { Text("Check".t, maxLines = 1, softWrap = false) }
                 }
             }
             androidx.compose.material3.Button(
                 enabled = ok,
                 onClick = save,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp).heightIn(min = 52.dp).testTag("ai_provider_save_button"),
-            ) { Text("Save".t) }
+            ) { Text("Save".t, maxLines = 1, softWrap = false) }
         }
     }
 }

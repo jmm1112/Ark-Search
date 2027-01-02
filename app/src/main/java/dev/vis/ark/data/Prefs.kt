@@ -248,6 +248,8 @@ object Prefs {
     var javascript by Pref("javascript", true)
     var forceZoom by Pref("forceZoom", true)
     var autoplay by Pref("autoplay", 0)            // 0 allow all, 1 block audible, 2 block all
+    var dataSaver by Pref("dataSaver", false)      // blocks images & autoplay to save data and speed up pages
+    var dataSaverMobileOnly by Pref("dataSaverMobileOnly", true) // apply Data Saver only on metered / mobile networks
     var backgroundPlay by Pref("backgroundPlay", true) // keep audio and video playing in background tabs, locked screen, or other apps
     var desktopDefault by Pref("desktopDefault", false)
     var fontScale by Pref("fontScale", 1f)
@@ -270,8 +272,50 @@ object Prefs {
     var summaryDepth by Pref("summaryDepth", 1)     // 0 Quick, 1 Balanced, 2 Deep
     var browseDepth by Pref("browseDepth", 1)       // 0 Quick, 1 Balanced, 2 Deep
     var aiProvider by Pref("aiProvider", "kilo") // see Ai.providers
+    var aiKiloModel by Pref("aiKiloModel", "")     // "" = kilo-auto/free, otherwise a user-selected free Kilo model
+    var aiReplyLanguage by Pref("aiReplyLanguage", 0) // 0 = match question / page, 1 = app language
     var aiModel by Pref("aiModel", "")              // blank: the provider's default model
+    var aiProviderModels by Pref("aiProviderModels", "") // JSON map of providerId -> saved model override
     var aiBaseUrl by Pref("aiBaseUrl", "")          // "Other (OpenAI-compatible)" endpoint
+
+    fun modelForProvider(providerId: String): String {
+        if (providerId == "kilo") return aiKiloModel
+        val saved = runCatching {
+            if (aiProviderModels.isBlank()) ""
+            else org.json.JSONObject(aiProviderModels).optString(providerId, "").trim()
+        }.getOrDefault("")
+        return saved.ifBlank { if (providerId == aiProvider) aiModel else "" }
+    }
+
+    fun setModelForProvider(providerId: String, model: String) {
+        val clean = model.trim()
+        if (providerId == "kilo") {
+            aiKiloModel = clean
+            return
+        }
+        val obj = runCatching {
+            if (aiProviderModels.isBlank()) org.json.JSONObject() else org.json.JSONObject(aiProviderModels)
+        }.getOrDefault(org.json.JSONObject())
+        if (clean.isBlank()) obj.remove(providerId) else obj.put(providerId, clean)
+        aiProviderModels = if (obj.length() == 0) "" else obj.toString()
+        if (providerId == aiProvider) aiModel = clean
+    }
+
+    /** Switches the active AI provider while preserving the previous provider's legacy [aiModel] entry. */
+    fun selectAiProvider(providerId: String, model: String) {
+        val previous = aiProvider
+        if (previous != providerId && previous != "kilo") {
+            val prevSaved = runCatching {
+                if (aiProviderModels.isBlank()) ""
+                else org.json.JSONObject(aiProviderModels).optString(previous, "").trim()
+            }.getOrDefault("")
+            if (prevSaved.isBlank() && aiModel.isNotBlank()) {
+                setModelForProvider(previous, aiModel)
+            }
+        }
+        aiProvider = providerId
+        setModelForProvider(providerId, model)
+    }
     var browseForMe by Pref("browseForMe", true)    // "Browse for me" button in the search sheet
     var pinchToSummarize by Pref("pinchToSummarize", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_PINCH_TO_SUMMARIZE) // two-finger pinch-in gesture on webpages opens Summarize
     var agentEnabled by Pref("agentEnabled", dev.vis.ark.security.AiSettingsPolicy.DEFAULT_AGENT_ENABLED) // voice & page automation assistant
@@ -816,6 +860,7 @@ object Prefs {
                 if (restyleChanged) dev.vis.ark.browser.Restyler.changed()
                 dev.vis.ark.browser.Engine.applySettings()
                 dev.vis.ark.browser.Engine.pushMediaConfig()
+                runCatching { dev.vis.ark.net.DataSaver.sync() }
             }
             if (backgroundPlayChanged) {
                 runCatching { dev.vis.ark.browser.Browser.applyBackgroundPlay() }

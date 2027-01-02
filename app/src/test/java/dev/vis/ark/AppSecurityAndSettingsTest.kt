@@ -1558,7 +1558,7 @@ class AppSecurityAndSettingsTest {
 
         val kiloAnon = dev.vis.ark.browser.Ai.Setup("kilo", "", "", "")
         assertEquals("https://api.kilo.ai/api/gateway/chat/completions", dev.vis.ark.browser.Ai.base(kiloAnon))
-        assertNull(dev.vis.ark.browser.Ai.modelsUrl(kiloAnon))
+        assertEquals(dev.vis.ark.browser.Ai.KILO_MODELS_URL, dev.vis.ark.browser.Ai.modelsUrl(kiloAnon))
         assertTrue(kiloAnon.free)
         assertTrue(kiloAnon.kiloFree)
         assertFalse(dev.vis.ark.browser.Ai.openAiHeaders(kiloAnon).containsKey("Authorization"))

@@ -261,6 +261,7 @@ fun ArkRoot(activity: MainActivity) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var lastSheet by remember { mutableStateOf<Sheet?>(null) }
     var voiceRequest by remember { mutableStateOf<VoiceSearchRequest?>(null) }
+    var previewRequest by remember { mutableStateOf<PreviewRequest?>(null) }
     var lastVoiceRequest by remember { mutableStateOf<VoiceSearchRequest?>(null) }
     var browseLightboxOpen by remember { mutableStateOf(false) }
     var browseThumbCapture by remember { mutableStateOf<Pair<Long, suspend () -> Bitmap?>?>(null) }
@@ -320,6 +321,7 @@ fun ArkRoot(activity: MainActivity) {
             customizing = null
             voiceRequest = null
             sheet = null
+            previewRequest = null
         } else {
             privateAuthCancelled = false
         }
@@ -364,6 +366,7 @@ fun ArkRoot(activity: MainActivity) {
         if (handover) {
             dev.vis.ark.browser.AgentRunner.cancelAll()
             sheet = null
+            previewRequest = null
             switcher = false
             finding = false
             voiceRequest = null
@@ -1728,13 +1731,26 @@ fun ArkRoot(activity: MainActivity) {
             }
         }
 
-        // ---- Long-press context menu
+        // ---- Long-press context menu & swipe-down link preview
         val ctxReq = if (handover) null else Browser.prompts.firstOrNull() as? Req.Context
         var lastCtx by remember { mutableStateOf<Req.Context?>(null) }
         if (ctxReq != null) lastCtx = ctxReq
         ArcSheet(ctxReq != null, onDismiss = { ctxReq?.let { Browser.pop(it) } }) {
-            lastCtx?.let { r -> ContextMenuContent(r.tab, r.el, onDone = { Browser.pop(r) }) }
+            lastCtx?.let { r ->
+                ContextMenuContent(
+                    tab = r.tab,
+                    el = r.el,
+                    onDone = { Browser.pop(r) },
+                    onPreview = { url ->
+                        previewRequest = PreviewRequest(url = url, private = r.tab.private, parent = r.tab)
+                    },
+                )
+            }
         }
+        LinkPreviewSheet(
+            request = if (handover || privateTabLocked) null else previewRequest,
+            onDismiss = { previewRequest = null },
+        )
 
         // ---- Smart pre-download confirmation sheet
         val dlPrompt = Downloads.pendingPrompt.value
@@ -2161,6 +2177,7 @@ fun ArkRoot(activity: MainActivity) {
                             clearScreens()
                         },
                     )
+                    Screen.Diagnostics -> DiagnosticsScreen(onBack = ::popScreen)
                 }
             }
         }

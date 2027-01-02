@@ -192,6 +192,9 @@
   let mseReg = null;
   let bgPlayEnabled = true;
   let bgPlayReg = null;
+  let dataSaverActive = false;
+  let dataSaverAllowHosts = new Set();
+  let dataSaverPrivateAllowHosts = new Set();
   const tabMetaCache = new Map(); // tabId -> { url, incognito, ts }
   const reqReferers = new Map();  // requestId -> { referer, origin }
   const recentSent = new Map();   // "tabId|url" -> ts
@@ -337,7 +340,27 @@
     return { mime, size: effectiveSize, dispositionName, acceptRanges: acceptRanges || fullRangeSize > 0 };
   };
 
+  const hostOfUrl = (u) => {
+    try { return new URL(String(u || "")).hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, ""); } catch (_) { return ""; }
+  };
+
   try {
+    if (browser.webRequest && browser.webRequest.onBeforeRequest) {
+      browser.webRequest.onBeforeRequest.addListener((d) => {
+        if (!dataSaverActive || d.tabId < 0) return {};
+        const url = String(d.url || "");
+        if (!/^https?:/i.test(url)) return {};
+        const docHost = hostOfUrl(d.documentUrl || d.originUrl || "");
+        const cachedTab = tabMetaCache.get(d.tabId);
+        const tabHost = cachedTab ? hostOfUrl(cachedTab.url) : "";
+        const isIncognito = cachedTab ? !!cachedTab.incognito : !!d.incognito;
+        const allowSet = isIncognito ? dataSaverPrivateAllowHosts : dataSaverAllowHosts;
+        if ((docHost && allowSet.has(docHost)) || (tabHost && allowSet.has(tabHost))) {
+          return {};
+        }
+        return { cancel: true };
+      }, { urls: ["<all_urls>"], types: ["image", "imageset"] }, ["blocking"]);
+    }
     if (browser.webRequest && browser.webRequest.onBeforeSendHeaders) {
       browser.webRequest.onBeforeSendHeaders.addListener((d) => {
         if (!snifferEnabled || d.tabId < 0) return;
@@ -401,6 +424,15 @@
               if (k.startsWith(prefix)) recentSent.delete(k);
             }
           }
+        }
+      });
+    }
+    if (browser.tabs && browser.tabs.onRemoved) {
+      browser.tabs.onRemoved.addListener((tabId) => {
+        tabMetaCache.delete(tabId);
+        const prefix = tabId + "|";
+        for (const k of recentSent.keys()) {
+          if (k.startsWith(prefix)) recentSent.delete(k);
         }
       });
     }
@@ -501,6 +533,14 @@
         bgPlayEnabled = nextBgPlay;
         syncMseScript();
         syncBgPlayScript(bgChanged);
+        return;
+      }
+      if (m.type === "dataSaver") {
+        dataSaverActive = !!m.active;
+        const arr = Array.isArray(m.allowedHosts) ? m.allowedHosts : [];
+        const privArr = Array.isArray(m.privateAllowedHosts) ? m.privateAllowedHosts : [];
+        dataSaverAllowHosts = new Set(arr.map(h => String(h || "").toLowerCase().replace(/^www\./, "").replace(/\.$/, "")).filter(Boolean));
+        dataSaverPrivateAllowHosts = new Set(privArr.map(h => String(h || "").toLowerCase().replace(/^www\./, "").replace(/\.$/, "")).filter(Boolean));
         return;
       }
       if (m.type === "exportCookies") { exportCookiesFor(port, m); return; }

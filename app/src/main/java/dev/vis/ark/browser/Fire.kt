@@ -144,6 +144,7 @@ object Fire {
             if (wantSites.isNotEmpty()) ask(port)
             Engine.pushCurtain()
             Engine.pushMediaConfig()
+            dev.vis.ark.net.DataSaver.sync()
             Restyler.push()
         }
     }

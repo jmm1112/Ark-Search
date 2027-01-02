@@ -121,6 +121,8 @@ fun BrowseForMeScreen(
     var editingText by rememberSaveable(query, isPrivate) { mutableStateOf("") }
     var pendingEditConfirm by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var modelPickerOpen by remember { mutableStateOf(false) }
+    var modelPickerTargetTurnId by remember { mutableStateOf<Long?>(null) }
 
     val consented = AiSettingsPolicy.isAiEnabled(Prefs.aiSummary, Prefs.aiHidden)
     val showToggle = AiSettingsPolicy.canShowSearchAiToggle(Prefs.aiSummary, Prefs.browseForMe, Prefs.aiHidden)
@@ -147,7 +149,12 @@ fun BrowseForMeScreen(
             pendingEditConfirm = null
             return@LaunchedEffect
         }
-        job.ensureRun(force = retryTick > 0)
+        if (retryTick > 0) {
+            retryTick = 0
+            job.ensureRun(force = true)
+        } else {
+            job.ensureRun(force = false)
+        }
     }
 
     LaunchedEffect(job.turns.size, job.streamingVersion) {
@@ -207,7 +214,7 @@ fun BrowseForMeScreen(
     }
 
     val brief = job.brief.value
-    val shownBrief = brief ?: if (job.running.value) job.streamingBrief.value else null
+    val shownBrief = if (job.running.value) job.streamingBrief.value else brief
     val err = job.error.value
     val briefReady = consented && brief != null && !job.running.value && err == null
     val readCount = job.sources.count { it.status.value == BrowseForMe.Status.Read }
@@ -353,6 +360,8 @@ fun BrowseForMeScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = badgeFg,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -363,7 +372,7 @@ fun BrowseForMeScreen(
                         onClick = { confirmReset = true },
                         modifier = Modifier.testTag("browse_new_conversation"),
                     ) {
-                        Text("New chat".t)
+                        Text("New chat".t, maxLines = 1, softWrap = false)
                     }
                 }
                 if (consented && !job.running.value) {
@@ -448,13 +457,21 @@ fun BrowseForMeScreen(
 
                     item(key = "browse_thinking_top") {
                         val depth = job.activeDepth
-                        val thinkingTrace = brief?.thinkingText?.ifBlank { job.streamingThinking.value }
-                            ?: job.streamingThinking.value
-                        val thinkingSec = brief?.thinkingElapsedSec?.takeIf { it > 0 }
-                            ?: job.streamingThinkingElapsedSec.intValue
-                        val waitingFirstChunk = err == null && shownBrief == null
+                        val thinkingTrace = if (job.running.value) {
+                            job.streamingThinking.value
+                        } else {
+                            brief?.thinkingText?.ifBlank { job.streamingThinking.value }
+                                ?: job.streamingThinking.value
+                        }
+                        val thinkingSec = if (job.running.value) {
+                            job.streamingThinkingElapsedSec.intValue
+                        } else {
+                            brief?.thinkingElapsedSec?.takeIf { it > 0 }
+                                ?: job.streamingThinkingElapsedSec.intValue
+                        }
+                        val waitingFirstChunk = err == null && job.running.value && shownBrief == null
                         val isThinkingNow = err == null && job.running.value && shownBrief == null && thinkingTrace.isNotBlank()
-                        val isWritingNow = err == null && job.running.value && brief == null && shownBrief != null
+                        val isWritingNow = err == null && job.running.value && shownBrief != null
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (thinkingTrace.isNotBlank()) {
@@ -467,11 +484,12 @@ fun BrowseForMeScreen(
                                 }
                             }
                             if (err == null && (waitingFirstChunk || isWritingNow)) {
-                                val depthMsg = when {
-                                    waitingFirstChunk && readCount == 0 -> job.step.value
-                                    depth == AiSummary.SummaryDepth.Quick -> "Building quick brief…".t
-                                    depth == AiSummary.SummaryDepth.Balanced -> "Writing editorial brief…".t
-                                    else -> "Building deep dive…".t
+                                val depthMsg = job.step.value.ifBlank {
+                                    when (depth) {
+                                        AiSummary.SummaryDepth.Quick -> "Building quick brief…".t
+                                        AiSummary.SummaryDepth.Balanced -> "Writing editorial brief…".t
+                                        AiSummary.SummaryDepth.Deep -> "Building deep dive…".t
+                                    }
                                 }
                                 if (!isThinkingNow) {
                                     Surface(
@@ -511,7 +529,7 @@ fun BrowseForMeScreen(
                                         Surface(shape = RoundedCornerShape(22.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(currentErr, style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer, modifier = Modifier.weight(1f))
-                                                TextButton(onClick = ::retryBrief) { Text("Retry".t) }
+                                                TextButton(onClick = ::retryBrief) { Text("Retry".t, maxLines = 1, softWrap = false) }
                                             }
                                         }
                                     }
@@ -660,16 +678,27 @@ fun BrowseForMeScreen(
                                         Spacer(Modifier.width(6.dp))
                                         Text("Retry".t, maxLines = 1, softWrap = false)
                                     }
+                                    if (consented && (brief != null || job.sources.isNotEmpty())) {
+                                        FilledTonalButton(
+                                            onClick = { modelPickerTargetTurnId = null; modelPickerOpen = true },
+                                            contentPadding = actionPadding,
+                                            modifier = Modifier.testTag("browse_try_model_button"),
+                                        ) {
+                                            MIcon(Sym.FormatListBulleted, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Try model".t, maxLines = 1, softWrap = false)
+                                        }
+                                    }
                                 }
                             }
                             Text(
                                 when {
                                     isPrivate && brief != null ->
-                                        "Private brief (%s): pages read without cookies, zero history or disk cache saved, links open in private tabs.".t(job.model.value)
+                                        "Private brief (%s): pages read without cookies, zero history or disk cache saved, links open in private tabs.".t(job.model.value.ifBlank { Ai.provider.name })
                                     isPrivate ->
                                         "Private mode: pages are read without cookies and nothing is saved to history or disk.".t
                                     brief != null ->
-                                        "Written by AI (%s) from the sources above. AI can make mistakes — check the sources.".t(job.model.value) +
+                                        "Written by AI (%s) from the sources above. AI can make mistakes — check the sources.".t(job.model.value.ifBlank { Ai.provider.name }) +
                                             (if (Ai.isFree) " " + "The free service may log what it's sent and use it to improve its AI.".t else "")
                                     else ->
                                         "Pages are read without your cookies or sign-ins.".t
@@ -738,17 +767,18 @@ fun BrowseForMeScreen(
 
                     // Chronological follow-up thread (inline edit, copy, share, stop, regenerate, clickable [n] citations)
                     itemsIndexed(job.turns, key = { _, t -> "bturn_${t.id}" }) { idx, turn ->
+                        val canModifyTurns = consented && !job.isGenerating && !job.running.value && brief != null
                         if (turn.role == SummaryChat.Role.User) {
                             val isEditingThis = editingTurnId == turn.id
                             val hasSubsequent = idx < job.turns.lastIndex
                             EditorialUserMessageBubble(
                                 turn = turn,
-                                canEdit = consented && !job.isGenerating,
+                                canEdit = canModifyTurns,
                                 isEditing = isEditingThis,
                                 editingText = editingText,
                                 onEditingTextChange = { editingText = it },
                                 onStartEdit = {
-                                    if (consented && !job.isGenerating) {
+                                    if (canModifyTurns) {
                                         editingTurnId = turn.id
                                         editingText = turn.text
                                     }
@@ -756,7 +786,7 @@ fun BrowseForMeScreen(
                                 onCancelEdit = { editingTurnId = null },
                                 onSaveEdit = {
                                     val cleaned = editingText.trim()
-                                    if (cleaned.isEmpty() || !consented) return@EditorialUserMessageBubble
+                                    if (cleaned.isEmpty() || !canModifyTurns) return@EditorialUserMessageBubble
                                     if (hasSubsequent) {
                                         pendingEditConfirm = turn.id to cleaned
                                     } else {
@@ -769,10 +799,14 @@ fun BrowseForMeScreen(
                         } else {
                             EditorialAssistantMessageCard(
                                 turn = turn,
-                                canModify = consented && !job.isGenerating,
+                                canModify = canModifyTurns,
                                 onCopy = { copyText("Answer".t, turn.text) },
                                 onShare = { shareAnswerText(turn.text) },
                                 onRegenerate = { job.regenerateAssistant(turn.id) },
+                                onTryModel = {
+                                    modelPickerTargetTurnId = turn.id
+                                    modelPickerOpen = true
+                                },
                                 onCitationClick = ::openCitation,
                             )
                         }
@@ -845,4 +879,22 @@ fun BrowseForMeScreen(
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel".t) } },
         )
     }
+    val targetTurnModel = modelPickerTargetTurnId?.let { tid -> job.turns.firstOrNull { it.id == tid }?.model }.orEmpty()
+    AiModelPickerSheet(
+        visible = modelPickerOpen,
+        currentModelLabel = if (modelPickerTargetTurnId != null) targetTurnModel else job.model.value,
+        onDismiss = {
+            modelPickerOpen = false
+            modelPickerTargetTurnId = null
+        },
+        onSelect = { modelId ->
+            val targetTid = modelPickerTargetTurnId
+            if (targetTid != null) {
+                job.regenerateAssistant(targetTid, modelOverride = modelId)
+            } else {
+                job.regenerateWithModel(modelId)
+            }
+            modelPickerTargetTurnId = null
+        },
+    )
 }

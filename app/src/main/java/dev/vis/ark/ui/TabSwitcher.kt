@@ -1205,6 +1205,30 @@ fun TabSwitcher(
                                     },
                                 )
                             }
+                            val sleepableCount = Browser.sleepableOtherTabs().size
+                            if (sleepableCount > 0) {
+                                androidx.compose.material3.HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    color = cs.outlineVariant.copy(alpha = 0.5f),
+                                )
+                                PopupViewRow(
+                                    label = "Sleep other tabs (%s)".t(sleepableCount),
+                                    icon = Sym.Bedtime,
+                                    selected = false,
+                                    modifier = Modifier.testTag("switcher_sleep_others_button"),
+                                    onClick = {
+                                        viewMenuOpen = false
+                                        val n = Browser.sleepOthers()
+                                        Browser.host?.snack(
+                                            when (n) {
+                                                0 -> "No other tabs can sleep right now".t
+                                                1 -> "Put 1 tab to sleep".t
+                                                else -> "Put %s tabs to sleep".t(n)
+                                            },
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }

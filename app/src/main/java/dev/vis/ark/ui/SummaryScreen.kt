@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vis.ark.browser.Ai
 import dev.vis.ark.browser.AiSummary
@@ -108,6 +109,8 @@ fun SummaryScreen(
     var pendingEditConfirm by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
     var inspectedPhoto by remember { mutableStateOf<EditorialLightboxPayload?>(null) }
+    var modelPickerOpen by remember { mutableStateOf(false) }
+    var modelPickerTargetTurnId by remember { mutableStateOf<Long?>(null) }
 
     val listState = rememberLazyListState()
     val nearBottom by remember {
@@ -151,7 +154,7 @@ fun SummaryScreen(
         val a = session.aiSummary
         val body = if (a != null) {
             buildString {
-                if (a.tldr.isNotBlank()) appendLine(a.tldr.replace("==", ""))
+                if (a.tldr.isNotBlank()) appendLine(a.tldr.replace("==", "").replace("**", ""))
                 if (a.sections.isNotEmpty()) {
                     a.sections.forEach { sec ->
                         appendLine()
@@ -221,6 +224,8 @@ fun SummaryScreen(
                     "Summarise".t,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                 )
                 if (session.turns.isNotEmpty()) {
@@ -228,7 +233,7 @@ fun SummaryScreen(
                         onClick = { confirmReset = true },
                         modifier = Modifier.testTag("summary_new_conversation"),
                     ) {
-                        Text("New chat".t)
+                        Text("New chat".t, maxLines = 1, softWrap = false)
                     }
                 }
                 if (!isPrivate) {
@@ -246,7 +251,7 @@ fun SummaryScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 val ex = session.extracted
-                val activeAi = session.aiSummary ?: if (session.aiLoading) session.aiStreamingResult else null
+                val activeAi = if (session.aiLoading) session.aiStreamingResult else session.aiSummary
 
                 // Editorial Hero Banner (with live extracted hero photo in normal tabs, typographic in private tabs)
                 item(key = "hero_header") {
@@ -341,15 +346,23 @@ fun SummaryScreen(
 
                             // Pinned top thinking pill + live writing progress bar (stays fixed at top above streaming cards)
                             item(key = "summary_thinking_top") {
-                                val a = session.aiSummary ?: if (session.aiLoading) session.aiStreamingResult else null
+                                val a = if (session.aiLoading) session.aiStreamingResult else session.aiSummary
                                 val depth = session.activeDepth
-                                val thinkingTrace = session.aiSummary?.thinkingText?.ifBlank { session.aiThinkingText }
-                                    ?: session.aiThinkingText
-                                val thinkingSec = session.aiSummary?.thinkingElapsedSec?.takeIf { it > 0 }
-                                    ?: session.aiThinkingElapsedSec
+                                val thinkingTrace = if (session.aiLoading) {
+                                    session.aiThinkingText
+                                } else {
+                                    session.aiSummary?.thinkingText?.ifBlank { session.aiThinkingText }
+                                        ?: session.aiThinkingText
+                                }
+                                val thinkingSec = if (session.aiLoading) {
+                                    session.aiThinkingElapsedSec
+                                } else {
+                                    session.aiSummary?.thinkingElapsedSec?.takeIf { it > 0 }
+                                        ?: session.aiThinkingElapsedSec
+                                }
                                 val waitingFirstChunk = session.aiLoading && a == null
                                 val isThinkingNow = session.aiLoading && a == null && thinkingTrace.isNotBlank()
-                                val isWritingNow = session.aiLoading && session.aiSummary == null && a != null
+                                val isWritingNow = session.aiLoading && a != null
 
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (thinkingTrace.isNotBlank()) {
@@ -395,7 +408,7 @@ fun SummaryScreen(
 
                         // Structured Editorial AI Brief OR upgraded On-Device Fallback
                         item(key = "initial_summary") {
-                            val a = session.aiSummary ?: if (session.aiLoading) session.aiStreamingResult else null
+                            val a = if (session.aiLoading) session.aiStreamingResult else session.aiSummary
                             val waitingFirstChunk = aiAllowed && session.aiLoading && a == null
                             AnimatedContent(
                                 targetState = Triple(aiAllowed, session.activeDepth, waitingFirstChunk),
@@ -422,7 +435,7 @@ fun SummaryScreen(
                                             Surface(shape = RoundedCornerShape(20.dp), color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Text(err, style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, modifier = Modifier.weight(1f))
-                                                    TextButton(onClick = { SummaryChat.ensureAiSummary(session, force = true) }) { Text("Retry".t) }
+                                                    TextButton(onClick = { SummaryChat.ensureAiSummary(session, force = true) }) { Text("Retry".t, maxLines = 1, softWrap = false) }
                                                 }
                                             }
                                         }
@@ -448,7 +461,8 @@ fun SummaryScreen(
                                     )
                                 }
 
-                                if (s.headings.isNotEmpty() && a == null) {
+                                val aiBusy = aiAllowed && session.aiLoading
+                                if (s.headings.isNotEmpty() && a == null && !aiBusy) {
                                     Column(Modifier.padding(top = 2.dp)) {
                                         Text("Outline".t, style = MaterialTheme.typography.titleSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                                         s.headings.take(8).forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
@@ -462,23 +476,25 @@ fun SummaryScreen(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 2.dp),
                                 ) {
                                     val actionPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                                    FilledTonalButton(
-                                        onClick = { copyText("Summary".t, shareSummaryText() + "\n\n" + docUrl) },
-                                        contentPadding = actionPadding,
-                                        modifier = Modifier.testTag("summary_copy_button"),
-                                    ) {
-                                        MIcon(Sym.ContentCopy, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Copy".t, maxLines = 1, softWrap = false)
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { Browser.host?.share(shareSummaryText(), docUrl) },
-                                        contentPadding = actionPadding,
-                                        modifier = Modifier.testTag("summary_share_button"),
-                                    ) {
-                                        MIcon(Sym.Share, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Share".t, maxLines = 1, softWrap = false)
+                                    if (!aiBusy || a != null) {
+                                        FilledTonalButton(
+                                            onClick = { copyText("Summary".t, shareSummaryText() + "\n\n" + docUrl) },
+                                            contentPadding = actionPadding,
+                                            modifier = Modifier.testTag("summary_copy_button"),
+                                        ) {
+                                            MIcon(Sym.ContentCopy, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Copy".t, maxLines = 1, softWrap = false)
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { Browser.host?.share(shareSummaryText(), docUrl) },
+                                            contentPadding = actionPadding,
+                                            modifier = Modifier.testTag("summary_share_button"),
+                                        ) {
+                                            MIcon(Sym.Share, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Share".t, maxLines = 1, softWrap = false)
+                                        }
                                     }
                                     if (aiAllowed && !session.aiLoading) {
                                         FilledTonalButton(
@@ -490,19 +506,30 @@ fun SummaryScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Text("Retry".t, maxLines = 1, softWrap = false)
                                         }
+                                        FilledTonalButton(
+                                            onClick = { modelPickerTargetTurnId = null; modelPickerOpen = true },
+                                            contentPadding = actionPadding,
+                                            modifier = Modifier.testTag("summary_try_model_button"),
+                                        ) {
+                                            MIcon(Sym.FormatListBulleted, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Try model".t, maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
 
-                                Text(
-                                    when {
-                                        a != null -> "Written by AI (%s). AI can make mistakes — verify important details on the page.".t(a.model) +
-                                            (if (Ai.isFree) " " + "The free service may log what it's sent and use it to improve its AI.".t else "")
-                                        isPrivate -> "Private tab: summarized on your device, nothing is sent anywhere.".t
-                                        else -> "Key sentences picked on your device. Nothing is sent anywhere.".t
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onSurfaceVariant,
-                                )
+                                if (!aiBusy) {
+                                    Text(
+                                        when {
+                                            a != null -> "Written by AI (%s). AI can make mistakes — verify important details on the page.".t(a.model) +
+                                                (if (Ai.isFree) " " + "The free service may log what it's sent and use it to improve its AI.".t else "")
+                                            isPrivate -> "Private tab: summarized on your device, nothing is sent anywhere.".t
+                                            else -> "Key sentences picked on your device. Nothing is sent anywhere.".t
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
 
@@ -582,6 +609,10 @@ fun SummaryScreen(
                                     onCopy = { copyText("Answer".t, turn.text) },
                                     onShare = { Browser.host?.share(turn.text, docUrl) },
                                     onRegenerate = { SummaryChat.regenerateAssistant(session, turn.id) },
+                                    onTryModel = {
+                                        modelPickerTargetTurnId = turn.id
+                                        modelPickerOpen = true
+                                    },
                                 )
                             }
                         }
@@ -698,16 +729,34 @@ fun SummaryScreen(
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel".t) } },
         )
     }
+    val targetTurnModel = modelPickerTargetTurnId?.let { tid -> session.turns.firstOrNull { it.id == tid }?.model }.orEmpty()
+    AiModelPickerSheet(
+        visible = modelPickerOpen,
+        currentModelLabel = if (modelPickerTargetTurnId != null) targetTurnModel else session.aiSummary?.model.orEmpty(),
+        onDismiss = {
+            modelPickerOpen = false
+            modelPickerTargetTurnId = null
+        },
+        onSelect = { modelId ->
+            val targetTid = modelPickerTargetTurnId
+            if (targetTid != null) {
+                SummaryChat.regenerateAssistant(session, targetTid, modelOverride = modelId)
+            } else {
+                SummaryChat.ensureAiSummary(session, force = true, modelOverride = modelId)
+            }
+            modelPickerTargetTurnId = null
+        },
+    )
 }
 
 @Composable
 private fun SummaryInfoPill(value: String, label: String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest).padding(vertical = 12.dp),
+        modifier.clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }

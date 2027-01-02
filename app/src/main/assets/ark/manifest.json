@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Ark helper",
-  "version": "1.24",
-  "description": "Built-in helper for the Ark browser (page zoom, theme color, page text, reading mode, hidden elements, customised sites, sign-in detection for fire mode).",
+  "version": "1.25",
+  "description": "Built-in helper for the Ark browser (page zoom, theme color, page text, reading mode, hidden elements, customised sites, sign-in detection for fire mode, data saver).",
   "browser_specific_settings": {
     "gecko": {
       "id": "ark-helper@jm.ark.search"
@@ -48,6 +48,7 @@
     "tabs",
     "webNavigation",
     "webRequest",
+    "webRequestBlocking",
     "geckoViewAddons",
     "<all_urls>"
   ],

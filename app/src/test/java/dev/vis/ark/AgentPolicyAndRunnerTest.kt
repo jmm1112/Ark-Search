@@ -404,7 +404,7 @@ class AgentPolicyAndRunnerTest {
             ),
         )
         org.junit.Assert.assertEquals(
-            7,
+            8,
             dev.vis.ark.ui.aiSectionRowCount(
                 showAiMaster = true,
                 aiEnabled = true,
@@ -413,7 +413,7 @@ class AgentPolicyAndRunnerTest {
             ),
         )
         org.junit.Assert.assertEquals(
-            8,
+            9,
             dev.vis.ark.ui.aiSectionRowCount(
                 showAiMaster = true,
                 aiEnabled = true,
@@ -422,7 +422,7 @@ class AgentPolicyAndRunnerTest {
             ),
         )
         org.junit.Assert.assertEquals(
-            11,
+            12,
             dev.vis.ark.ui.aiSectionRowCount(
                 showAiMaster = true,
                 aiEnabled = true,
@@ -431,7 +431,7 @@ class AgentPolicyAndRunnerTest {
             ),
         )
         org.junit.Assert.assertEquals(
-            12,
+            13,
             dev.vis.ark.ui.aiSectionRowCount(
                 showAiMaster = true,
                 aiEnabled = true,

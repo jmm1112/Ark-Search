@@ -457,9 +457,15 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "AI provider".t, subtitle = "AI".t, category = SettingsCategory.AI,
-        keywords = "kilo horde openai gemini anthropic model api key llm",
+        keywords = "kilo horde openai gemini anthropic model free picker api key llm",
         directScreen = Screen.Ai, englishTitle = "AI provider",
-        status = { Ai.provider.name },
+        status = { "${Ai.provider.name} · ${Ai.model.ifBlank { "Auto".t }}" },
+    ))
+    add(SettingsSearchEntry(
+        title = "AI reply language".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "ai language reply match question app language translate",
+        targetKey = "ai_section_controls", englishTitle = "AI reply language",
+        status = { if (Prefs.aiReplyLanguage == 1) "App language".t else "Match question".t },
     ))
     add(SettingsSearchEntry(
         title = "Default summary mode".t, subtitle = "AI".t, category = SettingsCategory.AI,
@@ -653,6 +659,20 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         targetKey = "tabs_recent_first", englishTitle = "Recent tabs first",
         toggle = { Prefs.tabSortRecent },
         onToggle = { on, _ -> Prefs.tabSortRecent = on },
+    ))
+    add(SettingsSearchEntry(
+        title = "Data saver".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
+        keywords = "data saver block images autoplay slow network bandwidth mobile lite",
+        targetKey = "sites_data_saver", englishTitle = "Data saver",
+        toggle = { Prefs.dataSaver },
+        onToggle = { on, _ -> Prefs.dataSaver = on; dev.vis.ark.net.DataSaver.sync() },
+    ))
+    add(SettingsSearchEntry(
+        title = "Only on mobile data".t, subtitle = "Data saver".t, category = SettingsCategory.TABS_SITES,
+        keywords = "data saver mobile cellular metered wifi wi-fi pause automatic",
+        targetKey = "sites_data_saver_mobile", englishTitle = "Only on mobile data",
+        toggle = { Prefs.dataSaverMobileOnly },
+        onToggle = { on, _ -> Prefs.dataSaverMobileOnly = on; dev.vis.ark.net.DataSaver.sync() },
     ))
     add(SettingsSearchEntry(
         title = "JavaScript".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
@@ -1204,6 +1224,11 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         onToggle = { on, _ -> Prefs.remoteDebugging = on; apply() },
     ))
     add(SettingsSearchEntry(
+        title = "Processes & speed".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
+        keywords = "processes memory ram explorer speed page load startup timing fcp awake sleeping tabs diagnostics",
+        directScreen = Screen.Diagnostics, englishTitle = "Processes & speed",
+    ))
+    add(SettingsSearchEntry(
         title = "about:config", subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
         keywords = "gecko preferences experts flags",
         targetKey = "adv_about_config", englishTitle = "about:config",
@@ -1281,6 +1306,8 @@ private val SEARCH_SYNONYMS: Map<String, Set<String>> = buildMap {
         setOf("update", "updates", "changelog", "release", "version", "history"),
         setOf("media", "video", "videos", "audio", "music", "photo", "photos", "gallery"),
         setOf("download", "downloads", "throttle", "extractor", "playlist", "ytdlp", "nightly", "stable"),
+        setOf("memory", "ram", "process", "processes", "explorer", "diagnostics", "speed", "timing"),
+        setOf("saver", "images", "bandwidth", "metered", "cellular", "mobile"),
     )
     for (g in groups) {
         for (term in g) put(term, g)

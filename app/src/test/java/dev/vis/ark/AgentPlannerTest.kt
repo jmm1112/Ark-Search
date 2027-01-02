@@ -63,11 +63,15 @@ class AgentPlannerTest {
     }
 
     @Test fun freeAgentCallsUseKiloWithoutLegacyCredentialsOrModelHints() = runBlocking {
-        for (id in listOf("kilo", "pollinations")) {
-            val setup = Ai.Setup(id, "unused", "", "old-model")
+        for ((id, rawModel, expectedModel) in listOf(
+            Triple("kilo", "", "kilo-auto/free"),
+            Triple("kilo", "vendor/chat:free", "vendor/chat:free"),
+            Triple("pollinations", "old-model", "kilo-auto/free"),
+        )) {
+            val setup = Ai.Setup(id, "unused", "", rawModel)
             val body = Ai.buildOpenAiBody(setup, org.json.JSONArray(), 1100, false, false, jsonObject = true)
             assertEquals(Ai.KILO_BASE_URL, Ai.base(setup))
-            assertEquals("kilo-auto/free", body.getString("model"))
+            assertEquals(expectedModel, body.getString("model"))
             assertTrue(Ai.openAiHeaders(setup).isEmpty())
             assertFalse(body.has("reasoning_effort") || body.has("chat_template_kwargs"))
             assertEquals("json_object", body.getJSONObject("response_format").getString("type"))
