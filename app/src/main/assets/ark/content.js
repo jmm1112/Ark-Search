@@ -306,6 +306,7 @@
 
   const closeReader = () => {
     if (!reader) return;
+    if (ended === reader.el) setEnd(null);
     reader.el.remove();
     document.documentElement.style.overflow = reader.overflow;
     reader = null;
@@ -384,6 +385,18 @@
     };
     bar.append(button("A−", L.smaller || "Smaller text", () => resize(-0.1)), button("A+", L.larger || "Larger text", () => resize(0.1)), button("✕", L.close || "Close reading mode", closeReader));
     el.append(bar, page);
+
+    let scrollPending = false;
+    el.addEventListener("scroll", () => {
+      if (scrollPending) return;
+      scrollPending = true;
+      requestAnimationFrame(() => {
+        scrollPending = false;
+        if (!reader || reader.el !== el) return;
+        const dpr = window.devicePixelRatio || 1;
+        port.postMessage({ type: "readerScroll", y: Math.round(el.scrollTop * dpr) });
+      });
+    }, { passive: true });
 
     reader = { el, overflow: document.documentElement.style.overflow };
     document.documentElement.style.overflow = "hidden";
@@ -2146,7 +2159,7 @@
   document.addEventListener("scrollend", (e) => {
     const el = scroller(e);
     if (!el || !el.scrollTopMax || (el === ended && !left())) return;
-    if (atEnd(el) && (el === page() || underBar(el))) setEnd(el);
+    if (atEnd(el) && (el === page() || (reader && el === reader.el) || underBar(el))) setEnd(el);
     else if (el === ended) setEnd(null);
   }, { capture: true, passive: true });
   document.addEventListener("scroll", (e) => {

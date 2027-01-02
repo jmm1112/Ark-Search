@@ -264,6 +264,22 @@ object Browser {
         }
     }
 
+    /** Resets scroll auto-hide tracking when Reading mode opens or closes on [t]. */
+    fun onReaderToggled(t: Tab, on: Boolean) {
+        if (t.id == currentId) {
+            scrollTab = -1L
+            scrollLast = 0
+            showBar()
+        }
+        if (!on) t.end(false)
+    }
+
+    /** Scroll reporter for the fixed #ark-reader overlay container. */
+    fun onReaderScroll(t: Tab, y: Int) {
+        if (!t.reader) return
+        onScroll(t, y)
+    }
+
     private var nextId = System.currentTimeMillis()
     private var initialized = false
 
@@ -1386,7 +1402,9 @@ object Browser {
         }
 
         s.scrollDelegate = object : GeckoSession.ScrollDelegate {
-            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { onScroll(t, scrollY) }
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                if (!t.reader) onScroll(t, scrollY)
+            }
         }
 
         s.progressDelegate = object : ProgressDelegate {

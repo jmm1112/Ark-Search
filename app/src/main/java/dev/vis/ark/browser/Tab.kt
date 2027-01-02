@@ -266,10 +266,14 @@ class Tab(
             "warm" -> if (!private) Engine.warm(o.optString("url"))
             "login" -> Fire.loginSeen(this, runCatching { Uri.parse(o.optString("url")).host }.getOrNull() ?: host)
             "reader" -> {
-                reader = o.optBoolean("on")
+                val nowReader = o.optBoolean("on")
+                val changed = reader != nowReader
+                reader = nowReader
+                if (changed) Browser.onReaderToggled(this, nowReader)
                 if (!reader) Listen.tabChanged(this)
                 if (o.optBoolean("failed")) Browser.host?.snack("There's no article on this page to read".t)
             }
+            "readerScroll" -> Browser.onReaderScroll(this, o.optInt("y", 0))
             "readerSize" -> Prefs.readerSize = o.optInt("size", 100).coerceIn(70, 180)
             "end" -> end(o.optBoolean("at"), o.optBoolean("panel"))
             "picker" -> picking = o.optBoolean("on")
