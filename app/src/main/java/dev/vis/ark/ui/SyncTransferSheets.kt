@@ -441,7 +441,10 @@ fun OneTimeTransferSheet(
                         ArkPillChip(
                             selected = allProfiles,
                             label = "All profiles".t,
-                            onClick = { allProfiles = true },
+                            onClick = {
+                                pickedProfiles.clear()
+                                allProfiles = true
+                            },
                         )
                         Profiles.list.forEach { p ->
                             val isSel = !allProfiles && p.id in pickedProfiles
@@ -449,9 +452,16 @@ fun OneTimeTransferSheet(
                                 selected = isSel,
                                 label = if (p.locked) "${p.name} 🔒" else p.name,
                                 onClick = {
-                                    allProfiles = false
-                                    if (p.id in pickedProfiles) pickedProfiles.remove(p.id)
-                                    else pickedProfiles.add(p.id)
+                                    if (allProfiles) {
+                                        allProfiles = false
+                                        pickedProfiles.clear()
+                                        pickedProfiles.add(p.id)
+                                    } else if (p.id in pickedProfiles) {
+                                        pickedProfiles.remove(p.id)
+                                        if (pickedProfiles.isEmpty()) allProfiles = true
+                                    } else {
+                                        pickedProfiles.add(p.id)
+                                    }
                                 },
                             )
                         }
