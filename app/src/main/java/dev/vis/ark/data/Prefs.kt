@@ -176,7 +176,7 @@ object Prefs {
     var searchEngine by Pref("searchEngine", dev.vis.ark.browser.Search.DEFAULT_ENGINE_ID)
     var customSearchEngines by Pref("customSearchEngines", "[]")
     var suggestions by Pref("suggestions", true)
-    var historySuggestions by Pref("historySuggestions", false)
+    var historySuggestions by Pref("historySuggestions", true)
     var autoOpenKeyboard by Pref("autoOpenKeyboard", true)
 
     // Home

@@ -941,6 +941,9 @@ fun ChangelogScreen(
     val loading = Updater.changelogLoading.value
     val error = Updater.changelogError.value
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    val defaultOpenCount = remember(entries, Updater.currentVersion) {
+        defaultChangelogExpandedCount(entries, Updater.currentVersion)
+    }
 
     LaunchedEffect(includePreRelease) {
         Updater.loadChangelog(includePreReleases = includePreRelease)
@@ -1103,7 +1106,7 @@ fun ChangelogScreen(
             } else {
                 items(entries.size, key = { "changelog_${entries[it].version}" }) { idx ->
                     val release = entries[idx]
-                    val isExpanded = expanded[release.version] ?: (idx < 2)
+                    val isExpanded = expanded[release.version] ?: (idx < defaultOpenCount)
                     val isCurrent = release.version.removePrefix("v") == Updater.currentVersion.removePrefix("v")
                     val isLatestNewer = idx == 0 && Updater.isNewer(release.version, Updater.currentVersion)
                     ChangelogReleaseCard(
@@ -1118,6 +1121,11 @@ fun ChangelogScreen(
             }
         }
     }
+}
+
+internal fun defaultChangelogExpandedCount(entries: List<Release>, currentVersion: String): Int {
+    val top = entries.firstOrNull() ?: return 0
+    return if (Updater.isNewer(top.version, currentVersion)) 2 else 1
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

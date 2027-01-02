@@ -40,8 +40,8 @@ android {
         applicationId = "jm.ark.search"
         minSdk = 26
         targetSdk = 36
-        versionCode = 78
-        versionName = "1.4.10"
+        versionCode = 79
+        versionName = "1.5.0"
         buildConfigField("String", "UPDATE_REPO", "\"jmm1112/Ark-Search\"")
         // Optional release signing certificate SHA-256 pin; Updater always verifies updates match
         // the currently installed app's signing certificate so self-signed / fork releases work safely.

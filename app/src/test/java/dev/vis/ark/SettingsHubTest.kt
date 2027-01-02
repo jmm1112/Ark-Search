@@ -7,12 +7,14 @@ import dev.vis.ark.ui.SettingsCategory
 import dev.vis.ark.ui.buildSettingsSearchIndex
 import dev.vis.ark.ui.computeChoiceButtonWeights
 import dev.vis.ark.ui.damerauLevenshtein
+import dev.vis.ark.ui.defaultChangelogExpandedCount
 import dev.vis.ark.ui.filterSettingsSearch
 import dev.vis.ark.ui.highlightSearchText
 import dev.vis.ark.ui.normalizeSearchText
 import dev.vis.ark.ui.oled
 import dev.vis.ark.ui.shouldSettingsHandleBack
 import dev.vis.ark.ui.unbrown
+import dev.vis.ark.update.Release
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -565,5 +567,20 @@ class SettingsHubTest {
             .firstOrNull { it.englishTitle == "Search suggestions from history" }
         assertEquals(SettingsCategory.DATA_SYNC, historySuggestions?.category)
         assertEquals(Screen.History, historySuggestions?.directScreen)
+    }
+
+    @Test
+    fun changelogDefaultExpansionCountDependsOnWhetherUpdateIsAvailable() {
+        fun rel(version: String) = Release(version = version, notes = "", apkUrl = "", apkSize = 0L, page = "")
+        val releases = listOf(rel("1.5.0"), rel("1.4.10"), rel("1.4.9"))
+
+        // Already on the latest release -> only the latest release is expanded by default.
+        assertEquals(1, defaultChangelogExpandedCount(releases, currentVersion = "1.5.0"))
+        // Running an even newer unreleased/local build -> still only the top release.
+        assertEquals(1, defaultChangelogExpandedCount(releases, currentVersion = "1.6.0-dev"))
+        // Update available (top release is newer than current) -> top 2 releases expand by default.
+        assertEquals(2, defaultChangelogExpandedCount(releases, currentVersion = "1.4.10"))
+        // Empty list -> 0.
+        assertEquals(0, defaultChangelogExpandedCount(emptyList(), currentVersion = "1.5.0"))
     }
 }
