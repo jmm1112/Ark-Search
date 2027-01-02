@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -1038,9 +1039,10 @@ fun MediaGrabberSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("media_grabber_cancel_button"),
                 ) {
-                    Text("Cancel".t)
+                    FitText("Cancel".t, min = 10.sp)
                 }
                 Button(
                     onClick = {
@@ -1091,17 +1093,19 @@ fun MediaGrabberSheet(
                         }
                     },
                     enabled = readyImageBatch || (activeChoice != null && filename.isNotBlank()),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("media_grabber_download_button"),
                 ) {
                     MIcon(if (selectedIsDrm) Sym.Shield else Sym.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
+                    Spacer(Modifier.width(6.dp))
+                    FitText(
                         when {
                             readyImageBatch -> "Download %s images".t(selectedImages.size)
                             selectedIsDrm -> "DRM protected".t
                             activeChoice?.isLive == true -> "Record live".t
                             else -> "Download".t
                         },
+                        min = 10.sp,
                     )
                 }
             }
@@ -1582,6 +1586,7 @@ private fun FullScreenImagePreviewDialog(
                         onClick = onToggleSelect,
                         shape = CircleShape,
                         border = BorderStroke(1.dp, if (isSelected) cs.primary else Color.White.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -1591,21 +1596,25 @@ private fun FullScreenImagePreviewDialog(
                             MIcon(Sym.Check, null, Modifier.size(18.dp), tint = cs.primary)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(
-                            if (isSelected) "Selected".t else "Select".t,
-                            color = if (isSelected) cs.primary else Color.White,
+                        FitText(
+                            text = if (isSelected) "Selected".t else "Select".t,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                color = if (isSelected) cs.primary else Color.White,
+                            ),
+                            min = 10.sp,
                         )
                     }
                     Button(
                         onClick = onDownload,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .weight(1.3f)
                             .heightIn(min = 48.dp)
                             .testTag("media_image_preview_download"),
                     ) {
                         MIcon(Sym.Download, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download".t)
+                        Spacer(Modifier.width(6.dp))
+                        FitText("Download".t, min = 10.sp)
                     }
                 }
             }

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalLayoutApi::class)
-
 package dev.vis.ark.ui
 
 import androidx.compose.foundation.Canvas
@@ -7,14 +5,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -96,18 +95,19 @@ internal fun ErrorPageOverlay(
         }
         val errorLabel = "error %s".t(state.code)
 
-        Box(
+        BoxWithConstraints(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(top = 24.dp, bottom = bottomPaddingDp + 56.dp),
         ) {
+            val sidePad = if (maxWidth < 380.dp) 24.dp else 32.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
-                    .padding(horizontal = 32.dp),
+                    .padding(horizontal = sidePad),
                 horizontalAlignment = Alignment.Start,
             ) {
                 ErrorSadFaceBlob(
@@ -146,9 +146,10 @@ internal fun ErrorPageOverlay(
                     color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
                 )
                 Spacer(Modifier.height(28.dp))
-                FlowRow(
+                Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Button(
                         onClick = onEditAddress,
@@ -157,16 +158,19 @@ internal fun ErrorPageOverlay(
                             containerColor = scheme.primaryContainer,
                             contentColor = scheme.onPrimaryContainer,
                         ),
-                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
-                        modifier = Modifier.testTag("error_page_edit_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("error_page_edit_button"),
                     ) {
-                        Text(
+                        FitText(
                             text = "Edit address".t,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            maxLines = 1,
+                            min = 9.sp,
                         )
                     }
                     Button(
@@ -176,16 +180,19 @@ internal fun ErrorPageOverlay(
                             containerColor = scheme.primary,
                             contentColor = scheme.onPrimary,
                         ),
-                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
-                        modifier = Modifier.testTag("error_page_retry_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("error_page_retry_button"),
                     ) {
-                        Text(
+                        FitText(
                             text = "Try again".t,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            maxLines = 1,
+                            min = 9.sp,
                         )
                     }
                 }

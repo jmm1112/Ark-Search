@@ -1865,18 +1865,19 @@ $cssThemeRules
 *,*::before,*::after{box-sizing:inherit}
 html,body{margin:0;padding:0;box-sizing:border-box;background:var(--bg);color:var(--fg)}
 body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) 0 calc(env(safe-area-inset-bottom,0px) + 56px) 0;font-family:system-ui,sans-serif}
-main{padding:32px;max-width:520px;width:100%}
+main{padding:24px;max-width:520px;width:100%}@media(min-width:380px){main{padding:32px}}
 .blob{width:96px;height:96px;background:var(--chip);border-radius:42% 58% 63% 37%/40% 45% 55% 60%;display:flex;align-items:center;justify-content:center;margin-bottom:28px}
 .blob svg{display:block;width:54px;height:54px;overflow:visible}
 .blob svg path{stroke:var(--on-chip);fill:none;stroke-linecap:round}
 h1{font-size:34px;line-height:1.1;margin:0 0 14px;font-weight:800;letter-spacing:-.5px}
 p{color:var(--mut);font-size:17px;line-height:1.5}
 code{display:block;word-break:break-all;color:var(--mut);font-size:13px;margin:18px 0 28px;opacity:.8}
-a{display:inline-block;background:var(--acc);color:var(--on-acc);padding:16px 28px;border-radius:999px;text-decoration:none;font-weight:700;font-size:16px;margin:0 8px 10px 0}
-a.alt{background:var(--chip);color:var(--on-chip)}
+.actions{display:flex;gap:10px;width:100%}
+.actions a{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;text-align:center;background:var(--acc);color:var(--on-acc);padding:14px 12px;min-height:48px;border-radius:999px;text-decoration:none;font-weight:700;font-size:clamp(10px,3.3vw,15px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.actions a.alt{background:var(--chip);color:var(--on-chip)}
 a.risk{display:table;background:none;color:var(--mut);padding:12px 4px;margin:6px 0 0;text-decoration:underline;text-underline-offset:4px}
 </style></head><body><main><div class="blob" aria-hidden="true"><svg viewBox="0 0 96 96" width="54" height="54" fill="none"><path d="M 35 25 L 35 42" stroke="var(--on-chip)" stroke-width="10" stroke-linecap="round" opacity="0.88"/><path d="M 61 25 L 61 42" stroke="var(--on-chip)" stroke-width="10" stroke-linecap="round" opacity="0.88"/><path d="M 27 66 Q 48 51 69 66" stroke="var(--on-chip)" stroke-width="8" stroke-linecap="round" opacity="0.88"/></svg></div><h1>${esc(title)}</h1><p>${esc(desc)}</p>$risk
-<code>${esc(uri)} · ${esc(errorLabel)}</code><a href="${esc(editUri)}" class="alt">${esc(editLabel)}</a><a href="${esc(retryUri)}">${esc(retryLabel)}</a>$visit</main></body></html>"""
+<code>${esc(uri)} · ${esc(errorLabel)}</code><div class="actions"><a href="${esc(editUri)}" class="alt">${esc(editLabel)}</a><a href="${esc(retryUri)}">${esc(retryLabel)}</a></div>$visit</main></body></html>"""
 }
 
 internal fun formatCloseUndoMessage(label: String, remainingCount: Int): String =
