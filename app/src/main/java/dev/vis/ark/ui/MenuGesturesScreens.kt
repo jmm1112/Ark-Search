@@ -578,7 +578,7 @@ fun GesturesScreen(onBack: () -> Unit, isActive: Boolean = true) {
                             pickingSlot = null
                         },
                         shape = segmentShape(idx, Gestures.actions.size),
-                        color = if (selected) cs.primaryContainer else cs.surfaceContainerHigh,
+                        color = if (selected) cs.primaryContainer else cs.surfaceContainerHigh.glassy,
                         contentColor = if (selected) cs.onPrimaryContainer else cs.onSurface,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("gesture_action_$action"),
                     ) {
@@ -642,7 +642,7 @@ fun GesturesScreen(onBack: () -> Unit, isActive: Boolean = true) {
                 Surface(
                     onClick = { pickingSlot = s },
                     shape = segmentShape(idx, slots.size),
-                    color = cs.surfaceContainerHigh,
+                    color = cs.surfaceContainerHigh.glassy,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("gesture_slot_${s.key}"),
                 ) {
                     Row(
@@ -745,7 +745,7 @@ fun AddPinScreen(onBack: () -> Unit) {
             // Live tile preview
             Surface(
                 shape = RoundedCornerShape(rd(28.dp)),
-                color = cs.surfaceContainerHigh,
+                color = cs.surfaceContainerHigh.glassy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(

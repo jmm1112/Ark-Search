@@ -407,30 +407,30 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry(
         title = "Block ads".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
         keywords = "ublock origin adblock trackers malware annoyances",
-        targetKey = "ad_block_section_controls", englishTitle = "Block ads",
+        targetKey = "ad_block_toggle", englishTitle = "Block ads",
         status = { onOff(Prefs.adBlock && Engine.adBlocker?.metaData?.enabled != false) },
     ))
     add(SettingsSearchEntry(
         title = "Filters".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
         keywords = "filter lists custom blocking rules ublock",
-        targetKey = "ad_block_section_controls", englishTitle = "Filters",
+        targetKey = "ad_block_filters", englishTitle = "Filters",
     ))
     add(SettingsSearchEntry(
         title = "Allowed sites".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
         keywords = "whitelist allowlist exceptions support",
-        targetKey = "ad_block_section_controls", englishTitle = "Allowed sites",
+        targetKey = "ad_block_allowed", englishTitle = "Allowed sites",
     ))
     add(SettingsSearchEntry(
         title = "Block cookie banners".t, subtitle = "Ad blocker".t, category = SettingsCategory.AD_BLOCKER,
         keywords = "easylist cookie notices popups banners",
-        targetKey = "ad_block_section_controls", englishTitle = "Block cookie banners",
+        targetKey = "ad_block_cookies", englishTitle = "Block cookie banners",
     ))
 
     // AI
     add(SettingsSearchEntry(
         title = "Show AI features".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "hide summarize browse for me pinch ai llm assistant",
-        targetKey = "ai_section_controls", englishTitle = "Show AI features",
+        targetKey = "ai_show_features", englishTitle = "Show AI features",
         toggle = { !Prefs.aiHidden },
         onToggle = { show, _ ->
             Prefs.aiHidden = !show
@@ -444,7 +444,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry(
         title = "Ark AI".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "assistant master toggle guided autopilot llm",
-        targetKey = "ai_section_controls", englishTitle = "Ark AI",
+        targetKey = "ai_master", englishTitle = "Ark AI",
         toggle = { Prefs.aiSummary != 0 },
         onToggle = { on, _ ->
             Prefs.aiSummary = if (on) 1 else 0
@@ -457,40 +457,46 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "AI provider".t, subtitle = "AI".t, category = SettingsCategory.AI,
-        keywords = "kilo horde openai gemini anthropic model free picker api key llm",
+        keywords = "kilo horde openai gemini anthropic model free picker try another model api key llm",
         directScreen = Screen.Ai, englishTitle = "AI provider",
         status = { "${Ai.provider.name} · ${Ai.model.ifBlank { "Auto".t }}" },
     ))
     add(SettingsSearchEntry(
         title = "AI reply language".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "ai language reply match question app language translate",
-        targetKey = "ai_section_controls", englishTitle = "AI reply language",
+        targetKey = "ai_reply_lang", englishTitle = "AI reply language",
         status = { if (Prefs.aiReplyLanguage == 1) "App language".t else "Match question".t },
     ))
     add(SettingsSearchEntry(
         title = "Default summary mode".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "quick balanced deep summarize summary",
-        targetKey = "ai_section_controls", englishTitle = "Default summary mode",
+        targetKey = "ai_summary_depth", englishTitle = "Default summary mode",
         status = { when (Prefs.summaryDepth) { 0 -> "Quick".t; 2 -> "Deep".t; else -> "Balanced".t } },
     ))
     add(SettingsSearchEntry(
         title = "Browse for me".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "research answers sources mode ai",
-        targetKey = "ai_section_controls", englishTitle = "Browse for me",
+        targetKey = "ai_browse_for_me", englishTitle = "Browse for me",
         toggle = { Prefs.browseForMe },
         onToggle = { on, _ -> Prefs.browseForMe = on },
     ))
     add(SettingsSearchEntry(
+        title = "Default Browse for me mode".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "browse for me quick balanced deep research sources depth",
+        targetKey = "ai_browse_depth", englishTitle = "Default Browse for me mode",
+        status = { when (Prefs.browseDepth) { 0 -> "Quick".t; 2 -> "Deep".t; else -> "Balanced".t } },
+    ))
+    add(SettingsSearchEntry(
         title = "Pinch to summarize".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "gesture two fingers summarize ai",
-        targetKey = "ai_section_controls", englishTitle = "Pinch to summarize",
+        targetKey = "ai_pinch", englishTitle = "Pinch to summarize",
         toggle = { Prefs.pinchToSummarize },
         onToggle = { on, _ -> Prefs.pinchToSummarize = on },
     ))
     add(SettingsSearchEntry(
         title = "Browser agent".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "autopilot guided act commands private tabs speak voice tts",
-        targetKey = "ai_section_controls", englishTitle = "Browser agent",
+        targetKey = "ai_agent", englishTitle = "Browser agent",
         toggle = { Prefs.agentEnabled },
         onToggle = { on, _ ->
             Prefs.agentEnabled = on
@@ -498,9 +504,15 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         },
     ))
     add(SettingsSearchEntry(
+        title = "Default agent mode".t, subtitle = "AI".t, category = SettingsCategory.AI,
+        keywords = "agent guided autopilot normal auto confirmation mode",
+        targetKey = "ai_agent_mode", englishTitle = "Default agent mode",
+        status = { if (Prefs.agentDefaultMode == 1) "Autopilot".t else "Guided".t },
+    ))
+    add(SettingsSearchEntry(
         title = "Speak agent updates".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "voice tts audio read aloud agent",
-        targetKey = "ai_section_controls", englishTitle = "Speak agent updates",
+        targetKey = "ai_agent_voice", englishTitle = "Speak agent updates",
         toggle = { Prefs.agentVoiceFeedback },
         onToggle = { on, _ ->
             Prefs.agentVoiceFeedback = on
@@ -510,14 +522,14 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry(
         title = "Show agent icon in search bar".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "agent bolt icon search bar home show button",
-        targetKey = "ai_section_controls", englishTitle = "Show agent icon in search bar",
+        targetKey = "ai_agent_icon", englishTitle = "Show agent icon in search bar",
         toggle = { Prefs.agentShowSearchIcon },
         onToggle = { on, _ -> Prefs.agentShowSearchIcon = on },
     ))
     add(SettingsSearchEntry(
         title = "Allow in private tabs".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "agent private incognito tabs privacy logs",
-        targetKey = "ai_section_controls", englishTitle = "Allow in private tabs",
+        targetKey = "ai_agent_private", englishTitle = "Allow in private tabs",
         toggle = { Prefs.agentPrivateEnabled },
         onToggle = { on, _ ->
             Prefs.agentPrivateEnabled = on
@@ -529,14 +541,14 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry(
         title = "Read all pages before writing".t, subtitle = "AI".t, category = SettingsCategory.AI,
         keywords = "ai sources full page details answer browse for me",
-        directScreen = Screen.Ai, englishTitle = "Read all pages before writing",
+        directScreen = Screen.Ai, targetKey = "ai_read_all_pages", englishTitle = "Read all pages before writing",
         toggle = { Prefs.aiReadAllPages },
         onToggle = { on, _ -> Prefs.aiReadAllPages = on },
     ))
     add(SettingsSearchEntry(
         title = "Auto fallback to another model".t, subtitle = "AI".t, category = SettingsCategory.AI,
-        keywords = "ai fallback auto switch retry model kilo horde openrouter openai gemini anthropic nvidia",
-        directScreen = Screen.Ai, englishTitle = "Auto fallback to another model",
+        keywords = "ai fallback auto switch retry model try another model free kilo horde openrouter openai gemini anthropic nvidia",
+        directScreen = Screen.Ai, targetKey = "ai_auto_fallback", englishTitle = "Auto fallback to another model",
         toggle = { Prefs.aiAutoFallback },
         onToggle = { on, _ -> Prefs.aiAutoFallback = on },
     ))
@@ -614,6 +626,14 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
         toggle = { Prefs.fireAsk },
         onToggle = { on, _ -> Prefs.fireAsk = on },
     ))
+    if (Prefs.isReady && Prefs.forget) {
+        add(SettingsSearchEntry(
+            title = "Fireproofed sites".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
+            keywords = "fire fireproof keep signed in cookies exceptions",
+            targetKey = "priv_fireproof", englishTitle = "Fireproofed sites",
+            status = { "${Prefs.fireproof.size}" },
+        ))
+    }
     add(SettingsSearchEntry(
         title = "App lock".t, subtitle = "Forget & lock".t, category = SettingsCategory.PRIVACY_SECURITY,
         keywords = "fingerprint face biometric pin screen lock security",
@@ -636,7 +656,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     // Tabs & sites
     add(SettingsSearchEntry(
         title = "Put idle tabs to sleep".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
-        keywords = "memory battery hibernate sleep tabs",
+        keywords = "memory battery hibernate sleep other tabs awake free ram",
         targetKey = "tabs_sleep", englishTitle = "Put idle tabs to sleep",
         status = { when (Prefs.sleepAfter) { 0 -> "5 min".t; 1 -> "30 min".t; 2 -> "2 hours".t; else -> "Never".t } },
     ))
@@ -669,7 +689,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Data saver".t, subtitle = "Tabs & sites".t, category = SettingsCategory.TABS_SITES,
-        keywords = "data saver block images autoplay slow network bandwidth mobile lite",
+        keywords = "data saver block images autoplay load images once slow network bandwidth mobile lite",
         targetKey = "sites_data_saver", englishTitle = "Data saver",
         toggle = { Prefs.dataSaver },
         onToggle = { on, _ -> Prefs.dataSaver = on; dev.vis.ark.net.DataSaver.sync() },
@@ -1232,7 +1252,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Processes & speed".t, subtitle = "Advanced & about".t, category = SettingsCategory.ADVANCED_ABOUT,
-        keywords = "processes memory ram explorer speed page load startup timing fcp awake sleeping tabs diagnostics web content pid slot",
+        keywords = "processes memory ram explorer speed page load startup timing fcp awake sleeping protected sleep other tabs data saver diagnostics web content pid slot",
         directScreen = Screen.Diagnostics, englishTitle = "Processes & speed",
     ))
     add(SettingsSearchEntry(

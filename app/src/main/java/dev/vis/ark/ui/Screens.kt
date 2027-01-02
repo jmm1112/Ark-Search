@@ -227,7 +227,7 @@ fun SettingsScreen(
     val hubListState = rememberLazyListState()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val searchIndex = remember(dev.vis.ark.Lang.code) { buildSettingsSearchIndex() }
+    val searchIndex = remember(dev.vis.ark.Lang.code, Prefs.forget) { buildSettingsSearchIndex() }
     val searchResults = remember(searchQuery, searchIndex) { filterSettingsSearch(searchIndex, searchQuery) }
     fun apply() = Engine.applySettings()
     LaunchedEffect(Unit) {
@@ -436,6 +436,24 @@ fun SettingsScreen(
                 listState = catListState,
                 orderedScrollKeys = catScrollKeys,
                 category = cat,
+                scrollKeyOverrides = mapOf(
+                    "ad_block_toggle" to "ad_block_section_controls",
+                    "ad_block_filters" to "ad_block_section_controls",
+                    "ad_block_allowed" to "ad_block_section_controls",
+                    "ad_block_cookies" to "ad_block_section_controls",
+                    "ai_show_features" to "ai_section_controls",
+                    "ai_master" to "ai_section_controls",
+                    "ai_reply_lang" to "ai_section_controls",
+                    "ai_summary_depth" to "ai_section_controls",
+                    "ai_browse_for_me" to "ai_section_controls",
+                    "ai_browse_depth" to "ai_section_controls",
+                    "ai_pinch" to "ai_section_controls",
+                    "ai_agent" to "ai_section_controls",
+                    "ai_agent_mode" to "ai_section_controls",
+                    "ai_agent_private" to "ai_section_controls",
+                    "ai_agent_voice" to "ai_section_controls",
+                    "ai_agent_icon" to "ai_section_controls",
+                ),
             )
             FullScreen(cat.titleKey.t, onBack = { activeCategory = null }) {
                 LazyColumn(
@@ -576,7 +594,7 @@ fun SettingsScreen(
                                             ubo != null -> "uBlock Origin %s · ads, trackers, malware & annoyances".t(ubo.metaData.version)
                                             else -> "uBlock Origin — open-source, built in".t
                                         },
-                                        modifier = Modifier.testTag("settings_block_ads_toggle"),
+                                        modifier = Modifier.testTag("settings_block_ads_toggle").settingsPulseHighlight("ad_block_toggle"),
                                     ) { Engine.setAdBlock(activity, it) }
                                     AnimatedVisibility(
                                         visible = adBlockVis.showFilters && adBlockVis.showAllowedSites,
@@ -589,7 +607,7 @@ fun SettingsScreen(
                                                 subtitle = "Choose filter lists and custom blocking rules".t,
                                                 index = 1,
                                                 count = 4,
-                                                modifier = Modifier.testTag("settings_adblock_filters_row"),
+                                                modifier = Modifier.testTag("settings_adblock_filters_row").settingsPulseHighlight("ad_block_filters"),
                                             ) {
                                                 val url = Engine.adBlockFiltersUrl()
                                                 if (url != null) { Browser.newTab(url); onCloseAll() } else Browser.host?.snack(enableFirstMsg)
@@ -599,7 +617,7 @@ fun SettingsScreen(
                                                 subtitle = "Allow ads on sites you choose to support".t,
                                                 index = 2,
                                                 count = 4,
-                                                modifier = Modifier.testTag("settings_adblock_allowed_sites_row"),
+                                                modifier = Modifier.testTag("settings_adblock_allowed_sites_row").settingsPulseHighlight("ad_block_allowed"),
                                             ) {
                                                 val url = Engine.adBlockAllowedSitesUrl()
                                                 if (url != null) { Browser.newTab(url); onCloseAll() } else Browser.host?.snack(enableFirstMsg)
@@ -609,7 +627,7 @@ fun SettingsScreen(
                                                 subtitle = "Add EasyList Cookie Notices in uBlock Origin".t,
                                                 index = 3,
                                                 count = 4,
-                                                modifier = Modifier.testTag("settings_adblock_cookie_banners_row"),
+                                                modifier = Modifier.testTag("settings_adblock_cookie_banners_row").settingsPulseHighlight("ad_block_cookies"),
                                             ) {
                                                 val url = Engine.cookieListPage()
                                                 if (url != null) { Browser.newTab(url); onCloseAll() } else Browser.host?.snack(enableFirstMsg)
@@ -637,7 +655,7 @@ fun SettingsScreen(
                                         index = 0,
                                         count = aiRows,
                                         subtitle = "Hide Summarize, Browse for me, pinch-to-summarize and AI controls across Ark".t,
-                                        modifier = Modifier.testTag("settings_ai_show_toggle"),
+                                        modifier = Modifier.testTag("settings_ai_show_toggle").settingsPulseHighlight("ai_show_features"),
                                     ) { show ->
                                         Prefs.aiHidden = !show
                                         if (!show) {
@@ -658,7 +676,7 @@ fun SettingsScreen(
                                                 index = 1,
                                                 count = aiRows,
                                                 subtitle = "Summarize pages, Browse for me, and let Ark act in Guided or Autopilot mode. Off: disables AI features.".t,
-                                                modifier = Modifier.testTag("settings_ai_master_toggle"),
+                                                modifier = Modifier.testTag("settings_ai_master_toggle").settingsPulseHighlight("ai_master"),
                                             ) { enabled ->
                                                 Prefs.aiSummary = if (enabled) AiSettingsPolicy.STATE_ENABLED else AiSettingsPolicy.STATE_DISABLED
                                                 if (!enabled) {
@@ -696,6 +714,7 @@ fun SettingsScreen(
                                                         index = 3,
                                                         count = aiRows,
                                                         optionTagPrefix = "settings_ai_reply_lang",
+                                                        modifier = Modifier.settingsPulseHighlight("ai_reply_lang"),
                                                         onSelect = { Prefs.aiReplyLanguage = it },
                                                     )
                                                     ChoiceGroup(
@@ -705,6 +724,7 @@ fun SettingsScreen(
                                                         index = 4,
                                                         count = aiRows,
                                                         optionTagPrefix = "settings_summary_depth",
+                                                        modifier = Modifier.settingsPulseHighlight("ai_summary_depth"),
                                                         onSelect = { Prefs.summaryDepth = it },
                                                     )
                                                     ToggleRow(
@@ -713,7 +733,7 @@ fun SettingsScreen(
                                                         index = 5,
                                                         count = aiRows,
                                                         subtitle = "A button in search that reads the top results and answers with sources".t,
-                                                        modifier = Modifier.testTag("settings_browse_for_me_toggle"),
+                                                        modifier = Modifier.testTag("settings_browse_for_me_toggle").settingsPulseHighlight("ai_browse_for_me"),
                                                     ) { Prefs.browseForMe = it }
                                                     AnimatedVisibility(
                                                         visible = aiVis.showBrowseDepth,
@@ -727,6 +747,7 @@ fun SettingsScreen(
                                                             index = 6,
                                                             count = aiRows,
                                                             optionTagPrefix = "settings_browse_depth",
+                                                            modifier = Modifier.settingsPulseHighlight("ai_browse_depth"),
                                                             onSelect = { Prefs.browseDepth = it },
                                                         )
                                                     }
@@ -737,7 +758,7 @@ fun SettingsScreen(
                                                         index = pinchIdx,
                                                         count = aiRows,
                                                         subtitle = "Pinch inward with two fingers on any webpage to open Summarize".t,
-                                                        modifier = Modifier.testTag("settings_pinch_to_summarize_toggle"),
+                                                        modifier = Modifier.testTag("settings_pinch_to_summarize_toggle").settingsPulseHighlight("ai_pinch"),
                                                     ) { Prefs.pinchToSummarize = it }
                                                     ToggleRow(
                                                         title = "Browser agent".t,
@@ -745,7 +766,7 @@ fun SettingsScreen(
                                                         index = pinchIdx + 1,
                                                         count = aiRows,
                                                         subtitle = "Let Ark browse, manage tabs, and act on command".t,
-                                                        modifier = Modifier.testTag("settings_agent_enabled_toggle"),
+                                                        modifier = Modifier.testTag("settings_agent_enabled_toggle").settingsPulseHighlight("ai_agent"),
                                                     ) { enabled ->
                                                         Prefs.agentEnabled = enabled
                                                         if (!enabled) dev.vis.ark.browser.AgentRunner.cancelAll()
@@ -763,6 +784,7 @@ fun SettingsScreen(
                                                                 index = pinchIdx + 2,
                                                                 count = aiRows,
                                                                 optionTagPrefix = "settings_agent_mode",
+                                                                modifier = Modifier.settingsPulseHighlight("ai_agent_mode"),
                                                                 onSelect = { Prefs.agentDefaultMode = it },
                                                             )
                                                             ToggleRow(
@@ -771,7 +793,7 @@ fun SettingsScreen(
                                                                 index = pinchIdx + 3,
                                                                 count = aiRows,
                                                                 subtitle = "Run privately without saving history, bookmarks, pins, or agent logs".t,
-                                                                modifier = Modifier.testTag("settings_agent_private_toggle"),
+                                                                modifier = Modifier.testTag("settings_agent_private_toggle").settingsPulseHighlight("ai_agent_private"),
                                                             ) { enabled ->
                                                                 Prefs.agentPrivateEnabled = enabled
                                                                 if (!enabled && dev.vis.ark.browser.AgentRunner.isPrivateRun) {
@@ -784,7 +806,7 @@ fun SettingsScreen(
                                                                 index = pinchIdx + 4,
                                                                 count = aiRows,
                                                                 subtitle = "Read brief step status and confirmations aloud".t,
-                                                                modifier = Modifier.testTag("settings_agent_tts_toggle"),
+                                                                modifier = Modifier.testTag("settings_agent_tts_toggle").settingsPulseHighlight("ai_agent_voice"),
                                                             ) { enabled ->
                                                                 Prefs.agentVoiceFeedback = enabled
                                                                 if (!enabled) dev.vis.ark.browser.Listen.stopBrief()
@@ -795,7 +817,7 @@ fun SettingsScreen(
                                                                 index = pinchIdx + 5,
                                                                 count = aiRows,
                                                                 subtitle = "Show the agent button in the Home and search bars".t,
-                                                                modifier = Modifier.testTag("settings_agent_show_search_icon_toggle"),
+                                                                modifier = Modifier.testTag("settings_agent_show_search_icon_toggle").settingsPulseHighlight("ai_agent_icon"),
                                                             ) { Prefs.agentShowSearchIcon = it }
                                                         }
                                                     }
@@ -843,7 +865,7 @@ fun SettingsScreen(
                                 item(key = "priv_fire_ask") { ToggleRow("Ask to fireproof after signing in".t, Prefs.fireAsk, 1, fireRows, "Offers to keep a site signed in right after you sign in to it".t) { Prefs.fireAsk = it } }
                                 item(key = "priv_fireproof") {
                                     val n = Prefs.fireproof.size
-                                    ClickRow("Fireproofed sites".t, when (n) { 0 -> "None yet: every site is forgotten".t; 1 -> "1 site stays signed in".t; else -> "%s sites stay signed in".t(n) }, 2, fireRows) { fireproofDialog = true }
+                                    ClickRow("Fireproofed sites".t, when (n) { 0 -> "None yet: every site is forgotten".t; 1 -> "1 site stays signed in".t; else -> "%s sites stay signed in".t(n) }, 2, fireRows, modifier = Modifier.settingsPulseHighlight("priv_fireproof")) { fireproofDialog = true }
                                 }
                                 item(key = "priv_forget_now") { ClickRow("Forget now".t, "Erase this session and start fresh".t, 3, fireRows) { burnDialog = true } }
                             }
@@ -1364,11 +1386,24 @@ fun AiProviderScreen(onBack: () -> Unit) {
         Browser.host?.snack("AI provider saved".t)
         onBack()
     }
+    val aiScroll = androidx.compose.foundation.rememberScrollState()
+    LaunchedEffect(SettingsJump.version) {
+        val target = SettingsJump.pendingTargetKey ?: return@LaunchedEffect
+        if (SettingsJump.pendingScreen == Screen.Ai) {
+            kotlinx.coroutines.delay(120)
+            runCatching { aiScroll.animateScrollTo(aiScroll.maxValue) }
+            SettingsJump.activePulseKey = target
+            kotlinx.coroutines.delay(1800)
+            if (SettingsJump.activePulseKey == target && SettingsJump.pendingTargetKey == target) {
+                SettingsJump.clear()
+            }
+        }
+    }
     FullScreen("AI provider".t, onBack, actions = {
         TextButton(enabled = ok, onClick = save, modifier = Modifier.testTag("ai_provider_top_save_button")) { Text("Save".t, maxLines = 1, softWrap = false) }
     }) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
+            Modifier.fillMaxSize().verticalScroll(aiScroll)
                 .padding(horizontal = 16.dp).imePadding().navigationBarsPadding().padding(bottom = 32.dp),
         ) {
             Text(
@@ -1507,7 +1542,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 index = 0,
                 count = 2,
                 subtitle = "Wait for all sources and full page sections so AI answers don't skip details.".t,
-                modifier = Modifier.testTag("ai_read_all_pages_toggle"),
+                modifier = Modifier.testTag("ai_read_all_pages_toggle").settingsPulseHighlight("ai_read_all_pages"),
             ) { Prefs.aiReadAllPages = it }
             ToggleRow(
                 title = "Auto fallback to another model".t,
@@ -1515,7 +1550,7 @@ fun AiProviderScreen(onBack: () -> Unit) {
                 index = 1,
                 count = 2,
                 subtitle = "Silently retry with a default or Auto model if your chosen model fails.".t,
-                modifier = Modifier.testTag("ai_auto_fallback_toggle"),
+                modifier = Modifier.testTag("ai_auto_fallback_toggle").settingsPulseHighlight("ai_auto_fallback"),
             ) { Prefs.aiAutoFallback = it }
             SectionLabel("Check".t)
             Surface(shape = RoundedCornerShape(rd(28.dp)), color = cs.surfaceContainerHighest.glassy, modifier = Modifier.fillMaxWidth()) {

@@ -368,7 +368,7 @@ internal fun SettingsSearchEmptyState(
                     .heightIn(min = 48.dp)
                     .testTag("settings_search_empty_clear_button"),
             ) {
-                Text("Clear search".t)
+                Text("Clear search".t, maxLines = 1, softWrap = false)
             }
         }
     }

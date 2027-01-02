@@ -190,11 +190,22 @@ class V150ImprovementsTest {
     @Test
     fun settingsSearchIndex_findsAllNewSettings() {
         val index = buildSettingsSearchIndex()
-        assertTrue(filterSettingsSearch(index, "data saver").any { it.englishTitle == "Data saver" })
-        assertTrue(filterSettingsSearch(index, "mobile data").any { it.englishTitle == "Only on mobile data" })
+        assertTrue(filterSettingsSearch(index, "data saver").any { it.englishTitle == "Data saver" && it.targetKey == "sites_data_saver" })
+        assertTrue(filterSettingsSearch(index, "mobile data").any { it.englishTitle == "Only on mobile data" && it.targetKey == "sites_data_saver_mobile" })
         assertTrue(filterSettingsSearch(index, "processes").any { it.englishTitle == "Processes & speed" })
-        assertTrue(filterSettingsSearch(index, "reply language").any { it.englishTitle == "AI reply language" })
-        assertTrue(filterSettingsSearch(index, "auto fallback").any { it.englishTitle == "Auto fallback to another model" })
+        assertTrue(filterSettingsSearch(index, "sleep other tabs").any { it.englishTitle == "Put idle tabs to sleep" || it.englishTitle == "Processes & speed" })
+        assertTrue(filterSettingsSearch(index, "reply language").any { it.englishTitle == "AI reply language" && it.targetKey == "ai_reply_lang" })
+        assertTrue(filterSettingsSearch(index, "default browse for me mode").any { it.englishTitle == "Default Browse for me mode" && it.targetKey == "ai_browse_depth" })
+        assertTrue(filterSettingsSearch(index, "default agent mode").any { it.englishTitle == "Default agent mode" && it.targetKey == "ai_agent_mode" })
+        assertTrue(filterSettingsSearch(index, "auto fallback").any { it.englishTitle == "Auto fallback to another model" && it.targetKey == "ai_auto_fallback" })
+        assertTrue(filterSettingsSearch(index, "try another model").any { it.englishTitle == "AI provider" || it.englishTitle == "Auto fallback to another model" })
+        assertTrue(filterSettingsSearch(index, "history suggestions").any { it.englishTitle == "Search suggestions from history" })
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            assertTrue(filterSettingsSearch(index, "frosted glass").any { it.englishTitle == "Frosted glass" })
+        }
+        assertTrue(filterSettingsSearch(index, "local sync").any { it.englishTitle == "Local Sync" })
+        assertTrue(filterSettingsSearch(index, "language").any { it.englishTitle == "Language" })
+        assertTrue(filterSettingsSearch(index, "changelog").any { it.englishTitle == "Changelog" })
     }
 
     @Test
@@ -203,5 +214,19 @@ class V150ImprovementsTest {
         assertEquals(2, aiSectionRowCount(showAiMaster = true, aiEnabled = false, showBrowseDepth = false, agentEnabled = false))
         assertEquals(8, aiSectionRowCount(showAiMaster = true, aiEnabled = true, showBrowseDepth = false, agentEnabled = false))
         assertEquals(13, aiSectionRowCount(showAiMaster = true, aiEnabled = true, showBrowseDepth = true, agentEnabled = true))
+    }
+
+    @Test
+    fun linkPreview_slowDragPeeksAndSnapsBackWhileFastSwipeDismisses() {
+        val sheetHeightDp = 640f
+        // Slow drag down to peek at main screen (even 300dp ~47% of sheet) snaps back instead of closing.
+        assertFalse(dev.vis.ark.ui.shouldDismissLinkPreview(distanceDp = 120f, velocityDp = 40f, sheetHeightDp = sheetHeightDp))
+        assertFalse(dev.vis.ark.ui.shouldDismissLinkPreview(distanceDp = 300f, velocityDp = 120f, sheetHeightDp = sheetHeightDp))
+        // Fast downward swipe closes quickly.
+        assertTrue(dev.vis.ark.ui.shouldDismissLinkPreview(distanceDp = 40f, velocityDp = 850f, sheetHeightDp = sheetHeightDp))
+        // Dragging deliberately past ~60% near bottom also closes cleanly.
+        assertTrue(dev.vis.ark.ui.shouldDismissLinkPreview(distanceDp = 400f, velocityDp = 10f, sheetHeightDp = sheetHeightDp))
+        // Pulling back upward never dismisses.
+        assertFalse(dev.vis.ark.ui.shouldDismissLinkPreview(distanceDp = 420f, velocityDp = -400f, sheetHeightDp = sheetHeightDp))
     }
 }

@@ -248,7 +248,7 @@ internal fun SettingsHubCard(
     Surface(
         onClick = onClick,
         shape = segmentShape(index, count),
-        color = cs.surfaceContainerHighest,
+        color = cs.surfaceContainerHighest.glassy,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 2.dp)

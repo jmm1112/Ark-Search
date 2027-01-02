@@ -296,22 +296,71 @@ object Browser {
         }
     }
 
+    private val previewReqs = mutableSetOf<Req>()
+
     fun push(r: Req) { main.post { prompts.add(r) } }
+
+    private fun pushPreviewReq(r: Req) {
+        main.post {
+            previewReqs.add(r)
+            prompts.add(r)
+        }
+    }
 
     /**
      * Queues [req] for [p] and drops it again if the page withdraws the prompt (it navigated, the tab closed,
      * the field lost focus). Otherwise a stale dialog would sit at the front of the queue, and every prompt
      * behind it (including ones a video player waits on) would never be answered.
      */
-    fun pushFor(p: PromptDelegate.BasePrompt, req: Req) {
+    fun pushFor(p: PromptDelegate.BasePrompt, req: Req, fromPreview: Boolean = false) {
         runCatching {
             p.setDelegate(object : PromptDelegate.PromptInstanceDelegate {
-                override fun onPromptDismiss(prompt: PromptDelegate.BasePrompt) { main.post { prompts.remove(req) } }
+                override fun onPromptDismiss(prompt: PromptDelegate.BasePrompt) {
+                    main.post {
+                        previewReqs.remove(req)
+                        prompts.remove(req)
+                    }
+                }
             })
         }
-        push(req)
+        if (fromPreview) pushPreviewReq(req) else push(req)
     }
-    fun pop(r: Req) { prompts.remove(r) }
+    fun pop(r: Req) {
+        previewReqs.remove(r)
+        prompts.remove(r)
+    }
+
+    private fun dismissReq(r: Req) {
+        runCatching {
+            when (r) {
+                is Req.Alert -> r.r.complete(r.p.dismiss()); is Req.Button -> r.r.complete(r.p.dismiss())
+                is Req.Text -> r.r.complete(r.p.dismiss()); is Req.Auth -> r.r.complete(r.p.dismiss())
+                is Req.Choice -> r.r.complete(r.p.dismiss()); is Req.ColorPick -> r.r.complete(r.p.dismiss())
+                is Req.DateTime -> r.r.complete(r.p.dismiss()); is Req.Popup -> r.r.complete(r.p.dismiss())
+                is Req.BeforeUnload -> r.r.complete(r.p.dismiss()); is Req.Repost -> r.r.complete(r.p.dismiss())
+                is Req.Permission -> r.r.complete(PermissionDelegate.ContentPermission.VALUE_DENY)
+                is Req.Media -> r.cb.reject()
+                is Req.AddonInstall -> r.r.complete(WebExtension.PermissionPromptResponse(false, false, false))
+                is Req.LoginSave -> r.r.complete(r.p.dismiss()); is Req.LoginSelect -> r.r.complete(r.p.dismiss())
+                is Req.CardSave -> r.r.complete(r.p.dismiss()); is Req.CardSelect -> r.r.complete(r.p.dismiss())
+                is Req.AddressSave -> r.r.complete(r.p.dismiss()); is Req.AddressSelect -> r.r.complete(r.p.dismiss())
+                is Req.RelatedOrigin -> r.r.complete(r.p.dismiss()); is Req.IdpProvider -> r.r.complete(r.p.dismiss())
+                is Req.IdpAccount -> r.r.complete(r.p.dismiss()); is Req.IdpPolicy -> r.r.complete(r.p.dismiss())
+                is Req.Context, is Req.Confirm, is Req.Fireproof -> Unit
+            }
+        }
+    }
+
+    private fun dismissPreviewPrompts() {
+        main.post {
+            val stale = previewReqs.toList()
+            previewReqs.clear()
+            stale.forEach { r ->
+                dismissReq(r)
+                prompts.remove(r)
+            }
+        }
+    }
 
     /** Answers every waiting prompt with "no" before the queue is emptied, so nothing the engine waits on hangs. */
     private fun dismissPrompts() {
@@ -384,6 +433,7 @@ object Browser {
         securityInfo: GeckoSession.ProgressDelegate.SecurityInformation? = null,
         loading: Boolean = false,
         progress: Int = 100,
+        openAddressEditor: Boolean = false,
     ): Tab {
         val t = Tab(nextId++, private, url, parentId = parent?.id, initialTitle = title)
         t.desktop = Prefs.desktopDefault
@@ -409,9 +459,11 @@ object Browser {
             HistoryStore.visit(url, title.takeIf { it.isNotBlank() })
             Prefs.touch(Fire.siteOf(url))
         }
+        previewReqs.clear()
         previewActive = false
         select(t)
         whenOpen(t, session)
+        if (openAddressEditor) editRequest = t.id
         save()
         return t
     }
@@ -1170,6 +1222,7 @@ object Browser {
     fun setPreviewActive(active: Boolean) {
         if (previewActive == active) return
         previewActive = active
+        if (!active) dismissPreviewPrompts()
         val t = current ?: return
         val s = t.session?.takeIf { it.isOpen } ?: return
         if (active) {
@@ -1754,7 +1807,7 @@ object Browser {
         }
     }
 
-    private fun permissionDelegate(t: Tab) = object : PermissionDelegate {
+    private fun permissionDelegate(t: Tab, fromPreview: Boolean = false) = object : PermissionDelegate {
         override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: PermissionDelegate.Callback) {
             val h = host
             if (permissions.isNullOrEmpty() || h == null) { callback.grant(); return }
@@ -1774,7 +1827,8 @@ object Browser {
                 PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> return allow
             }
             val r = GeckoResult<Int>()
-            push(Req.Permission(hostOf(perm.uri), perm, r))
+            val req = Req.Permission(hostOf(perm.uri), perm, r)
+            if (fromPreview) pushPreviewReq(req) else push(req)
             return r
         }
 
@@ -1782,14 +1836,21 @@ object Browser {
             session: GeckoSession, uri: String, video: Array<out PermissionDelegate.MediaSource>?,
             audio: Array<out PermissionDelegate.MediaSource>?, callback: PermissionDelegate.MediaCallback,
         ) {
-            push(Req.Media(hostOf(uri), video, audio, callback))
+            val req = Req.Media(hostOf(uri), video, audio, callback)
+            if (fromPreview) pushPreviewReq(req) else push(req)
         }
     }
 
-    private fun promptDelegate(t: Tab) = object : PromptDelegate {
+    internal fun previewPermissionDelegate(): PermissionDelegate = permissionDelegate(Tab(-1, false, ""), fromPreview = true)
+
+    internal fun previewPromptDelegate(privateMode: Boolean): PromptDelegate =
+        promptDelegate(t = null, privateMode = privateMode)
+
+    private fun promptDelegate(t: Tab?, privateMode: Boolean = t?.private ?: false): PromptDelegate = object : PromptDelegate {
+        private val fromPreview = t == null
         private fun ask(p: PromptDelegate.BasePrompt, make: (GeckoResult<PromptResponse>) -> Req): GeckoResult<PromptResponse> {
             val r = GeckoResult<PromptResponse>()
-            pushFor(p, make(r))
+            pushFor(p, make(r), fromPreview = fromPreview)
             return r
         }
 
@@ -1809,6 +1870,7 @@ object Browser {
         override fun onLoginSave(
             session: GeckoSession, request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>,
         ): GeckoResult<PromptResponse> {
+            if (t == null) return GeckoResult.fromValue(request.dismiss())
             val login = request.options.firstOrNull()?.value
             val site = hostOf(login?.origin ?: t.url)
             main.post { Fire.loginSeen(t, site) }
@@ -1825,7 +1887,7 @@ object Browser {
         override fun onLoginSelect(
             session: GeckoSession, request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>,
         ): GeckoResult<PromptResponse> {
-            if (request.options.isEmpty() || offerKey(t) in loginOfferClosed) return GeckoResult.fromValue(request.dismiss())
+            if (t == null || request.options.isEmpty() || offerKey(t) in loginOfferClosed) return GeckoResult.fromValue(request.dismiss())
             val r = GeckoResult<PromptResponse>()
             val req = Req.LoginSelect(hostOf(t.url), request, r, t.id)
             runCatching {
@@ -1844,7 +1906,7 @@ object Browser {
         override fun onCreditCardSave(
             session: GeckoSession, request: PromptDelegate.AutocompleteRequest<Autocomplete.CreditCardSaveOption>,
         ): GeckoResult<PromptResponse> {
-            if (!Prefs.autofillCards || t.private || request.options.isEmpty()) return GeckoResult.fromValue(request.dismiss())
+            if (!Prefs.autofillCards || privateMode || request.options.isEmpty()) return GeckoResult.fromValue(request.dismiss())
             return ask(request) { Req.CardSave(request, it) }
         }
 
@@ -1858,7 +1920,7 @@ object Browser {
         override fun onAddressSave(
             session: GeckoSession, request: PromptDelegate.AutocompleteRequest<Autocomplete.AddressSaveOption>,
         ): GeckoResult<PromptResponse> {
-            if (!Prefs.autofillAddresses || t.private || request.options.isEmpty()) return GeckoResult.fromValue(request.dismiss())
+            if (!Prefs.autofillAddresses || privateMode || request.options.isEmpty()) return GeckoResult.fromValue(request.dismiss())
             return ask(request) { Req.AddressSave(request, it) }
         }
 
@@ -1911,6 +1973,14 @@ object Browser {
     private const val RETRY_URI = "https://ark.invalid/retry"
     /** Reserved address the error page's "Edit address" button points at; opens the address bar prefilled. */
     private const val EDIT_URI = "https://ark.invalid/edit"
+
+    internal const val PREVIEW_RETRY_URI = RETRY_URI
+    internal const val PREVIEW_EDIT_URI = EDIT_URI
+
+    internal fun previewRetryPage(uri: String, privateTab: Boolean): String = retryPage(uri, privateTab)
+
+    internal fun previewErrorPage(uri: String, error: org.mozilla.geckoview.WebRequestError, privateTab: Boolean): String =
+        errorPage(uri, error, privateTab)
 
     private fun hostLabel(uri: String) = runCatching { Uri.parse(uri).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "this site".t
 

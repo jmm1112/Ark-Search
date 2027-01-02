@@ -551,7 +551,7 @@ class SettingsHubTest {
         val privateAgent = filterSettingsSearch(index, "allow in private tabs")
             .firstOrNull { it.englishTitle == "Allow in private tabs" }
         assertEquals(SettingsCategory.AI, privateAgent?.category)
-        assertEquals("ai_section_controls", privateAgent?.targetKey)
+        assertEquals("ai_agent_private", privateAgent?.targetKey)
 
         val readAll = filterSettingsSearch(index, "read all pages")
             .firstOrNull { it.englishTitle == "Read all pages before writing" }
