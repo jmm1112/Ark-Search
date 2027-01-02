@@ -287,6 +287,10 @@ private class SpinnerBody {
     var angle by mutableFloatStateOf(0f)
     var velocity by mutableFloatStateOf(0f) // deg/s
     var scale by mutableFloatStateOf(1f)
+    var logoGrabRadiusPx = 0f
+    var visualRadiusPx = 0f
+    var deadzonePx = 0f
+    var virtualWheelRadiusPx = 0f
 }
 
 /**
@@ -332,6 +336,10 @@ fun BoxScope.SpinnerLogo() {
     val deadzonePx = with(density) { (20f * logoScale).dp.toPx() }
     val virtualWheelRadiusPx = with(density) { (88f * logoScale).dp.toPx() }
     val edgeGuardPx = with(density) { 24.dp.toPx() }
+    body.logoGrabRadiusPx = logoGrabRadiusPx
+    body.visualRadiusPx = visualRadiusPx
+    body.deadzonePx = deadzonePx
+    body.virtualWheelRadiusPx = virtualWheelRadiusPx
 
     fun triggerRipple() {
         rippleJob[0]?.cancel()
@@ -449,8 +457,9 @@ fun BoxScope.SpinnerLogo() {
                 val now = withFrameNanos { it }
                 val dt = ((now - lastNanos) / 1e9f).coerceIn(0f, 1f / 30f)
                 lastNanos = now
-                val maxX = (area[0] / 2f - visualRadiusPx).coerceAtLeast(0f)
-                val maxY = (area[1] / 2f - visualRadiusPx).coerceAtLeast(0f)
+                val liveRadius = body.visualRadiusPx.coerceAtLeast(1f)
+                val maxX = (area[0] / 2f - liveRadius).coerceAtLeast(0f)
+                val maxY = (area[1] / 2f - liveRadius).coerceAtLeast(0f)
                 val step = stepSpinnerReturn(body.x, body.y, body.vx, body.vy, maxX, maxY, dt)
                 body.x = step.x
                 body.y = step.y
@@ -482,7 +491,7 @@ fun BoxScope.SpinnerLogo() {
 
                     val screenCenter = Offset(size.width / 2f, size.height / 2f)
                     val logoCenter = Offset(screenCenter.x + body.x, screenCenter.y + body.y)
-                    val onLogo = (down.position - logoCenter).getDistance() <= logoGrabRadiusPx
+                    val onLogo = (down.position - logoCenter).getDistance() <= body.logoGrabRadiusPx
                     val velocityBeforeTouch = body.velocity
 
                     if (onLogo) {
@@ -530,8 +539,9 @@ fun BoxScope.SpinnerLogo() {
                         lastMoveUptimeMs = ch.uptimeMillis
 
                         if (onLogo) {
-                            val maxX = (size.width / 2f - visualRadiusPx).coerceAtLeast(0f)
-                            val maxY = (size.height / 2f - visualRadiusPx).coerceAtLeast(0f)
+                            val liveRadius = body.visualRadiusPx.coerceAtLeast(1f)
+                            val maxX = (size.width / 2f - liveRadius).coerceAtLeast(0f)
+                            val maxY = (size.height / 2f - liveRadius).coerceAtLeast(0f)
                             val desiredCenter = ch.position - grabOffset
                             body.x = (desiredCenter.x - screenCenter.x).coerceIn(-maxX, maxX)
                             body.y = (desiredCenter.y - screenCenter.y).coerceIn(-maxY, maxY)
@@ -541,8 +551,8 @@ fun BoxScope.SpinnerLogo() {
                             val deltaDeg = computeSpinnerDragDeltaDeg(
                                 prevRel = prevRel,
                                 currRel = currRel,
-                                deadzonePx = deadzonePx,
-                                virtualWheelRadiusPx = virtualWheelRadiusPx,
+                                deadzonePx = body.deadzonePx,
+                                virtualWheelRadiusPx = body.virtualWheelRadiusPx,
                             )
                             prevRel = currRel
                             body.angle += deltaDeg

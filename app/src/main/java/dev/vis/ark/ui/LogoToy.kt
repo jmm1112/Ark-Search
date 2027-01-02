@@ -86,6 +86,9 @@ private class LogoBody {
     /** Shake force from the accelerometer, already in screen px/s² (the "in your phone" pseudo-force). */
     @Volatile var ax = 0f
     @Volatile var ay = 0f
+    var radius = 0f
+    var grabRadius = 0f
+    var pinRadius = 0f
 }
 
 /**
@@ -109,15 +112,26 @@ fun BoxScope.ThrowableLogo() {
     val radius = with(density) { (64f * logoScale).dp.toPx() }  // the artwork (two cards) inside the scaled image
     val grabRadius = with(density) { (96f * logoScale).dp.toPx() }
     val pinRadius = with(density) { (34f * logoScale).dp.toPx() }
+    body.radius = radius
+    body.grabRadius = grabRadius
+    body.pinRadius = pinRadius
     val area = remember { floatArrayOf(0f, 0f) }
     val lastLogoTap = remember { longArrayOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(radius) {
+        if (area[0] > 0f && sim[0]?.isActive != true) {
+            val maxX = (area[0] / 2f - radius).coerceAtLeast(0f)
+            val maxY = (area[1] / 2f - radius).coerceAtLeast(0f)
+            body.x = body.x.coerceIn(-maxX, maxX)
+            body.y = body.y.coerceIn(-maxY, maxY)
+        }
+    }
 
     fun launchFly() {
         if (area[0] <= 0f || sim[0]?.isActive == true) return
         sim[0] = scope.launch {
-            fly(body, haptics, radius, area[0], area[1])
+            fly(body, haptics, area)
             // Came to rest close to the middle: snap back onto its spot and pin it there.
-            if (hypot(body.x, body.y) < pinRadius) { body.loose = false; settle(body, haptics) }
+            if (hypot(body.x, body.y) < body.pinRadius) { body.loose = false; settle(body, haptics) }
         }
     }
     fun pinHome() {
@@ -186,7 +200,7 @@ fun BoxScope.ThrowableLogo() {
                     }
                     val centre = Offset(size.width / 2f + body.x, size.height / 2f + body.y)
                     var r = down.position - centre
-                    val onLogo = r.getDistance() < grabRadius
+                    val onLogo = r.getDistance() < body.grabRadius
                     if (onLogo) {
                         sim[0]?.cancel()
                         body.vx = 0f; body.vy = 0f; body.spin = 0f
@@ -217,7 +231,8 @@ fun BoxScope.ThrowableLogo() {
                         // Pulling at r by d turns the logo by the torque r × d (plus some inertia so a grab near
                         // the middle mostly slides it); the grab point stays under the finger.
                         val d = ch.positionChange()
-                        val inertia = radius * radius * 0.8f
+                        val liveRadius = body.radius.coerceAtLeast(1f)
+                        val inertia = liveRadius * liveRadius * 0.8f
                         val dTheta = (r.x * d.y - r.y * d.x) / (r.getDistanceSquared() + inertia)
                         r = rotate(r, dTheta)
                         body.angle += (dTheta * 180f / PI).toFloat()
@@ -891,9 +906,7 @@ private fun rotate(p: Offset, theta: Float): Offset {
 }
 
 /** Free flight: shake force, drag, wall bounces that trade sliding for spin; ends once it has come to rest. */
-private suspend fun fly(b: LogoBody, haptics: ToyHaptics, radius: Float, w: Float, h: Float) {
-    val maxX = (w / 2f - radius).coerceAtLeast(0f)
-    val maxY = (h / 2f - radius).coerceAtLeast(0f)
+private suspend fun fly(b: LogoBody, haptics: ToyHaptics, area: FloatArray) {
     val restitution = 0.72f
     val grip = 0.35f // how much a wall turns sliding into rolling
     var last = withFrameNanos { it }
@@ -903,6 +916,9 @@ private suspend fun fly(b: LogoBody, haptics: ToyHaptics, radius: Float, w: Floa
         val now = withFrameNanos { it }
         val dt = ((now - last) / 1e9f).coerceIn(0f, 1f / 30f)
         last = now
+        val radius = b.radius.coerceAtLeast(1f)
+        val maxX = (area[0] / 2f - radius).coerceAtLeast(0f)
+        val maxY = (area[1] / 2f - radius).coerceAtLeast(0f)
         b.vx = (b.vx + b.ax * dt).coerceIn(-12000f, 12000f)
         b.vy = (b.vy + b.ay * dt).coerceIn(-12000f, 12000f)
         b.x += b.vx * dt; b.y += b.vy * dt; b.angle += b.spin * dt

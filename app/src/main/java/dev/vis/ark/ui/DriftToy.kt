@@ -175,6 +175,11 @@ private class DriftBody {
     var loose by mutableStateOf(false)
     @Volatile var ax = 0f
     @Volatile var ay = 0f
+    var logoGrabRadiusPx = 0f
+    var visualRadiusPx = 0f
+    var pinRadiusPx = 0f
+    var deadzonePx = 0f
+    var virtualWheelRadiusPx = 0f
 }
 
 /**
@@ -213,6 +218,19 @@ fun BoxScope.DriftLogo() {
     val deadzonePx = with(density) { (20f * logoScale).dp.toPx() }
     val virtualWheelRadiusPx = with(density) { (88f * logoScale).dp.toPx() }
     val edgeGuardPx = with(density) { 24.dp.toPx() }
+    body.logoGrabRadiusPx = logoGrabRadiusPx
+    body.visualRadiusPx = visualRadiusPx
+    body.pinRadiusPx = pinRadiusPx
+    body.deadzonePx = deadzonePx
+    body.virtualWheelRadiusPx = virtualWheelRadiusPx
+    androidx.compose.runtime.LaunchedEffect(visualRadiusPx) {
+        if (area[0] > 0f && flightJob[0]?.isActive != true) {
+            val maxX = (area[0] / 2f - visualRadiusPx).coerceAtLeast(0f)
+            val maxY = (area[1] / 2f - visualRadiusPx).coerceAtLeast(0f)
+            body.x = body.x.coerceIn(-maxX, maxX)
+            body.y = body.y.coerceIn(-maxY, maxY)
+        }
+    }
 
     fun triggerRipple() {
         rippleJob[0]?.cancel()
@@ -362,7 +380,7 @@ fun BoxScope.DriftLogo() {
         if (hypot(body.vx, body.vy) < 14f && body.ax == 0f && body.ay == 0f) {
             body.vx = 0f
             body.vy = 0f
-            if (body.loose && hypot(body.x, body.y) < pinRadiusPx) {
+            if (body.loose && hypot(body.x, body.y) < body.pinRadiusPx) {
                 launchReturnHome()
             }
             return
@@ -374,8 +392,9 @@ fun BoxScope.DriftLogo() {
                 val now = withFrameNanos { it }
                 val dt = ((now - lastNanos) / 1e9f).coerceIn(0f, 1f / 30f)
                 lastNanos = now
-                val maxX = (area[0] / 2f - visualRadiusPx).coerceAtLeast(0f)
-                val maxY = (area[1] / 2f - visualRadiusPx).coerceAtLeast(0f)
+                val liveRadius = body.visualRadiusPx.coerceAtLeast(1f)
+                val maxX = (area[0] / 2f - liveRadius).coerceAtLeast(0f)
+                val maxY = (area[1] / 2f - liveRadius).coerceAtLeast(0f)
                 val prevSpin = body.velocity
                 val step = stepDriftMotion(
                     x = body.x,
@@ -385,7 +404,7 @@ fun BoxScope.DriftLogo() {
                     spinDegPerSec = prevSpin,
                     ax = body.ax,
                     ay = body.ay,
-                    radius = visualRadiusPx,
+                    radius = liveRadius,
                     maxX = maxX,
                     maxY = maxY,
                     dtSec = dt,
@@ -405,7 +424,7 @@ fun BoxScope.DriftLogo() {
                 if (restSec > 0.22f) {
                     body.vx = 0f
                     body.vy = 0f
-                    if (body.loose && hypot(body.x, body.y) < pinRadiusPx) {
+                    if (body.loose && hypot(body.x, body.y) < body.pinRadiusPx) {
                         launchReturnHome()
                     }
                     break
@@ -493,7 +512,7 @@ fun BoxScope.DriftLogo() {
 
                     val screenCenter = Offset(size.width / 2f, size.height / 2f)
                     val logoCenter = Offset(screenCenter.x + body.x, screenCenter.y + body.y)
-                    val onLogo = (down.position - logoCenter).getDistance() <= logoGrabRadiusPx
+                    val onLogo = (down.position - logoCenter).getDistance() <= body.logoGrabRadiusPx
                     val velocityBeforeTouch = body.velocity
 
                     if (onLogo) {
@@ -543,8 +562,9 @@ fun BoxScope.DriftLogo() {
                         if (onLogo) {
                             // Keeps spinJob running while dragging the logo freely across the screen!
                             body.loose = true
-                            val maxX = (size.width / 2f - visualRadiusPx).coerceAtLeast(0f)
-                            val maxY = (size.height / 2f - visualRadiusPx).coerceAtLeast(0f)
+                            val liveRadius = body.visualRadiusPx.coerceAtLeast(1f)
+                            val maxX = (size.width / 2f - liveRadius).coerceAtLeast(0f)
+                            val maxY = (size.height / 2f - liveRadius).coerceAtLeast(0f)
                             val desiredCenter = ch.position - grabOffset
                             body.x = (desiredCenter.x - screenCenter.x).coerceIn(-maxX, maxX)
                             body.y = (desiredCenter.y - screenCenter.y).coerceIn(-maxY, maxY)
@@ -556,8 +576,8 @@ fun BoxScope.DriftLogo() {
                             val deltaDeg = computeSpinnerDragDeltaDeg(
                                 prevRel = prevRel,
                                 currRel = currRel,
-                                deadzonePx = deadzonePx,
-                                virtualWheelRadiusPx = virtualWheelRadiusPx,
+                                deadzonePx = body.deadzonePx,
+                                virtualWheelRadiusPx = body.virtualWheelRadiusPx,
                             )
                             prevRel = currRel
                             body.angle += deltaDeg
