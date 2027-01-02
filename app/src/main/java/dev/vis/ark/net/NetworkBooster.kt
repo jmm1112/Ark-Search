@@ -216,6 +216,17 @@ object NetworkBooster {
         }
     }
 
+    /** Dynamically formats a transfer speed in B/s, KB/s, MB/s, or GB/s as `(value, unit)`. */
+    fun formatRateDynamic(bytesPerSec: Long): Pair<String, String> {
+        val b = bytesPerSec.coerceAtLeast(0L)
+        return when {
+            b >= BYTES_PER_GB -> String.format(Locale.US, "%.2f", b / BYTES_PER_GB.toDouble()) to "GB/s"
+            b >= BYTES_PER_MB -> String.format(Locale.US, "%.1f", b / BYTES_PER_MB.toDouble()) to "MB/s"
+            b >= 1024L -> String.format(Locale.US, "%.0f", b / 1024.0) to "KB/s"
+            else -> "$b" to "B/s"
+        }
+    }
+
     /** Formats a transfer speed strictly in MB/s or GB/s as (value, unit) for large hero readouts. */
     fun formatRateMbOrGb(bytesPerSec: Long): Pair<String, String> {
         val b = bytesPerSec.coerceAtLeast(0L)

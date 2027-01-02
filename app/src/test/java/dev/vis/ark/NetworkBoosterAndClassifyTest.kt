@@ -172,6 +172,12 @@ class NetworkBoosterAndClassifyTest {
         assertEquals("5.50" to "MB/s", NetworkBooster.formatRateMbOrGb((5.5 * 1024 * 1024).toLong()))
         assertEquals("1.50" to "GB/s", NetworkBooster.formatRateMbOrGb((1.5 * 1024 * 1024 * 1024).toLong()))
 
+        assertEquals("0" to "B/s", NetworkBooster.formatRateDynamic(0L))
+        assertEquals("640" to "B/s", NetworkBooster.formatRateDynamic(640L))
+        assertEquals("512" to "KB/s", NetworkBooster.formatRateDynamic(512L * 1024L))
+        assertEquals("2.5" to "MB/s", NetworkBooster.formatRateDynamic((2.5 * 1024 * 1024).toLong()))
+        assertEquals("1.50" to "GB/s", NetworkBooster.formatRateDynamic((1.5 * 1024 * 1024 * 1024).toLong()))
+
         val agg = NetworkBooster.aggregateLiveSpeeds(
             listOf(
                 listOf(

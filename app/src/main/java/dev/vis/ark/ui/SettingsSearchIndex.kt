@@ -947,7 +947,7 @@ internal fun buildSettingsSearchIndex(): List<SettingsSearchEntry> = buildList {
     ))
     add(SettingsSearchEntry(
         title = "Network booster".t, subtitle = "Download settings".t, category = SettingsCategory.DOWNLOADS,
-        keywords = "network booster wifi mobile data cellular ethernet multi network combine speed boost",
+        keywords = "network booster wifi mobile data cellular ethernet multi network combine live speed hero card total speed b/s kb/s mb/s gb/s",
         directScreen = Screen.DownloadSettings, englishTitle = "Network booster",
         toggle = { Prefs.netBoostEnabled },
         onToggle = { on, ctx ->

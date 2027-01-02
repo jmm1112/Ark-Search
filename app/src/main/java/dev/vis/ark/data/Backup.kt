@@ -332,6 +332,9 @@ object Backup {
                     runCatching { dev.vis.ark.browser.Downloads.dismissClipboardPrompt(rememberUrl = false) }
                 }
                 runCatching { dev.vis.ark.browser.Downloads.reevaluateQueueAndConstraints(ctx) }
+                if (Prefs.netBoostEnabled) {
+                    runCatching { dev.vis.ark.net.NetworkBooster.init(ctx) }
+                }
             }
         }
         o.optJSONObject("playerPrefs")?.let { pp ->

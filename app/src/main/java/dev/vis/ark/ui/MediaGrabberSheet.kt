@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +44,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
@@ -83,17 +83,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.vis.ark.browser.Browser
@@ -493,12 +498,22 @@ fun MediaGrabberSheet(
 
         Spacer(Modifier.height(12.dp))
 
+        val scanSettled = !snapshot.analyzing && !snapshot.probingExtractor && !snapshot.hasDrm
+        val tabHasItems = when (activeTab) {
+            MediaTab.VIDEO -> snapshot.videos.isNotEmpty()
+            MediaTab.AUDIO -> snapshot.audios.isNotEmpty()
+            MediaTab.IMAGES -> snapshot.images.isNotEmpty()
+            MediaTab.SUBTITLES -> snapshot.subtitles.isNotEmpty()
+        }
+        val showTabCard = scanSettled && !tabHasItems
+
         // ---- Active category content
         when (activeTab) {
             MediaTab.VIDEO -> OptionListSection(
                 options = snapshot.videos,
                 selectedId = selectedOption?.id,
                 emptyText = "No video streams detected yet.".t,
+                showEmptyText = !showTabCard,
                 onSelect = {
                     userPickedOption = true
                     filenameEdited = false
@@ -509,6 +524,7 @@ fun MediaGrabberSheet(
                 options = snapshot.audios,
                 selectedId = selectedOption?.id,
                 emptyText = "No audio tracks detected yet.".t,
+                showEmptyText = !showTabCard,
                 onSelect = {
                     userPickedOption = true
                     filenameEdited = false
@@ -519,6 +535,7 @@ fun MediaGrabberSheet(
                 options = snapshot.subtitles,
                 selectedId = selectedOption?.id,
                 emptyText = "No subtitle tracks detected on this page.".t,
+                showEmptyText = !showTabCard,
                 onSelect = {
                     userPickedOption = true
                     filenameEdited = false
@@ -532,6 +549,7 @@ fun MediaGrabberSheet(
                 userAgent = userAgent,
                 thumbCache = thumbCache,
                 cookieCache = cookieCache,
+                showEmptyText = !showTabCard,
                 onPreviewImage = { previewImage = it },
                 onToggleUrl = { url ->
                     if (url in selectedImages) selectedImages.remove(url) else selectedImages.add(url)
@@ -544,14 +562,11 @@ fun MediaGrabberSheet(
             )
         }
 
-        // ---- Empty / extractor-error card (with Update extractor + Rescan)
-        val hasExtractorError = !snapshot.analyzing && !snapshot.probingExtractor &&
-            !snapshot.hasDrm && !snapshot.error.isNullOrBlank()
-        val showEmptyCard = !snapshot.analyzing && !snapshot.probingExtractor &&
-            snapshot.totalCount == 0 && !snapshot.hasDrm
-        if (showEmptyCard || hasExtractorError) {
+        // ---- Tab-aware empty / extractor-error card (with Update extractor + Rescan)
+        if (showTabCard) {
             Spacer(Modifier.height(10.dp))
-            val errMsg = snapshot.error?.takeIf { it.isNotBlank() }
+            val supportsExtractor = activeTab == MediaTab.VIDEO || activeTab == MediaTab.AUDIO
+            val errMsg = snapshot.error?.takeIf { supportsExtractor && it.isNotBlank() }
             val isThemedError = errMsg != null
             val hi = updateHighlightColors(cs)
             val cardBg = if (isThemedError) hi.cardBg else cs.surfaceContainerHighest.glassy
@@ -561,29 +576,39 @@ fun MediaGrabberSheet(
             val rescanFg = if (isThemedError) hi.badgeFg else cs.onPrimary
             val updateBorderColor = if (isThemedError) hi.cardFg.copy(alpha = 0.45f) else cs.outlineVariant
             val updateContentColor = if (isThemedError) hi.cardFg else cs.onSurface
+            val emptyTitle = when (activeTab) {
+                MediaTab.VIDEO -> "No video streams detected yet.".t
+                MediaTab.AUDIO -> "No audio tracks detected yet.".t
+                MediaTab.IMAGES -> "No images detected on this page.".t
+                MediaTab.SUBTITLES -> "No subtitle tracks detected on this page.".t
+            }
+            val cardSubtitle = when {
+                errMsg != null && Prefs.mediaYtdlpEnabled ->
+                    "Update the extractor if sites like YouTube recently changed their format, then tap Rescan.".t
+                activeTab == MediaTab.IMAGES ->
+                    "Scroll the page to load images, then tap Rescan.".t
+                else ->
+                    "Tap Rescan after starting playback if the player loads streams lazily.".t
+            }
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
                 contentColor = cardFg,
-                modifier = Modifier.fillMaxWidth().testTag(if (showEmptyCard) "media_grabber_empty_card" else "media_grabber_error_card"),
+                modifier = Modifier.fillMaxWidth().testTag(if (isThemedError) "media_grabber_error_card" else "media_grabber_empty_card"),
             ) {
                 Column(
                     Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        errMsg ?: "No downloadable media found on this page".t,
+                        errMsg ?: emptyTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = cardFg,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (errMsg != null && Prefs.mediaYtdlpEnabled) {
-                            "Update the extractor if sites like YouTube recently changed their format, then tap Rescan.".t
-                        } else {
-                            "Tap Rescan after starting playback if the player loads streams lazily.".t
-                        },
+                        cardSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = cardSubFg,
                     )
@@ -608,7 +633,7 @@ fun MediaGrabberSheet(
                             Spacer(Modifier.width(6.dp))
                             Text("Rescan".t, maxLines = 1)
                         }
-                        if (Prefs.mediaYtdlpEnabled) {
+                        if (supportsExtractor && Prefs.mediaYtdlpEnabled) {
                             OutlinedButton(
                                 onClick = {
                                     if (!updatingExtractor) {
@@ -651,7 +676,7 @@ fun MediaGrabberSheet(
                         }
                     }
                     val ver = extractorVersion?.takeIf { it.isNotBlank() }
-                    if (Prefs.mediaYtdlpEnabled && ver != null) {
+                    if (supportsExtractor && Prefs.mediaYtdlpEnabled && ver != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Extractor v$ver",
@@ -1120,17 +1145,20 @@ private fun OptionListSection(
     options: List<MediaOption>,
     selectedId: String?,
     emptyText: String,
+    showEmptyText: Boolean = true,
     onSelect: (MediaOption) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     if (options.isEmpty()) {
-        Text(
-            emptyText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
+        if (showEmptyText) {
+            Text(
+                emptyText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1237,36 +1265,47 @@ private fun ImageGridSection(
     userAgent: String,
     thumbCache: LruCache<String, ImageBitmap>,
     cookieCache: ConcurrentHashMap<String, String>,
+    showEmptyText: Boolean = true,
     onPreviewImage: (MediaOption) -> Unit,
     onToggleUrl: (String) -> Unit,
     onSelectAll: () -> Unit,
     onClearAll: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     if (images.isEmpty()) {
-        Text(
-            "No images detected on this page.".t,
-            style = MaterialTheme.typography.bodyMedium,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
+        if (showEmptyText) {
+            Text(
+                "No images detected on this page.".t,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
         return
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
-        Text(
-            "%s selected".t(selectedUrls.size),
-            style = MaterialTheme.typography.labelLarge,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "%s selected".t(selectedUrls.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = cs.onSurfaceVariant,
+            )
+            FitText(
+                text = "Tap to preview · Hold to select".t,
+                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                min = 10.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         TextButton(
             onClick = if (selectedUrls.size == images.size) onClearAll else onSelectAll,
             modifier = Modifier.heightIn(min = 48.dp).testTag("media_images_select_all"),
         ) {
-            Text(if (selectedUrls.size == images.size) "Clear".t else "Select all".t)
+            Text(if (selectedUrls.size == images.size) "Clear".t else "Select all".t, maxLines = 1)
         }
     }
 
@@ -1280,15 +1319,29 @@ private fun ImageGridSection(
                 rowItems.forEach { img ->
                     val checked = img.url in selectedUrls
                     Surface(
-                        onClick = { onPreviewImage(img) },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (checked) cs.primaryContainer else cs.surfaceContainerHighest.glassy,
+                        color = cs.surfaceContainerHighest.glassy,
+                        border = if (checked) BorderStroke(2.5.dp, cs.primary) else null,
                         modifier = Modifier
                             .weight(1f)
-                            .aspectRatio(1f)
-                            .testTag("media_image_${img.id}"),
+                            .aspectRatio(1f),
                     ) {
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .semantics { selected = checked }
+                                .combinedClickable(
+                                    onClickLabel = "Preview".t,
+                                    onLongClickLabel = "Select".t,
+                                    onClick = { onPreviewImage(img) },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleUrl(img.url)
+                                    },
+                                )
+                                .testTag("media_image_${img.id}"),
+                        ) {
                             RemoteThumbImage(
                                 url = img.url,
                                 referer = img.referer,
@@ -1300,34 +1353,32 @@ private fun ImageGridSection(
                                 contentDescription = img.title,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .toggleable(
-                                        value = checked,
-                                        role = Role.Checkbox,
-                                        onValueChange = { onToggleUrl(img.url) },
-                                    )
-                                    .testTag("media_image_check_${img.id}"),
-                                contentAlignment = Alignment.TopEnd,
-                            ) {
+                            if (checked) {
                                 Surface(
-                                    shape = CircleShape,
-                                    color = cs.surface.copy(alpha = 0.72f),
-                                    modifier = Modifier.padding(6.dp),
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = cs.primary,
+                                    contentColor = cs.onPrimary,
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(22.dp)
+                                        .testTag("media_image_check_${img.id}"),
                                 ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = null,
-                                        modifier = Modifier.size(22.dp).padding(2.dp),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        MIcon(
+                                            Sym.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = cs.onPrimary,
+                                        )
+                                    }
                                 }
                             }
                             Surface(
                                 shape = RoundedCornerShape(topEnd = 10.dp),
                                 color = cs.surface.copy(alpha = 0.82f),
+                                contentColor = cs.onSurface,
                                 modifier = Modifier.align(Alignment.BottomStart),
                             ) {
                                 Text(

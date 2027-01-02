@@ -56,15 +56,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
@@ -2663,10 +2667,36 @@ fun DownloadsScreen(
     ) {
         val audioState by dev.vis.ark.player.ArkAudioHub.state.collectAsStateWithLifecycle()
         val showMiniAudio = dev.vis.ark.player.shouldShowMiniAudioInDownloads(audioState)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val imeOpen = WindowInsets.ime.getBottom(density) > 0
+        val downloadsListState = rememberLazyListState()
+        var pendingSearchScroll by remember { mutableStateOf(false) }
+        val showHeroCard = Prefs.netBoostEnabled && (searchQuery.isBlank() || allItems.isEmpty())
+
+        LaunchedEffect(imeOpen, pendingSearchScroll, clipboardUrl, failedResumableCount) {
+            if (imeOpen && pendingSearchScroll) {
+                pendingSearchScroll = false
+                val controlsIdx = (if (!clipboardUrl.isNullOrBlank()) 1 else 0) +
+                    (if (failedResumableCount >= 2) 1 else 0)
+                if (controlsIdx > 0) {
+                    kotlinx.coroutines.delay(80)
+                    downloadsListState.animateScrollToItem(index = controlsIdx)
+                }
+            }
+        }
+
+        val listBottomPadding = when {
+            imeOpen -> 16.dp
+            showMiniAudio -> 104.dp
+            else -> 24.dp
+        }
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (showMiniAudio) 104.dp else 24.dp),
-            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            state = downloadsListState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = listBottomPadding),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
             if (!clipboardUrl.isNullOrBlank()) {
                 item(key = "clipboard_prompt") {
@@ -2860,7 +2890,10 @@ fun DownloadsScreen(
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("downloads_search_input"),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) pendingSearchScroll = true }
+                                .testTag("downloads_search_input"),
                         )
                         Spacer(Modifier.height(8.dp))
                         val visibleCategories = Downloads.Category.entries.filter {
@@ -2938,11 +2971,13 @@ fun DownloadsScreen(
                 }
             }
 
-            item(key = "network_speed_hero") {
-                DownloadsNetworkHeroCard(
-                    activeDownloads = active,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
-                )
+            if (showHeroCard) {
+                item(key = "network_speed_hero") {
+                    DownloadsNetworkHeroCard(
+                        activeDownloads = active,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                    )
+                }
             }
 
             if (visibleActive.isNotEmpty()) {
@@ -3213,7 +3248,7 @@ fun DownloadsScreen(
                 }
             }
         }
-        if (showMiniAudio) {
+        if (showMiniAudio && !imeOpen) {
             dev.vis.ark.player.MiniAudioPlayerBar(
                 onExpand = { dev.vis.ark.player.ArkMediaViewer.reopenAudioPlayer() },
                 modifier = Modifier
@@ -3307,6 +3342,7 @@ fun DownloadsScreen(
                     onClick = {
                         val backup = allItems.toList()
                         confirmClearHistory = false
+                        searchQuery = ""
                         Downloads.clear()
                         Browser.host?.snack("Cleared downloads list".t, "Undo".t) {
                             Downloads.restoreItems(backup)
@@ -3526,9 +3562,10 @@ private fun DownloadsNetworkHeroCard(
         }
     }
 
-    val (wifiVal, wifiUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(wifiBps)
-    val (mobileVal, mobileUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(mobileBps)
-    val (ethVal, ethUnit) = dev.vis.ark.net.NetworkBooster.formatRateMbOrGb(ethernetBps)
+    val totalBps = wifiBps + mobileBps + ethernetBps
+    val (wifiVal, wifiUnit) = dev.vis.ark.net.NetworkBooster.formatRateDynamic(wifiBps)
+    val (mobileVal, mobileUnit) = dev.vis.ark.net.NetworkBooster.formatRateDynamic(mobileBps)
+    val (ethVal, ethUnit) = dev.vis.ark.net.NetworkBooster.formatRateDynamic(ethernetBps)
     val boosterEnabled = Prefs.netBoostEnabled
 
     val inGlass = LocalInGlass.current
@@ -3589,6 +3626,26 @@ private fun DownloadsNetworkHeroCard(
                         min = 11.sp,
                         modifier = Modifier.weight(1f),
                     )
+                    if (totalBps > 0L) {
+                        Surface(
+                            shape = CircleShape,
+                            color = cs.primary,
+                            contentColor = cs.onPrimary,
+                            modifier = Modifier.testTag("downloads_hero_total_speed"),
+                        ) {
+                            Text(
+                                dev.vis.ark.net.NetworkBooster.formatRateShort(totalBps),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
                 if (activeKinds.isNotEmpty()) {
                     FlowRow(

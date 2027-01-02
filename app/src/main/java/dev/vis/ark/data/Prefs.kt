@@ -691,6 +691,7 @@ object Prefs {
         val oldWindowSecurity = listOf(blockScreenshots, appLock, privateLock)
         val oldBackgroundPlay = backgroundPlay
         val oldProxyConfig = listOf(proxyMode, proxyHost, proxyPort, proxyBypass)
+        val oldNetBoostEnabled = netBoostEnabled
 
         importingSettings = true
         try {
@@ -739,6 +740,7 @@ object Prefs {
             windowSecurityChanged = listOf(blockScreenshots, appLock, privateLock) != oldWindowSecurity,
             backgroundPlayChanged = backgroundPlay != oldBackgroundPlay,
             proxyChanged = listOf(proxyMode, proxyHost, proxyPort, proxyBypass) != oldProxyConfig,
+            netBoostEnabledNow = netBoostEnabled && !oldNetBoostEnabled,
         )
     }
 
@@ -779,6 +781,7 @@ object Prefs {
         windowSecurityChanged: Boolean = false,
         backgroundPlayChanged: Boolean = false,
         proxyChanged: Boolean = false,
+        netBoostEnabledNow: Boolean = false,
     ) {
         if (::appCtx.isInitialized) {
             if (language != oldLanguage) runCatching { dev.vis.ark.Lang.apply(appCtx) }
@@ -846,6 +849,9 @@ object Prefs {
             }
             if (proxyChanged) {
                 runCatching { dev.vis.ark.browser.ProxyConfig.apply() }
+            }
+            if (netBoostEnabledNow) {
+                runCatching { dev.vis.ark.net.NetworkBooster.init(appCtx) }
             }
         }
     }
